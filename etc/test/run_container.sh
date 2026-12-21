@@ -5,7 +5,7 @@
 #   run_container.sh [OS] [--init]
 #
 # OS 引数:
-#   ubuntu   (default) Ubuntu 22.04
+#   ubuntu   (default) Ubuntu 24.04
 #   fedora             Fedora 39
 #   arch               Arch Linux
 #   macos              macOS 擬似テスト (uname=Darwin / brew モック)
@@ -30,7 +30,7 @@ done
 # OS → ベースイメージ / DISTRO / モック のマッピング
 case "$OS" in
     ubuntu)
-        BASE_IMAGE="ubuntu:22.04"
+        BASE_IMAGE="ubuntu:24.04"
         DISTRO="ubuntu"
         ;;
     fedora)
@@ -42,12 +42,12 @@ case "$OS" in
         DISTRO="arch"
         ;;
     macos|darwin)
-        BASE_IMAGE="ubuntu:22.04"
+        BASE_IMAGE="ubuntu:24.04"
         DISTRO="ubuntu"
         MOCK_OS="macos"
         ;;
     windows|win)
-        BASE_IMAGE="ubuntu:22.04"
+        BASE_IMAGE="ubuntu:24.04"
         DISTRO="ubuntu"
         MOCK_OS="windows"
         ;;
