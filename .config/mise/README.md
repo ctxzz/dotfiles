@@ -195,3 +195,16 @@ mise cache clear
 - [公式ドキュメント](https://mise.jdx.dev/)
 - [設定リファレンス](https://mise.jdx.dev/configuration.html)
 - [利用可能なプラグイン](https://mise.jdx.dev/plugins.html)
+
+## このリポジトリでの管理方法
+
+- `config.toml` は `make init`（`etc/init/osx/40_mise.sh` / `etc/init/linux/20_mise.sh`）が
+  `~/.config/mise/config.toml` へ**シンボリックリンク**する。リポジトリを更新して
+  `mise install` を実行すれば反映される。
+- グローバルで使う言語ランタイム（node / bun / python / go / uv）は Homebrew ではなく
+  mise で管理する。
+- 非対話シェル（スクリプト、エディタ、Claude Code など）でも同じツールが見えるよう、
+  `.zshenv` で mise の shims ディレクトリを PATH の先頭に追加している。
+- Linux では `etc/init/linux/mise-tools.toml` が `~/.config/mise/conf.d/linux-tools.toml` に
+  リンクされ、neovim / ripgrep / fd / bat / eza / delta / fzf / zoxide も mise で入る
+  （macOS では Brewfile で管理）。

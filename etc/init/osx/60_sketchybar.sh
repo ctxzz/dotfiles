@@ -38,6 +38,8 @@ mkdir -p "$HOME/.config/sketchybar/plugins"
 mkdir -p "$HOME/.config/sketchybar/items"
 
 # sketchybar-app-fontのインストール確認
+# 通常は Brewfile の cask "font-sketchybar-app-font" が入れる。以下は cask が
+# 使えなかった場合のフォールバック（固定バージョンを直接ダウンロード）。
 if [ ! -f "$HOME/Library/Fonts/sketchybar-app-font.ttf" ]; then
   e_header "sketchybar-app-fontをインストールしています..."
   if curl -fsSL https://github.com/kvndrsslr/sketchybar-app-font/releases/download/v2.0.32/sketchybar-app-font.ttf -o "$HOME/Library/Fonts/sketchybar-app-font.ttf"; then

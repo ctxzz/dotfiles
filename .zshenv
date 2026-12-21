@@ -1,6 +1,7 @@
 # PATHの設定
 typeset -gx -U path
 path=( \
+    ${XDG_DATA_HOME:-$HOME/.local/share}/mise/shims(N-/) \
     /opt/homebrew/bin(N-/) \
     /usr/local/bin(N-/) \
     /usr/local/sbin(N-/) \

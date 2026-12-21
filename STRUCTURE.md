@@ -147,7 +147,7 @@ ln -sfn $(pwd)/nvim ~/.config/nvim
 
 mise（バージョン管理ツール）の設定ディレクトリ。
 
-- `config.toml` - グローバルツール設定（Node.js, Bun等）
+- `config.toml` - グローバルツール設定（Node.js, Bun, Python, Go, uv）。`~/.config/mise/config.toml` にシンボリックリンクされる
 - `README.md` - miseとniの使い方ガイド（日本語）
 
 ## デプロイフロー

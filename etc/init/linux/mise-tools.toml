@@ -1,0 +1,13 @@
+# Linux 向けの CLI ツール（macOS では Brewfile で入れているもの）。
+# etc/init/linux/20_mise.sh が ~/.config/mise/conf.d/linux-tools.toml に
+# シンボリックリンクする。ディストリ標準パッケージは古いことが多いため
+# （特に neovim / fzf / eza）、mise で最新のリリースバイナリを入れる。
+[tools]
+neovim = "latest"   # nvim/ の設定は 0.11+ が必要
+ripgrep = "latest"  # telescope の live_grep に必須
+fd = "latest"
+bat = "latest"
+eza = "latest"
+delta = "latest"    # .gitconfig の pager
+fzf = "latest"      # `fzf --zsh` は 0.48+
+zoxide = "latest"

@@ -38,29 +38,34 @@ fi
 
 e_success "mise が検出されました"
 
-# Copy mise config if not present
-if [ ! -f "$HOME/.config/mise/config.toml" ] && [ -f "$DOTPATH/.config/mise/config.toml" ]; then
-    e_header "mise設定ファイルをコピーしています..."
-    mkdir -p "$HOME/.config/mise"
-    cp "$DOTPATH/.config/mise/config.toml" "$HOME/.config/mise/config.toml"
-    e_success "mise設定ファイルをコピーしました"
+# mise 設定をリポジトリへシンボリックリンクする（コピーだとリポジトリ側の
+# 更新が反映されない）。既に実ファイルがある場合は上書きせずそのまま使う。
+link_mise_config() {
+    local src="$1" dst="$2"
+    mkdir -p "$(dirname "$dst")"
+    if [ -L "$dst" ] || [ ! -e "$dst" ]; then
+        ln -sfn "$src" "$dst"
+        e_success "リンクしました: $dst -> $src"
+    else
+        e_warning "$dst は実ファイルのため変更しません（リポジトリ版を使うには削除して再実行）"
+    fi
+}
+link_mise_config "$DOTPATH/.config/mise/config.toml" "$HOME/.config/mise/config.toml"
+link_mise_config "$DOTPATH/etc/init/linux/mise-tools.toml" "$HOME/.config/mise/conf.d/linux-tools.toml"
+
+# 設定ファイル（config.toml）に書かれたツールをまとめてインストール
+# （`mise use -g` はリンク先の設定ファイルを書き換えるため使わない）
+e_header "mise で管理するツールをインストールしています..."
+if mise install; then
+    e_success "ツールがインストールされました"
+else
+    e_warning "一部のツールのインストールに失敗しました"
 fi
 
-# Install Node.js LTS
-e_header "Node.js LTS をインストールしています..."
-if mise use -g node@lts; then
-    e_success "Node.js LTS がインストールされました"
-else
-    e_failure "Node.js LTS のインストールに失敗しました"
+# Node.js は以降の ni インストールに必須
+if ! mise which node >/dev/null 2>&1; then
+    e_failure "Node.js のインストールに失敗しました"
     exit 1
-fi
-
-# Install Bun
-e_header "Bun をインストールしています..."
-if mise use -g bun@latest; then
-    e_success "Bun がインストールされました"
-else
-    e_warning "Bun のインストールに失敗しました（スキップ）"
 fi
 
 # Activate mise for this session

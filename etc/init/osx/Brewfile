@@ -15,19 +15,17 @@ brew "wget"
 brew "zsh-async"
 brew "zsh-completions"
 brew "tmux"
-brew "reattach-to-user-namespace"  # Required for tmux copy-paste
 brew "neovim"  # Main editor (config in nvim/, Lua + lazy.nvim)
 brew "direnv"
 brew "mise"  # Version manager for node, python, ruby, etc. (replaces asdf, nvm, etc.)
 brew "fzf"
 brew "gh"
 brew "ghq"
-brew "peco"
 brew "tree"
 brew "borders"  # Hightlight window border
 brew "sketchybar"  # macOS menu bar replacement
 brew "bat"  # Better cat
-brew "z"    # Directory jumper
+brew "zoxide"  # Smarter cd (z / zi)
 brew "ripgrep"  # Better grep
 brew "eza"  # Better ls (replacement for exa)
 brew "delta"  # Better git diff
@@ -38,9 +36,7 @@ brew "yq"  # YAML processor
 brew "fd"  # Better find
 
 # Development tools
-brew "go"
-brew "node"
-brew "python"
+# node / bun / python / go / uv は mise で管理する（.config/mise/config.toml）
 brew "rust"
 brew "perl"
 brew "ruby"
@@ -74,6 +70,7 @@ cask "flux-app"
 cask "firefox"
 cask "font-fontawesome"
 cask "font-hack-nerd-font"
+cask "font-sketchybar-app-font"  # SketchyBar のアプリアイコン用フォント
 cask "google-chrome"
 cask "jordanbaird-ice"
 cask "karabiner-elements"
@@ -93,7 +90,7 @@ cask "zoom"
 
 # Mac App Store applications
 mas "Goodnotes", id: 1444383602
-mas "Microsoft Remote Desktop", id: 1295203466
+mas "Windows App", id: 1295203466  # 旧 Microsoft Remote Desktop
 mas "Quick Camera", id: 598853070
 mas "Tailscale", id: 1475387142
 mas "Xcode", id: 497799835
