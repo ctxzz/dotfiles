@@ -331,7 +331,7 @@ shell_has_started_interactively() {
 
 # is_ssh_running returns true if the ssh deamon is available
 is_ssh_running() {
-    [ ! -z "$SSH_CLIENT" ]
+    [ -n "$SSH_CLIENT" ]
 }
 
 # is_debug returns true if $DEBUG is set
