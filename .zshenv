@@ -12,7 +12,6 @@ path=( \
     ~/.zinit/bin(N-/) \
     ~/.tmux/bin(N-/) \
     ~/.local/bin(N-/) \
-    ~/.nodebrew/current/bin(N-/) \
     ~/.bun/bin(N-/) \
     "$path[@]" \
     )
@@ -42,16 +41,17 @@ autoload -Uz is-at-least
 # 読み込まれるため、ここで実行すると非対話シェルまで遅くなる）
 
 # 言語設定
-export LANGUAGE="en_US.UTF-8"
-export LANG="${LANGUAGE}"
-export LC_ALL="${LANGUAGE}"
-export LC_CTYPE="${LANGUAGE}"
+# LC_ALL は全カテゴリを強制上書きしてしまうため設定しない（LANG だけで十分）
+export LANG="en_US.UTF-8"
 
-# エディタ設定（nvim があれば優先、無ければ vim にフォールバック）
-if (( $+commands[nvim] )); then
-    export EDITOR=nvim
-else
-    export EDITOR=vim
+# エディタ設定（nvim があれば優先、無ければ vim にフォールバック）。
+# 呼び出し元が EDITOR を指定している場合（`EDITOR=true zsh -c ...` など）は尊重する
+if [[ -z $EDITOR ]]; then
+    if (( $+commands[nvim] )); then
+        export EDITOR=nvim
+    else
+        export EDITOR=vim
+    fi
 fi
 export CVSEDITOR="${EDITOR}"
 export SVN_EDITOR="${EDITOR}"
@@ -84,9 +84,6 @@ export PATH="$GOBIN:$PATH"
 
 # Bun
 export BUN_INSTALL="$HOME/.bun"
-
-# NVM
-export NVM_DIR="$HOME/.nvm"
 
 # スペル訂正の除外パターン
 export CORRECT_IGNORE='_*'

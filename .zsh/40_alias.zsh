@@ -1,9 +1,24 @@
 # 基本コマンドのエイリアス
-alias ls='ls -G'
-alias ll='ls -l'
-alias la='ls -A'
-alias lla='ls -lA'
-alias l='ls -CF'
+# eza があれば ls の代わりに使う。無ければ OS に合った色付き ls にフォールバック
+# （`ls -G` は BSD では色付け、GNU では「グループ非表示」と意味が異なる）
+if (( $+commands[eza] )); then
+    alias ls='eza --group-directories-first'
+    alias ll='ls -l --git'
+    alias la='ls -a'
+    alias lla='ls -la --git'
+    alias l='ls -F'
+    alias lt='ls --tree --level=2'
+else
+    if ls --color=auto -d . &>/dev/null; then
+        alias ls='ls --color=auto'
+    else
+        alias ls='ls -G'
+    fi
+    alias ll='ls -l'
+    alias la='ls -A'
+    alias lla='ls -lA'
+    alias l='ls -CF'
+fi
 alias rm='rm -i'
 alias cp='cp -i'
 alias mv='mv -i'
@@ -42,7 +57,8 @@ alias ~='cd ~'
 alias -- -='cd -'
 
 # プロセスのエイリアス
-alias ps='ps aux'
+# ps 自体は上書きしない（`ps -p PID` などの引数付き呼び出しが壊れるため）
+alias psa='ps aux'
 alias psg='ps aux | grep'
 
 # システム関連のエイリアス
@@ -68,7 +84,12 @@ alias activate='source venv/bin/activate'
 
 # Docker関連のエイリアス
 alias d='docker'
-alias dc='docker-compose'
+# Compose v2（`docker compose`）。docker が無く podman だけの環境では podman compose
+if (( ! $+commands[docker] && $+commands[podman] )); then
+    alias dc='podman compose'
+else
+    alias dc='docker compose'
+fi
 alias dps='docker ps'
 alias di='docker images'
 alias dex='docker exec -it'

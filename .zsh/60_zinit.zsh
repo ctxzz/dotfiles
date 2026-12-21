@@ -31,9 +31,6 @@ zinit light "junegunn/fzf"
 zinit ice as"program" pick"bin/fzf-tmux"
 zinit light "junegunn/fzf"
 
-# enhancd
-zinit light "b4b4r07/enhancd"
-
 # プロンプトテーマ
 zinit ice pick"async.zsh" src"pure.zsh"
 zinit light "sindresorhus/pure"
