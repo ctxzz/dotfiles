@@ -8,12 +8,15 @@ autocmds / plugins をすべて Lua の API に書き直しています。
 
 ## 必要要件
 
-- **[Neovim] 0.10 以上**（`vim.uv`, `vim.tbl_keys` 等の API を使用）
+- **[Neovim] 0.12 以上**（nvim-treesitter の `main` ブランチと `vim.lsp.config` /
+  `vim.lsp.enable` を使用）
   - macOS: `brew install neovim`
-  - Linux: `apt install neovim` / `dnf install neovim` / 公式 AppImage
+  - Linux: mise（`etc/init/linux/mise-tools.toml`）。ディストリ標準パッケージは古いことが多い
 - **git** — lazy.nvim とプラグインの取得に必要
 - **[ripgrep]** (`rg`) — telescope の live grep に必要（`<C-f>` / `<leader>a`）
-- **C コンパイラ**（`cc`/`gcc`/`clang`）— nvim-treesitter のパーサビルド用
+- **C コンパイラ**（`cc`/`gcc`/`clang`）と **`tree-sitter` CLI**、`tar`、`curl`
+  — nvim-treesitter のパーサビルド用（macOS: `brew install tree-sitter-cli`、Linux: mise）
+- **node (npm) / go** — mason が一部の language server を入れるのに使用（mise で導入済み）
 - **[Nerd Font]** — nvim-tree / devicons のアイコン表示用（任意）
 
 [Neovim]: https://github.com/neovim/neovim
@@ -37,6 +40,7 @@ nvim/                       # = ~/.config/nvim/
 │       ├── nvim-tree.lua   # ファイラ（新規）
 │       ├── git.lua         # fugitive + gitsigns
 │       ├── treesitter.lua  # 構文ハイライト（polyglot 置き換え, markdown は除外）
+│       ├── lsp.lua         # LSP（lspconfig + mason）と補完（blink.cmp）
 │       ├── markdown.lua    # vim-markdown + tabular
 │       └── tmux-navigator.lua # C-hjkl で nvim 分割↔tmux ペイン移動
 ├── after/
@@ -150,6 +154,8 @@ ln -sfn ~/.dotfiles/nvim ~/.config/nvim   # ~/.dotfiles は clone 先に合わ�
 | `tpope/vim-fugitive` | `tpope/vim-fugitive` | 維持（Neovim でも動作） |
 | `godlygeek/tabular` | `godlygeek/tabular` | 維持 |
 | `preservim/vim-markdown` | `preservim/vim-markdown` | 維持 |
+| （LSP なし） | `neovim/nvim-lspconfig` + `mason-org/mason.nvim` + `mason-org/mason-lspconfig.nvim` | **新規追加** |
+| （補完なし） | `saghen/blink.cmp`（+ `folke/lazydev.nvim`） | **新規追加** |
 
 ### options（主なもの）
 
@@ -191,9 +197,18 @@ ln -sfn ~/.dotfiles/nvim ~/.config/nvim   # ~/.dotfiles は clone 先に合わ�
 - **Markdown のハイライト**: treesitter ではなく **vim-markdown（Vim 時代の見た目）**
   を使用。Neovim はコア（`ftplugin/markdown.lua`）とプラグインの双方が markdown を
   treesitter で起動しようとし、vim-markdown と二重に当たって表示が崩れるため、
-  treesitter 側は `ignore_install` + `highlight.disable` で markdown を無効化し、
+  treesitter 側は `plugins/treesitter.lua` の `ignore` で markdown を対象外にし、
   コア分は `after/ftplugin/markdown.lua` で `vim.treesitter.stop()` して Vim 構文を
   読ませている。markdown 以外は従来どおり treesitter。
+- **nvim-treesitter は `main` ブランチ**: 旧 `master`（`nvim-treesitter.configs`）は
+  凍結済み。`main` はパーサとクエリのインストールだけを担い、ハイライトは
+  `plugins/treesitter.lua` の FileType autocmd が `vim.treesitter.start()` で開始する。
+  未インストールの言語は初回オープン時に自動インストール（旧 `auto_install` 相当）。
+- **LSP / 補完**: `plugins/lsp.lua`。mason が `lua_ls` / `bashls` / `pyright` / `ts_ls` /
+  `gopls` を入れ、mason-lspconfig が `vim.lsp.enable()` する。キーは Neovim 標準
+  （`K` / `grn` / `gra` / `grr` / `gri` / `[d` `]d`）に `gd`（定義へ移動）を追加。
+  補完は blink.cmp（`<C-y>` 確定、`<C-n>`/`<C-p>` 選択、`<C-space>` 表示）。
+  サーバの追加は `:Mason` か `ensure_installed` で行う。
 - **背景の透過**: catppuccin の `transparent_background = true` に一本化。旧実装は
   `nvim_set_hl(group, { bg = "none" })` で **前景色まで消していた**（Vim の
   `:hi Normal guibg=NONE` は fg を保持する挙動と差異）ため、これをやめて文字色を維持。

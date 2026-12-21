@@ -16,6 +16,7 @@ brew "zsh-async"
 brew "zsh-completions"
 brew "tmux"
 brew "neovim"  # Main editor (config in nvim/, Lua + lazy.nvim)
+brew "tree-sitter-cli"  # nvim-treesitter のパーサビルドに必要
 brew "direnv"
 brew "mise"  # Version manager for node, python, ruby, etc. (replaces asdf, nvm, etc.)
 brew "fzf"

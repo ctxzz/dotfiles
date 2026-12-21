@@ -3,7 +3,8 @@
 # シンボリックリンクする。ディストリ標準パッケージは古いことが多いため
 # （特に neovim / fzf / eza）、mise で最新のリリースバイナリを入れる。
 [tools]
-neovim = "latest"   # nvim/ の設定は 0.11+ が必要
+neovim = "latest"   # nvim/ の設定は 0.12+ が必要
+"tree-sitter" = "latest"  # nvim-treesitter のパーサビルドに必要
 ripgrep = "latest"  # telescope の live_grep に必須
 fd = "latest"
 bat = "latest"
