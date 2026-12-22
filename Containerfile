@@ -1,4 +1,4 @@
-ARG BASE_IMAGE=ubuntu:22.04
+ARG BASE_IMAGE=ubuntu:24.04
 FROM ${BASE_IMAGE}
 
 ARG DISTRO=ubuntu
@@ -28,7 +28,7 @@ RUN if [ "$DISTRO" = "ubuntu" ] || [ "$DISTRO" = "debian" ]; then \
 # Install PowerShell (pwsh) for Windows mock PS syntax checking
 # Uses GitHub Releases to support both x64 and ARM64
 # To upgrade: pass --build-arg PWSH_VERSION=<version>
-ARG PWSH_VERSION=7.4.6
+ARG PWSH_VERSION=7.6.11
 RUN if [ "$MOCK_OS" = "windows" ]; then \
         case "$(uname -m)" in \
             x86_64)  PWSH_ARCH="x64"   ;; \
@@ -37,7 +37,7 @@ RUN if [ "$MOCK_OS" = "windows" ]; then \
             *) echo "Unsupported arch: $(uname -m)" && exit 1 ;; \
         esac \
         && apt-get update \
-        && apt-get install -y libicu70 \
+        && apt-get install -y libicu74 \
         && rm -rf /var/lib/apt/lists/* \
         && wget -q "https://github.com/PowerShell/PowerShell/releases/download/v${PWSH_VERSION}/powershell-${PWSH_VERSION}-linux-${PWSH_ARCH}.tar.gz" \
                -O /tmp/pwsh.tar.gz \

@@ -195,3 +195,45 @@ mise cache clear
 - [公式ドキュメント](https://mise.jdx.dev/)
 - [設定リファレンス](https://mise.jdx.dev/configuration.html)
 - [利用可能なプラグイン](https://mise.jdx.dev/plugins.html)
+
+## このリポジトリでの管理方法
+
+- `make init`（`etc/init/osx/40_mise.sh` / `etc/init/linux/20_mise.sh`）が、この
+  `config.toml` を `~/.config/mise/conf.d/dotfiles.toml` へ**シンボリックリンク**する。
+  リポジトリを更新して `mise install` を実行すれば反映される。
+- `~/.config/mise/config.toml` はユーザーのものとして**触らない**。mise は `conf.d` も
+  読み込み、同じキーは `config.toml` 側が優先される。マシン固有のバージョン指定は
+  `mise use -g <tool>@<version>` で `config.toml` に書けばよく、リポジトリのファイルは
+  書き換えられない。
+- グローバルで使う言語ランタイム（node / bun / python / go / uv）は Homebrew ではなく
+  mise で管理する。
+- 非対話シェル（スクリプト、エディタ、Claude Code など）でも同じツールが見えるよう、
+  `.zshenv` で mise の shims ディレクトリを PATH の先頭に追加している。
+- Linux では `etc/init/linux/mise-tools.toml` も `~/.config/mise/conf.d/linux-tools.toml` に
+  リンクされ、neovim / tree-sitter / ripgrep / fd / bat / eza / delta / fzf / zoxide も
+  mise で入る（macOS では Brewfile で管理）。
+- リンク処理は冪等（`etc/lib/mise.sh`）。リンク先に別のリンクや実ファイルがある場合は
+  警告して維持する。
+
+### 既存環境からの移行
+
+以前の `make init` は `config.toml` を `~/.config/mise/config.toml` へ**コピー**していた。
+`make init` を再実行すると次のように移行される。
+
+| `~/.config/mise/config.toml` の状態 | 動作 |
+| --- | --- |
+| 以前コピーされたまま（未変更） | `conf.d` のリンクが有効になった場合に限り `config.toml.bak.<日時>` へ退避する |
+| 編集・`mise use -g` 済み（カスタマイズあり） | そのまま維持。足りないツール（python / go / uv など）は `conf.d` から補われる |
+| 存在しない | 何もしない |
+
+- `conf.d/dotfiles.toml` に既存の実ファイルや別のリンクがある、または作成に失敗した場合は、
+  警告を出して `config.toml` には触れない（どちらの設定も読まれない状態にしない）。
+- 実行の最後に、設定ファイルのツールが導入されたかを確認し、不足があれば警告する。
+- カスタマイズ済みのファイルに `legacy_version_file = true` が残っていると mise が
+  非推奨の警告を出す。その行を削除すればよい（後継の設定は `conf.d` 側にある）。
+- Homebrew で入れていた `node` / `python` / `go` は Brewfile から外しただけで、
+  アンインストールはされない。mise 側の導入を `mise ls` で確認してから、不要なら
+  `brew uninstall node python go` を実行する（他の formula が依存している場合は
+  Homebrew が拒否するので、そのときは残してよい）。
+- Windows（`etc/init/win/20_mise.ps1`）は従来どおり、`config.toml` が無いときだけ
+  コピーする。既存環境で新しいツールを入れるには `mise use -g python go uv` を実行する。

@@ -26,7 +26,7 @@ This directory contains the Zsh configuration files for the dotfiles setup.
 - zsh-history-substring-search: Enhanced history search
 - zsh-autosuggestions: Command suggestions based on history
 - fzf: Fuzzy finder integration
-- enhancd: Enhanced directory navigation
+- zoxide: Smarter `cd` (`z` / `zi`), initialised in `.zshrc` (installed via Homebrew / mise)
 - pure: Minimal and fast prompt theme
 
 ### Key Bindings
@@ -38,7 +38,7 @@ This directory contains the Zsh configuration files for the dotfiles setup.
 - `^X^E`: Edit command line
 
 ### Functions
-- `fd`: Fuzzy directory navigation
+- `cdf`: Fuzzy directory navigation (renamed from `fd`, which shadowed the fd command)
 - `fda`: Fuzzy directory navigation (including hidden)
 - `fe`: Fuzzy file search and edit
 - `devpath`: Development directory navigation

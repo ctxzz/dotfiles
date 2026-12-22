@@ -12,9 +12,6 @@ setopt pushd_to_home
 # Check spell command
 setopt correct
 
-# Check spell all
-setopt correct_all
-
 # Prohibit overwrite by redirection(> & >>) (Use >! and >>! to bypass.)
 setopt no_clobber
 
@@ -23,9 +20,6 @@ setopt brace_ccl
 
 # Enable 8bit
 setopt print_eight_bit
-
-# sh_word_split
-setopt sh_word_split
 
 # Change
 #~$ echo 'hoge' \' 'fuga'
@@ -122,9 +116,6 @@ setopt share_history
 # Pack extra blank
 setopt hist_reduce_blanks
 
-# Write to the history file immediately, not when the shell exits.
-setopt inc_append_history
-
 # Remove comannd of 'hostory' or 'fc -l' from history list
 setopt hist_no_store
 
@@ -136,9 +127,6 @@ setopt extended_history
 
 # Ignore the beginning space command to history file
 setopt hist_ignore_space
-
-# Append to history file
-setopt append_history
 
 # Edit history file during call history before executing
 setopt hist_verify
@@ -158,32 +146,12 @@ setopt interactive_comments
 setopt list_types
 setopt magic_equal_subst
 
-# 補完メニューの表示を有効化
-setopt menu_complete
-setopt list_packed
-
-# cdコマンドの補完設定
-setopt no_complete_aliases
-setopt complete_in_word
+# 補完の挙動
+# （complete_aliases は設定しない: エイリアスを展開してから補完するので
+#   ga / gco などが git のサブコマンドとして補完される）
 setopt always_to_end
+setopt auto_list
 setopt list_ambiguous
 setopt list_packed
 setopt list_rows_first
-setopt auto_list
-setopt auto_menu
 setopt menu_complete
-setopt auto_param_slash
-setopt auto_param_keys
-setopt auto_remove_slash
-setopt complete_aliases
-setopt complete_in_word
-setopt always_to_end
-setopt list_ambiguous
-setopt list_packed
-setopt list_rows_first
-setopt auto_list
-setopt auto_menu
-setopt menu_complete
-setopt auto_param_slash
-setopt auto_param_keys
-setopt auto_remove_slash

@@ -7,7 +7,7 @@ export FUNCNEST=50
 bindkey -e
 
 # 補完システムの初期化
-autoload -Uz compinit && compinit
+# compinit は .zshrc で一度だけ実行する（menuselect キーマップには complist だけあればよい）
 zmodload zsh/complist
 
 # 履歴検索

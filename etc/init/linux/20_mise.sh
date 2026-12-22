@@ -14,6 +14,7 @@ if [ -z "${DOTPATH:-}" ]; then
 fi
 
 . "$DOTPATH"/etc/lib/vital.sh
+. "$DOTPATH"/etc/lib/mise.sh
 
 if ! is_linux; then
     e_failure "error: this script is only supported on Linux"
@@ -38,29 +39,28 @@ fi
 
 e_success "mise が検出されました"
 
-# Copy mise config if not present
-if [ ! -f "$HOME/.config/mise/config.toml" ] && [ -f "$DOTPATH/.config/mise/config.toml" ]; then
-    e_header "mise設定ファイルをコピーしています..."
-    mkdir -p "$HOME/.config/mise"
-    cp "$DOTPATH/.config/mise/config.toml" "$HOME/.config/mise/config.toml"
-    e_success "mise設定ファイルをコピーしました"
+# リポジトリの設定を ~/.config/mise/conf.d/ へリンクする（詳細は etc/lib/mise.sh）。
+# ~/.config/mise/config.toml はユーザーのものとして残す。旧バージョンが配った
+# 未変更のコピーは、リンクが有効になった場合に限ってバックアップへ退避する。
+MISE_CONFIG_DIR="$HOME/.config/mise"
+setup_mise_config "$DOTPATH/.config/mise/config.toml" "$MISE_CONFIG_DIR" || true
+link_config "$DOTPATH/etc/init/linux/mise-tools.toml" "$MISE_CONFIG_DIR/conf.d/linux-tools.toml" || true
+
+# 設定ファイルに書かれたツールをまとめてインストール
+e_header "mise で管理するツールをインストールしています..."
+if mise install; then
+    e_success "mise install が完了しました"
+else
+    e_warning "一部のツールのインストールに失敗しました"
 fi
 
-# Install Node.js LTS
-e_header "Node.js LTS をインストールしています..."
-if mise use -g node@lts; then
-    e_success "Node.js LTS がインストールされました"
-else
-    e_failure "Node.js LTS のインストールに失敗しました"
+# 設定ファイルのツールが実際に導入されたか確認する（不足は警告のみ）
+report_missing_mise_tools "$DOTPATH/.config/mise/config.toml" "$DOTPATH/etc/init/linux/mise-tools.toml" || true
+
+# Node.js は以降の ni インストールに必須
+if ! mise which node >/dev/null 2>&1; then
+    e_failure "Node.js のインストールに失敗しました"
     exit 1
-fi
-
-# Install Bun
-e_header "Bun をインストールしています..."
-if mise use -g bun@latest; then
-    e_success "Bun がインストールされました"
-else
-    e_warning "Bun のインストールに失敗しました（スキップ）"
 fi
 
 # Activate mise for this session

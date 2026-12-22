@@ -5,17 +5,29 @@ on:
     branches: [master]
   pull_request:
 
+# 読み取り専用の最小権限で実行する
+permissions:
+  contents: read
+
+# 同じブランチ / PR の古い実行はキャンセルする
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   test:
+    timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, macos-latest]
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v4
+      # コミット SHA で固定する（タグは書き換え可能なため）。更新は Dependabot が行う
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           submodules: recursive
+          persist-credentials: false
 
       - name: Install dependencies (Ubuntu)
         if: runner.os == 'Linux'

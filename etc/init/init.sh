@@ -73,6 +73,17 @@ case "$OS" in
     "osx")
         # macOS scripts
         for i in "$DOTPATH"/etc/init/osx/*.sh; do
+            # 10_brew.sh が入れた直後の Homebrew は、このプロセスの PATH にまだ無い
+            # （各スクリプトは別プロセス）。後続の 20_bundle.sh / 40_mise.sh などが
+            # brew とそのパッケージを使えるよう、見つかった時点で PATH に通す。
+            if ! has "brew"; then
+                for brew_prefix in /opt/homebrew /usr/local; do
+                    if [ -x "$brew_prefix/bin/brew" ]; then
+                        eval "$("$brew_prefix/bin/brew" shellenv)"
+                        break
+                    fi
+                done
+            fi
             if [ -f "$i" ]; then
                 run_script "$i"
             fi

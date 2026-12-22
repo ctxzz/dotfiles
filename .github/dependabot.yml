@@ -1,0 +1,12 @@
+version: 2
+updates:
+  # ワークフローで使う Action（SHA 固定）の更新
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+  # .tmux/plugins/tpm などの git submodule の更新
+  - package-ecosystem: gitsubmodule
+    directory: /
+    schedule:
+      interval: monthly

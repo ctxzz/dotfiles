@@ -3,11 +3,7 @@ umask 022
 limit coredumpsize 0
 
 # プロンプト設定
-if [[ -n "$TMUX" ]]; then
-    PROMPT='%n$ '
-else
-    PROMPT='%n$ '
-fi
+PROMPT='%n$ '
 
 # Vimから呼び出された場合は設定をスキップ
 if [[ -n $VIMRUNTIME ]]; then
@@ -27,14 +23,9 @@ fi
 if [[ -d ~/.zsh ]]; then
     for f in ~/.zsh/[0-9]*.(sh|zsh)
     do
-        if [[ ! -x $f ]]; then
-            source "$f" && echo "loading $f"
-        fi
+        [[ -x $f ]] || source "$f"
     done
-
-    printf "\n"
-    printf "$fg_bold[cyan] This is ZSH $fg_bold[red]$ZSH_VERSION"
-    printf "$fg_bold[cyan] - DISPLAY on $fg_bold[red]$DISPLAY$reset_color\n\n"
+    unset f
 fi
 
 # mosh 接続時のみ tmux に自動アタッチ（関数は .zsh/10_functions.zsh で定義）。
@@ -51,10 +42,20 @@ else
     compinit -C
 fi
 
-# z（ディレクトリジャンプ）の設定
-if [ -f "/usr/local/etc/profile.d/z.sh" ]; then
-    . "/usr/local/etc/profile.d/z.sh"
+# zinit プラグインが compinit 前に呼んだ compdef を反映する
+(( $+functions[zinit] )) && zinit cdreplay -q
+
+# zoxide（ディレクトリジャンプ: z / zi）。compinit の後に初期化する必要がある
+if (( $+commands[zoxide] )); then
+    eval "$(zoxide init zsh)"
 fi
 
-# fzfの設定
-[ -f ~/.fzf.zsh ] && source ~/.fzf.zsh
+# fzf のキーバインド（Ctrl-R / Ctrl-T / Alt-C）と補完。
+# fzf 0.48+ は `fzf --zsh` で統合スクリプトを出力する。古い fzf では
+# インストーラが生成した ~/.fzf.zsh にフォールバックする。
+if (( $+commands[fzf] )); then
+    source <(fzf --zsh 2>/dev/null)
+fi
+if (( ! $+functions[fzf-history-widget] )) && [[ -f ~/.fzf.zsh ]]; then
+    source ~/.fzf.zsh
+fi

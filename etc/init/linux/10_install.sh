@@ -71,64 +71,22 @@ for pkg in git curl wget; do
 done
 
 # Shell and terminal utilities
-# ripgrep は telescope の live_grep に必須（nvim/ 設定）
+# NOTE: neovim / ripgrep / fd / bat / eza / delta / fzf / zoxide は、ディストリ
+# 標準パッケージが古い・名前が違う（fdfind / batcat）ことが多いため、
+# 20_mise.sh が mise で最新版を入れる（etc/init/linux/mise-tools.toml）。
 e_header "Installing shell and terminal utilities..."
-for pkg in zsh tmux fzf ripgrep; do
+for pkg in zsh tmux; do
     install_pkg "$pkg"
 done
 # mosh: ローミング対応のリモートシェル。既定リポジトリに無い環境もあるため optional 扱い
-install_pkg_optional "mosh"
+install_pkg_optional "mosh" || true
 
-# Neovim: メインエディタ（nvim/ = Lua + lazy.nvim）。
-# NOTE: ディストリ標準パッケージは古いことがある（nvim/ は 0.10+ が必要、
-# 動作確認は 0.12）。apt の neovim が 0.10 未満なら、unstable PPA / 公式
-# AppImage / mise(`mise use -g neovim@latest`) で新しい版を入れること。
-install_pkg_optional "neovim"
-
-# Better CLI tools
-e_header "Installing modern CLI tools..."
-case "$PM" in
-    apt)
-        install_pkg "bat"
-        # On Debian/Ubuntu the package is fd-find; the binary is named fdfind.
-        # A 'fd' alias is created automatically in newer versions, otherwise:
-        #   sudo ln -s $(which fdfind) /usr/local/bin/fd
-        if install_pkg_optional "fd-find"; then
-            if has "fdfind" && ! has "fd"; then
-                mkdir -p "$HOME/.local/bin"
-                ln -sf "$(which fdfind)" "$HOME/.local/bin/fd"
-                e_success "Created fd -> fdfind alias in ~/.local/bin"
-            fi
-        fi
-        install_pkg_optional "git-lfs"
-        # eza: not in default repos on older Ubuntu/Debian, try optional
-        install_pkg_optional "eza"
-        install_pkg "jq"
-        install_pkg "tree"
-        install_pkg "htop"
-        install_pkg "direnv"
-        ;;
-    dnf)
-        install_pkg "bat"
-        install_pkg_optional "fd-find"
-        install_pkg_optional "git-lfs"
-        install_pkg_optional "eza"
-        install_pkg "jq"
-        install_pkg "tree"
-        install_pkg "htop"
-        install_pkg "direnv"
-        ;;
-    pacman)
-        install_pkg "bat"
-        install_pkg "fd"
-        install_pkg_optional "git-lfs"
-        install_pkg "eza"
-        install_pkg "jq"
-        install_pkg "tree"
-        install_pkg "htop"
-        install_pkg "direnv"
-        ;;
-esac
+# Other CLI tools
+e_header "Installing CLI tools..."
+install_pkg_optional "git-lfs" || true
+for pkg in jq tree htop direnv; do
+    install_pkg "$pkg"
+done
 
 # GitHub CLI
 if ! has "gh"; then

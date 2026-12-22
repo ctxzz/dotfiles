@@ -9,7 +9,9 @@
         "~/.gnupg",
         "~/.netrc",
         "~/.kube/config",
-        "~/.config/op"
+        "~/.config/op",
+        "~/.docker/config.json",
+        "~/.zsh_history"
       ]
     },
     "network": {
@@ -28,29 +30,29 @@
   },
   "permissions": {
     "allow": [
-      "Bash(brew:*)",
-      "Bash(cat:*)",
-      "Bash(cd:*)",
-      "Bash(diff:*)",
-      "Bash(echo:*)",
-      "Bash(find:*)",
-      "Bash(git:*)",
-      "Bash(grep:*)",
-      "Bash(ln:*)",
-      "Bash(ls:*)",
-      "Bash(make:*)",
-      "Bash(mkdir:*)",
-      "Bash(mv:*)",
-      "Bash(op run --env-file=$HOME/.claude/ai.env -- python3 $HOME/.claude/skills/:*)",
-      "Bash(readlink:*)",
-      "Bash(shellcheck:*)",
-      "Bash(source:*)",
-      "Bash(test:*)",
-      "Bash(which:*)",
-      "Bash(zsh -n:*)",
-      "Bash(bash -n:*)",
-      "Bash(bash etc/:*)",
-      "Bash(bash $DOTPATH/etc/:*)",
+      "Bash(brew *)",
+      "Bash(cat *)",
+      "Bash(cd *)",
+      "Bash(diff *)",
+      "Bash(echo *)",
+      "Bash(find *)",
+      "Bash(git *)",
+      "Bash(grep *)",
+      "Bash(ln *)",
+      "Bash(ls *)",
+      "Bash(make *)",
+      "Bash(mkdir *)",
+      "Bash(mv *)",
+      "Bash(op run --env-file=$HOME/.claude/ai.env -- python3 $HOME/.claude/skills/*)",
+      "Bash(readlink *)",
+      "Bash(shellcheck *)",
+      "Bash(source *)",
+      "Bash(test *)",
+      "Bash(which *)",
+      "Bash(zsh -n *)",
+      "Bash(bash -n *)",
+      "Bash(bash etc/*)",
+      "Bash(bash $DOTPATH/etc/*)",
       "Read",
       "Write",
       "Edit",
@@ -61,12 +63,19 @@
       "WebSearch"
     ],
     "deny": [
-      "Bash(sudo:*)",
-      "Bash(rm -rf:*)",
-      "Bash(curl:*)",
-      "Bash(wget:*)",
-      "Bash(git push:*)",
-      "Bash(chmod 777:*)",
+      "Bash(sudo *)",
+      "Bash(rm -rf *)",
+      "Bash(curl *)",
+      "Bash(wget *)",
+      "Bash(chmod 777 *)",
+      "Read(~/.aws/credentials)",
+      "Read(~/.ssh/**)",
+      "Read(~/.gnupg/**)",
+      "Read(~/.netrc)",
+      "Read(~/.kube/config)",
+      "Read(~/.config/op/**)",
+      "Read(~/.docker/config.json)",
+      "Read(~/.zsh_history)",
       "Read(./.env)",
       "Read(./.env.*)",
       "Read(.env*)",
@@ -81,6 +90,9 @@
       "Write(.env*)",
       "Write(id_rsa*)",
       "Write(id_ed25519*)"
+    ],
+    "ask": [
+      "Bash(git push *)"
     ]
   },
   "hooks": {
@@ -113,10 +125,6 @@
         ]
       }
     ]
-  },
-  "environment": {
-    "DOTFILES_HOME": "$HOME/.dotfiles",
-    "DOTFILES_BACKUP_DIR": "$HOME/.dotfiles-backup"
   },
   "alwaysThinkingEnabled": true
 }
