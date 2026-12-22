@@ -1,9 +1,10 @@
 # mise configuration file
 # See: https://mise.jdx.dev/configuration.html
 #
-# このファイルは ~/.config/mise/config.toml にシンボリックリンクされる
-# （etc/init/{osx,linux}/*_mise.sh）。ツールの追加は `mise use -g <tool>`
-# でも、このファイルを直接編集して `mise install` でもよい。
+# このファイルは ~/.config/mise/conf.d/dotfiles.toml にシンボリックリンクされる
+# （etc/init/{osx,linux}/*_mise.sh）。全マシン共通のツールはここに書いて
+# `mise install` する。マシン固有の指定は `mise use -g <tool>` で
+# ~/.config/mise/config.toml に書く（そちらが優先される）。
 
 # Global tool versions
 # These can be overridden per-project with mise.toml or .tool-versions

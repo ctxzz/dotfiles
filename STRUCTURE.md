@@ -60,6 +60,7 @@ etc/init/
 etc/test/
 ├── test.sh                 # メインテストランナー
 ├── deploy_test.sh          # デプロイ（シンボリンク）テスト
+├── mise_config_test.sh     # mise 設定のリンク・旧設定からの移行テスト（etc/lib/mise.sh）
 ├── skills_image_test.sh    # 画像スキルのスモークテスト（skills_image_check.py を実行）
 ├── skills_image_check.py   # gen-image / review-image のネットワーク不要テスト
 ├── redirect_test.sh        # dot.omata.meリダイレクトテスト
@@ -79,7 +80,8 @@ etc/test/
 
 ```
 etc/lib/
-└── vital.sh                # 共通関数（ログ出力、OS判別など）
+├── vital.sh                # 共通関数（ログ出力、OS判別など）
+└── mise.sh                 # mise 設定のリンクと旧設定からの移行（osx / linux 共通）
 ```
 
 ## 主要ファイルの説明
@@ -147,7 +149,7 @@ ln -sfn $(pwd)/nvim ~/.config/nvim
 
 mise（バージョン管理ツール）の設定ディレクトリ。
 
-- `config.toml` - グローバルツール設定（Node.js, Bun, Python, Go, uv）。`~/.config/mise/config.toml` にシンボリックリンクされる
+- `config.toml` - グローバルツール設定（Node.js, Bun, Python, Go, uv）。`~/.config/mise/conf.d/dotfiles.toml` にシンボリックリンクされる
 - `README.md` - miseとniの使い方ガイド（日本語）
 
 ## デプロイフロー

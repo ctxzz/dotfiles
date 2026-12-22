@@ -15,6 +15,7 @@ if [ -z "${DOTPATH:-}" ]; then
 fi
 
 . "$DOTPATH"/etc/lib/vital.sh
+. "$DOTPATH"/etc/lib/mise.sh
 
 e_header "mise セットアップを開始します"
 
@@ -27,28 +28,23 @@ fi
 
 e_success "mise が検出されました"
 
-# mise 設定をリポジトリへシンボリックリンクする（コピーだとリポジトリ側の
-# 更新が反映されない）。既に実ファイルがある場合は上書きせずそのまま使う。
-link_mise_config() {
-  local src="$1" dst="$2"
-  mkdir -p "$(dirname "$dst")"
-  if [ -L "$dst" ] || [ ! -e "$dst" ]; then
-    ln -sfn "$src" "$dst"
-    e_success "リンクしました: $dst -> $src"
-  else
-    e_warning "$dst は実ファイルのため変更しません（リポジトリ版を使うには削除して再実行）"
-  fi
-}
-link_mise_config "$DOTPATH/.config/mise/config.toml" "$HOME/.config/mise/config.toml"
+# リポジトリの設定を ~/.config/mise/conf.d/ へリンクする（詳細は etc/lib/mise.sh）。
+# ~/.config/mise/config.toml はユーザーのものとして残し、旧バージョンが配った
+# 未変更のコピーだけバックアップへ退避する。
+MISE_CONFIG_DIR="$HOME/.config/mise"
+retire_legacy_mise_config "$MISE_CONFIG_DIR/config.toml" "$DOTPATH/.config/mise/config.toml"
+link_config "$DOTPATH/.config/mise/config.toml" "$MISE_CONFIG_DIR/conf.d/dotfiles.toml" || true
 
-# 設定ファイル（config.toml）に書かれたツールをまとめてインストール
-# （`mise use -g` はリンク先の設定ファイルを書き換えるため使わない）
+# 設定ファイルに書かれたツールをまとめてインストール
 e_header "mise で管理するツールをインストールしています..."
 if mise install; then
-  e_success "ツールがインストールされました"
+  e_success "mise install が完了しました"
 else
   e_warning "一部のツールのインストールに失敗しました"
 fi
+
+# 設定ファイルのツールが実際に導入されたか確認する（不足は警告のみ）
+report_missing_mise_tools "$DOTPATH/.config/mise/config.toml" || true
 
 # Node.js は以降の ni インストールに必須
 if ! mise which node >/dev/null 2>&1; then
