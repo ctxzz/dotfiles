@@ -69,6 +69,15 @@ try {
     Write-Host "! Bun のインストールに失敗しました（スキップ）" -ForegroundColor Yellow
 }
 
+# Install the remaining tools listed in config.toml (python, go, uv, ...)
+Write-Host "`n==> 設定ファイルのツールをインストールしています..." -ForegroundColor Blue
+try {
+    mise install
+    Write-Host "✓ ツールがインストールされました" -ForegroundColor Green
+} catch {
+    Write-Host "! 一部のツールのインストールに失敗しました" -ForegroundColor Yellow
+}
+
 # Install ni via npm
 Write-Host "`n==> ni (パッケージマネージャー統一ツール) をインストールしています..." -ForegroundColor Blue
 try {

@@ -69,12 +69,9 @@ if [ -f "$HOME/.zprofile" ]; then
     fi
 fi
 
-if [ -f "$HOME/.zshrc" ]; then
-    if ! grep -q "eval \"\$(${BREW_PATH}/bin/brew shellenv)\"" "$HOME/.zshrc"; then
-        echo "eval \"\$(${BREW_PATH}/bin/brew shellenv)\"" >> "$HOME/.zshrc"
-        e_header "Added Homebrew to .zshrc"
-    fi
-fi
+# NOTE: ~/.zshrc には追記しない。deploy 後の ~/.zshrc はこのリポジトリへの
+# シンボリックリンクで、追記するとリポジトリのファイルを書き換えてしまう。
+# zsh 側は .zsh/00_base.zsh が brew shellenv を実行する。
 
 # Initialize Homebrew environment
 eval "$("$BREW_PATH/bin/brew" shellenv)"
