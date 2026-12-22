@@ -69,12 +69,40 @@ unit4() {
     fi
 }
 
+# 外部コマンドの失敗を検出しているか（静的チェック）。
+# PowerShell では外部コマンドが非ゼロで終了しても try/catch に入らないため、
+# 実行した次の行で $LASTEXITCODE を確認していることを検査する。
+unit5() {
+    e_header "外部コマンドの終了コード確認"
+    local script="$DOTPATH/etc/init/win/20_mise.ps1"
+    local unchecked
+    unchecked=$(awk '
+        function is_cmd(line) {
+            return line ~ /^[[:space:]]*(mise (use|install|exec)|winget install)/
+        }
+        pending && !/^[[:space:]]*(#|--)/ && !/^[[:space:]]*$/ {
+            if ($0 !~ /LASTEXITCODE/) print cmd
+            pending = 0
+        }
+        is_cmd($0) { pending = 1; cmd = NR ": " $0 }
+        END { if (pending) print cmd }
+    ' "$script")
+    if [ -z "$unchecked" ]; then
+        e_success "mise / winget の実行直後に \$LASTEXITCODE を確認しています"
+    else
+        e_failure "終了コードを確認していない外部コマンドがあります:"
+        echo "$unchecked"
+        ERR=1
+    fi
+}
+
 # メイン処理
 main() {
     unit1
     unit2
     unit3
     unit4
+    unit5
 
     if [ "$ERR" -eq 0 ]; then
         e_success "すべてのWindows mise テストが成功しました"
