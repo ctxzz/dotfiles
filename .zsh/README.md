@@ -38,7 +38,7 @@ This directory contains the Zsh configuration files for the dotfiles setup.
 - `^X^E`: Edit command line
 
 ### Functions
-- `fd`: Fuzzy directory navigation
+- `cdf`: Fuzzy directory navigation (renamed from `fd`, which shadowed the fd command)
 - `fda`: Fuzzy directory navigation (including hidden)
 - `fe`: Fuzzy file search and edit
 - `devpath`: Development directory navigation

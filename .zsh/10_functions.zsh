@@ -75,8 +75,9 @@ get_path() {
     fi
 }
 
-# ディレクトリ移動
-fd() {
+# ディレクトリ移動（fzf で選択）。fd という名前は fd コマンド（find の代替）と
+# 衝突するため cdf にしている
+cdf() {
     local dir
     dir=$(find ${1:-.} -path '*/\.*' -prune \
             -o -type d -print 2> /dev/null | fzf +m) &&
