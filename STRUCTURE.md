@@ -61,6 +61,7 @@ etc/test/
 ├── test.sh                 # メインテストランナー
 ├── deploy_test.sh          # デプロイ（シンボリンク）テスト
 ├── mise_config_test.sh     # mise 設定のリンク・旧設定からの移行テスト（etc/lib/mise.sh）
+├── fixtures/               # テスト用の固定データ（mise の旧設定など）
 ├── skills_image_test.sh    # 画像スキルのスモークテスト（skills_image_check.py を実行）
 ├── skills_image_check.py   # gen-image / review-image のネットワーク不要テスト
 ├── redirect_test.sh        # dot.omata.meリダイレクトテスト

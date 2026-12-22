@@ -29,11 +29,10 @@ fi
 e_success "mise が検出されました"
 
 # リポジトリの設定を ~/.config/mise/conf.d/ へリンクする（詳細は etc/lib/mise.sh）。
-# ~/.config/mise/config.toml はユーザーのものとして残し、旧バージョンが配った
-# 未変更のコピーだけバックアップへ退避する。
+# ~/.config/mise/config.toml はユーザーのものとして残す。旧バージョンが配った
+# 未変更のコピーは、リンクが有効になった場合に限ってバックアップへ退避する。
 MISE_CONFIG_DIR="$HOME/.config/mise"
-retire_legacy_mise_config "$MISE_CONFIG_DIR/config.toml" "$DOTPATH/.config/mise/config.toml"
-link_config "$DOTPATH/.config/mise/config.toml" "$MISE_CONFIG_DIR/conf.d/dotfiles.toml" || true
+setup_mise_config "$DOTPATH/.config/mise/config.toml" "$MISE_CONFIG_DIR" || true
 
 # 設定ファイルに書かれたツールをまとめてインストール
 e_header "mise で管理するツールをインストールしています..."
