@@ -67,7 +67,6 @@
       "Bash(rm -rf *)",
       "Bash(curl *)",
       "Bash(wget *)",
-      "Bash(git push *)",
       "Bash(chmod 777 *)",
       "Read(~/.aws/credentials)",
       "Read(~/.ssh/**)",
@@ -91,6 +90,9 @@
       "Write(.env*)",
       "Write(id_rsa*)",
       "Write(id_ed25519*)"
+    ],
+    "ask": [
+      "Bash(git push *)"
     ]
   },
   "hooks": {
