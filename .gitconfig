@@ -51,8 +51,9 @@
 	updateRefs = true
 
 [fetch]
+	# pruneTags は設定しない: 通常の fetch でローカルだけのタグや別リモート
+	# 由来のタグまで削除されるため。必要なときだけ `git fetch --prune-tags`
 	prune = true
-	pruneTags = true
 
 [push]
 	autoSetupRemote = true
