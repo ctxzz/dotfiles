@@ -160,6 +160,7 @@ usage: doctor.sh [options]
   -v, --verbose        詳細を表示する
   -q, --quiet          WARN と FAIL と集計だけを表示する
       --deep           時間のかかる診断も実行する
+                       （Homebrew を実行し、ネットワークに接続する場合があります）
       --only LIST      指定したセクションだけを実行する（カンマ区切り）
       --list           セクション名の一覧を表示して終了する
       --color          常に色を付ける
@@ -198,11 +199,12 @@ Neovim
       → nvim で :Mason を実行
 
 Platform (macOS)
-  ✓ Homebrew (/opt/homebrew)
+  ✓ Homebrew: /opt/homebrew/bin/brew
+  ✓ Homebrew の場所: アーキテクチャと一致
   - Brewfile の充足確認: --deep を付けると実行します
 
 Summary
-  41 passed, 2 warnings, 0 failed, 3 skipped  (1s)
+  42 passed, 2 warnings, 0 failed, 3 skipped  (1s)
 ```
 
 - 見出し行の括弧内は、リポジトリの短縮コミットハッシュ、OS、CPU アーキテクチャである。`.git` が無い場合はハッシュを省く。
@@ -351,20 +353,26 @@ done < <( ( "check_$name"; doc_emit __END__ ) 2>&1 )
 | `doc_skip LABEL [REASON]` | SKIP を発行する |
 | `doc_info LABEL [DETAIL]` | INFO を発行する |
 | `doc_timeout SECS CMD...` | 時間制限付きでコマンドを実行する |
+| `doc_is_timeout RC` | `doc_timeout` の終了コードが時間切れ（143 または 137）なら 0 を返す |
 | `doc_tilde PATH` | `$HOME` を `~` に置き換えて出力する |
 | `doc_version_ge A B` | バージョン `A` が `B` 以上なら 0 を返す（数字とドットだけを比較） |
 | `doc_run_section NAME TITLE` | 親側。セクションを実行し、整形と集計を行う |
 | `doc_render STATUS LABEL DETAIL HINT` | 親側。表示モード、色、記号に従って 1 件を表示する |
 
 `doc_timeout` は macOS に `timeout` コマンドが無いため bash で実装する。
+コマンドを `set -m` で独立したプロセスグループとして起動し、時間切れになったらプロセスグループ単位で TERM、1 秒後に KILL を送る。
+直接起動したプロセスだけを止めると、その子が出力のパイプを持ち続け、`$(...)` が子の終了まで待つためである。
 監視用のサブシェルの出力を `/dev/null` に向けないと、`$(...)` の中で使ったときに `sleep` の終了まで待たされる。
+終了コードは、TERM で終わった場合が 143、KILL で終わった場合が 137 になる。`doc_is_timeout` はこの両方を時間切れと判定する。
 
 ```bash
 doc_timeout() {
     local secs="$1"; shift
-    "$@" &
+    set -m
+    "$@" </dev/null &
     local pid=$!
-    ( sleep "$secs"; kill -TERM "$pid" 2>/dev/null ) >/dev/null 2>&1 &
+    set +m
+    ( sleep "$secs"; kill -TERM -- "-$pid" 2>/dev/null; sleep 1; kill -KILL -- "-$pid" 2>/dev/null ) >/dev/null 2>&1 &
     local watchdog=$!
     local rc=0
     wait "$pid" 2>/dev/null || rc=$?
@@ -417,6 +425,9 @@ link_state SRC DST
 
 ## 11. 外部コマンドの実行規則
 
+doctor.sh はプロセス全体に `MISE_OFFLINE=1`、`MISE_AUTO_INSTALL=0`、`HOMEBREW_NO_AUTO_UPDATE=1` を設定する。
+mise の shims 経由で起動されるコマンドが自動インストールを起こさないようにするためである。
+
 N-1 と N-2 を守るため、doctor が実行してよい外部コマンドを限定する。
 ここに無い呼び出しを追加するときは、副作用とネットワーク接続がないことを確認し、この表とテスト T-07 を更新する。
 
@@ -428,11 +439,11 @@ N-1 と N-2 を守るため、doctor が実行してよい外部コマンドを�
 | tmux | `-V` | それ以外（サーバーを起動する） |
 | mise | `--version`、`ls --installed --no-header`。必ず `$HOME` に移動し、`MISE_OFFLINE=1` を付ける | `install` `use` `doctor` `where` `which`（バージョン解決のためにネットワークへ接続しうる） |
 | nvim | `--version` | `--headless` などの起動（lazy.nvim の `git clone` とパーサーのインストールが走る） |
-| brew | `--version`。`--deep` のときだけ `bundle check --no-upgrade --file=<Brewfile>`（`HOMEBREW_NO_AUTO_UPDATE=1` を付ける） | `update` `upgrade` `doctor` `list` `cleanup` |
+| brew | `--version`。`--deep` のときだけ `bundle check --no-upgrade --file=<Brewfile>`（`HOMEBREW_NO_AUTO_UPDATE=1` を付ける）。`--deep` の `brew bundle check` はネットワークに接続する場合がある | `update` `upgrade` `doctor` `list` `cleanup` |
 | fzf | `--version` | なし |
 | claude | 実行しない。`command -v` で存在だけを確認する | `claude --version` などの実行（自動更新の確認が走りうる） |
-| jq、python3 | 標準入力またはファイルの JSON 構文検査 | なし |
-| uname、readlink、cksum、cmp、sed、awk、grep、sort、ls、sleep、kill | 通常の読み取り用途 | なし |
+| jq、python3 | 標準入力またはファイルの JSON 検査。jq はリポジトリ管理下の JSON（`nvim/lazy-lock.json`）からのキーの取り出しにも使う | なし |
+| uname、readlink、cksum、cmp、sed、awk、grep、sort、ls、sleep、kill、tr、head | 通常の読み取り用途 | なし |
 
 mise、brew、nvim、zsh の呼び出しは `doc_timeout 5` を通す。
 `brew bundle check` だけは時間制限を 60 秒とする。
@@ -557,7 +568,7 @@ mise が存在しない場合は、MIS-02 と MIS-03 だけを実行し、残り
 | MIS-01 | mise のバージョン | なし | なし |
 | MIS-02 | `~/.config/mise/conf.d/dotfiles.toml` が `$DOTPATH/.config/mise/config.toml` へのリンクである（`link_state`）。Linux では `conf.d/linux-tools.toml` と `$DOTPATH/etc/init/linux/mise-tools.toml` も同様 | WARN | `make init` |
 | MIS-03 | `~/.config/mise/config.toml` が旧バージョンの配布物でない。実ファイルで `cksum` が `LEGACY_MISE_CONFIG_CKSUM` と一致する場合、またはリポジトリの設定へのリンクである場合に異常とする | WARN | 「旧方式の設定が残っています。`make init` で移行されます」 |
-| MIS-04 | `mise ls --installed --no-header` が成功する | FAIL。以降は SKIP | 「mise が設定を読み込めません。`mise doctor` で確認してください」 |
+| MIS-04 | `mise ls --installed --no-header` が成功する | FAIL。以降は SKIP | 「`mise doctor` で確認してください」 |
 | MIS-05 | `mise_config_tools` が返す各ツールが、MIS-04 の出力の 1 列目に存在する。すべて存在すれば 1 件の PASS、不足は 1 件にまとめる | WARN | `mise install` |
 | MIS-06 | 導入済みの各ツールについて、対応するコマンド（下表）の `command -v` の結果が mise のデータディレクトリ配下である。すべて該当すれば 1 件の PASS、該当しないものはコマンドごとに 1 件。DETAIL は実際のパス | WARN | 「mise 管理外のものが優先されています。`PATH` の順序を確認してください」 |
 | MIS-07 | `PATH` に mise の shims ディレクトリ、または mise のインストール先が含まれる | WARN | 「新しいシェルを開くか、`.zshenv` のリンクを確認してください」 |
@@ -574,6 +585,10 @@ mise が存在しない場合は、MIS-02 と MIS-03 だけを実行し、残り
 | `python` | `python3` |
 | `neovim` | `nvim` |
 | `ripgrep` | `rg` |
+
+既知の制約：MIS-05 はツール名の一致だけを見る。
+設定が要求するバージョンと導入済みのバージョンが異なる場合（設定は node 24、導入済みは node 20 など）は検出できない。
+Phase 5b で扱う。
 
 ### 12.7 nvim（`70_nvim.sh`、見出し `Neovim`）
 
@@ -611,7 +626,7 @@ nvim が存在しない場合は、1 件の SKIP だけを発行する（不足�
 | ID | 診断 | 異常時 | 対処方法の表示 |
 |---|---|---|---|
 | CLD-01 | `claude` コマンドが存在する | WARN | 「Claude Code を導入してください」 |
-| CLD-02 | `~/.claude/settings.json` が JSON として正しい。jq があれば `jq empty`、なければ `python3 -m json.tool` で検査する。どちらも無ければ SKIP | FAIL | 「JSON の構文エラーを修正してください」 |
+| CLD-02 | `~/.claude/settings.json` が単一の JSON オブジェクトである。jq があれば `jq -e -s 'length == 1 and (.[0] \| type == "object")'`、なければ `python3 -c` で `json.load` の結果が辞書であることを検査する。どちらも `doc_capture`（5 秒の時間制限）を通す。どちらも無ければ SKIP | FAIL | 「JSON の構文エラーを修正してください」 |
 | CLD-03 | hook が使うコマンド `jq` `shellcheck` `zsh` が存在する。すべて存在すれば 1 件の PASS、不足は 1 件にまとめる | WARN | OS 別の導入コマンド |
 | CLD-04 | 画像 skill が使う `op` と `python3` が存在する。すべて存在すれば PASS、不足があれば SKIP（理由「画像 skill を使う場合に必要: <不足したコマンド>」） | なし | なし |
 | CLD-05 | `~/.claude/settings.local.json` の有無 | V | なし |
@@ -684,7 +699,7 @@ Intel Mac と Apple Silicon の違いは OSX-02 だけで扱う。
 | `DOTPATH` が不正（DOT-01） | 標準エラーに理由を表示し、終了コード 2 |
 | 診断ファイルの `source` に失敗 | そのセクションを FAIL（「診断ファイルを読み込めません」）とし、続行する |
 | 診断関数が異常終了（未定義変数、`exit`、シグナル） | そのセクションに FAIL（「診断が異常終了しました」）を 1 件加え、続行する |
-| 外部コマンドが時間切れ | その項目を WARN（「応答がありません（5 秒）」）とし、続行する |
+| 外部コマンドが時間切れ（終了コード 143 または 137 を時間切れとして扱う） | その項目を WARN（「応答がありません（5 秒）」）とし、続行する |
 | 外部コマンドが存在しない | 12 章の各セクションの規則に従う |
 | Ctrl-C | 集計を表示せず、終了コード 130 で終了する |
 
@@ -728,7 +743,7 @@ Intel Mac と Apple Silicon の違いは OSX-02 だけで扱う。
 | T-04 | `~/.gitconfig` を実ファイルに置き換える | `.gitconfig` の FAIL |
 | T-05 | `~/.tmux.conf` を `/dev/null` へのリンクに置き換える | `.tmux.conf` の FAIL。DETAIL に `/dev/null` |
 | T-06 | T-01、T-02 の状態で、既定、`--verbose`、`--quiet` を実行し、前後で一時 `HOME` の `ls -lR` とリポジトリの `git status --porcelain` を比較 | すべて変化なし |
-| T-07 | スタブの `calls.log` を検査 | 11 章の許可リストにある呼び出しだけが記録されている。mise の呼び出しはすべて `MISE_OFFLINE=1`。`--deep` なしでは `brew bundle` が呼ばれていない |
+| T-07 | スタブの `calls.log` を検査 | 11 章の許可リストにある呼び出しだけが記録されている。mise の呼び出しはすべて `MISE_OFFLINE=1`。`--deep` なしでの `brew bundle` の扱いは T-28 で検査する |
 | T-08 | `DOCTOR_CHECKS_DIR` に、未定義変数を参照する診断と `exit 3` を実行する診断を加える | それぞれ「診断が異常終了しました」の FAIL。後続のセクションが実行される。終了コード 1 |
 | T-09 | スタブの `uname` が `SunOS` を返す | 終了コードは 0 または 1。SYS-01 が WARN。platform は SKIP |
 | T-10 | スタブの `uname` が `MSYS_NT-10.0` を返す | リンクの診断が SKIP。WIN-01 が出る |
@@ -741,12 +756,21 @@ Intel Mac と Apple Silicon の違いは OSX-02 だけで扱う。
 | T-17 | `lsp.lua` の `ensure_installed` のすべての名前が 12.7 節の対応表にある。`.tmux.conf` から取り出したプラグイン数が 1 以上。`60_zinit.zsh` から取り出したプラグイン数が 1 以上 | すべて成立 |
 | T-18 | 環境変数 `FAKE_TOKEN=doctor-secret-env` を設定し、`~/.gitconfig.local` に `signingkey = doctor-secret-key` を、`~/.claude/settings.local.json` に `doctor-secret-json` を書いて `--verbose` で実行 | 出力に 3 つの文字列がどれも含まれない |
 | T-19 | `HOME` を空白を含むパスにする。既存の `make deploy` は空白を含む `HOME` に対応していないため、`make list-links` の一覧からリンクを作り、doctor を実行 | 終了コード 0 |
-| T-20 | スタブの `mise` が 10 秒間応答しない | 全体が終了し、mise の項目が WARN（時間切れ）。他のセクションは実行される |
+| T-20 | スタブの `mise` が、子プロセスとして起動した `sleep` で 10 秒間応答しない | 全体が終了し、mise の項目が WARN（時間切れ）。他のセクションは実行される |
 | T-21 | スタブの `mise ls --installed` が `node` だけを返す | MIS-05 が WARN。不足として `bun` などが表示される |
 | T-22 | `--quiet` で T-01 の状態を実行 | セクション見出しと PASS が出ない。集計は出る |
 | T-23 | `/bin/bash` のバージョンが 3 の場合、`/bin/bash etc/doctor/doctor.sh --list` を実行（それ以外の環境では SKIP と表示して成功） | 終了コード 0 |
 | T-24 | `make -s --no-print-directory list-links` の出力 | 各行がタブ区切りの 3 フィールド。1 列目は `file` または `skill`。`.zshrc`、`claude/settings.json`、`nvim` の行がある |
+| T-25 | `doc_version_ge` に、末尾の英字、桁数の違い、先頭の 0 を含むバージョンを渡す | 大小を正しく判定する |
+| T-26 | zsh の構文エラー、`~/.gitconfig.local` の構文エラー | それぞれ ZSH-02、GIT-02 が FAIL。zsh は行番号とメッセージを表示 |
+| T-27 | スタブの `uname` が `Darwin` を返し、AeroSpace と SketchyBar の設定が一致する場合と異なる場合 | 一致すれば PASS、異なれば WARN（終了コード 0） |
+| T-28 | スタブの `uname` が `Darwin` を返し、`brew` が無い場合、ある場合、`--deep` の場合 | 無ければ OSX-01 が FAIL で終了コード 1、あれば PASS。`--deep` なしでは `brew` を実行しない。`--deep` では `HOMEBREW_NO_AUTO_UPDATE=1` で `brew bundle check` を実行する |
+| T-29 | スタブの `nvim` `fzf` `zsh` `git` `python3` `jq` が受け取った環境変数 | すべての呼び出しで `MISE_OFFLINE=1`、`MISE_AUTO_INSTALL=0` |
+| T-30 | 実行中の bash と `/bin/bash` で `doc_capture` を呼ぶ。子プロセスを持つコマンド、TERM を無視するコマンド、すぐ終わるコマンド、失敗するコマンド | 順に 2 秒以内に時間切れ（143）、3 秒以内に時間切れ（137）、出力と終了コード 0、出力と終了コード 7。ジョブの通知が出力に混ざらない |
+| T-31 | `settings.json` を `{}`、空、`{} {}`、`[]`、`{` にして、jq と python3 の両方の経路で検査 | `{}` は PASS、ほかは FAIL |
+| T-32 | WARN が 1 件の場合と 2 件の場合の集計行 | `1 warning`、`2 warnings` |
 
+T-09、T-10、T-23、T-27、T-28 以外のテストは、実行環境の OS で結果が変わらないよう、スタブの `uname` で OS を Linux に固定する。
 T-23 は、CI の macos-latest で bash 3.2 による実行を保証するためのものである。
 
 ### 15.4 エッジケース
