@@ -454,6 +454,22 @@ unit14() {
     teardown
 }
 
+unit16() {
+    e_header "T-16: 旧方式の mise 設定"
+    setup_deployed
+    run_doctor -- --only mise
+    expect_out "✓ 旧方式の mise 設定: なし" "通常は PASS"
+    mkdir -p "$T_HOME/.config/mise"
+    cp "$DOTPATH/etc/test/fixtures/mise/legacy-config.toml" "$T_HOME/.config/mise/config.toml"
+    run_doctor -- --only mise
+    expect_out "! 旧方式の mise 設定があります" "未変更の旧設定が WARN"
+    rm "$T_HOME/.config/mise/config.toml"
+    ln -s "$DOTPATH/.config/mise/config.toml" "$T_HOME/.config/mise/config.toml"
+    run_doctor -- --only mise
+    expect_out "! 旧方式の mise 設定があります" "リポジトリへのリンクが WARN"
+    teardown
+}
+
 # count_plugins FUNCTION FILE DESCRIPTION
 count_plugins() {
     local n
@@ -498,6 +514,46 @@ unit19() {
     run_doctor
     expect_rc 0 "空白を含む HOME"
     expect_out "✓ リンク: [0-9]* 件すべて正常" "リンクがすべて正常"
+    teardown
+}
+
+unit20() {
+    e_header "T-20: 応答しないコマンド"
+    local start=$SECONDS
+    setup_deployed
+    run_doctor DOCTOR_TEST_MISE_SLEEP=10
+    expect_rc 0 "mise が応答しない"
+    expect_out "! mise --version: 応答がありません（5 秒）" "mise --version が WARN"
+    expect_out "! mise ls: 応答がありません（5 秒）" "mise ls が WARN"
+    expect_out "^Platform" "後続のセクションが実行される"
+    if [ $((SECONDS - start)) -lt 20 ]; then
+        ok "時間切れで打ち切られる（$((SECONDS - start)) 秒）"
+    else
+        ng "打ち切られていない（$((SECONDS - start)) 秒）"
+    fi
+    teardown
+}
+
+unit21() {
+    e_header "T-21: mise のツールの不足"
+    setup_deployed
+    run_doctor DOCTOR_TEST_MISE_TOOLS=node -- --only mise
+    expect_out "! mise のツールが未導入です: bun python go uv" "不足したツールを表示する"
+    run_doctor DOCTOR_TEST_MISE_FAIL=1 -- --only mise
+    expect_rc 1 "mise が設定を読み込めない"
+    expect_out "✗ mise が設定を読み込めません" "MIS-04 が FAIL"
+
+    # shims から実行されていれば参照先は正常
+    local data="$T_HOME/.local/share/mise" tool
+    run_doctor -- --only mise
+    expect_out "! node が mise の管理外です" "管理外のコマンドが WARN"
+    mkdir -p "$data/shims"
+    for tool in $ALL_MISE_TOOLS python3 nvim rg; do
+        ln -s "$TMP/stub/node" "$data/shims/$tool"
+    done
+    run_doctor PATH="$data/shims:$TMP/stub:$TMP/base" -- --only mise
+    expect_out "✓ ツールの参照先" "shims を参照していれば PASS"
+    expect_out "✓ PATH: mise のディレクトリを含む" "PATH の shims を認識する"
     teardown
 }
 
@@ -606,9 +662,12 @@ main() {
     unit12
     unit13
     unit14
+    unit16
     unit17
     unit18
     unit19
+    unit20
+    unit21
     unit22
     unit23
     unit24
