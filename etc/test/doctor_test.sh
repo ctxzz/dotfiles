@@ -454,6 +454,28 @@ unit14() {
     teardown
 }
 
+unit15() {
+    e_header "T-15: 不正な settings.json"
+    setup_deployed
+    rm "$T_HOME/.claude/settings.json"
+    echo '{ "a": 1, ' > "$T_HOME/.claude/settings.json"
+    run_doctor -- --only claude
+    expect_rc 1 "不正な JSON"
+    expect_out "✗ ~/.claude/settings.json が不正な JSON です" "CLD-02 が FAIL"
+
+    # jq が無ければ python3 で検査し、どちらも無ければ SKIP
+    rm -f "$TMP/stub/jq"
+    if [ -x "$TMP/stub/python3" ]; then
+        run_doctor -- --only claude
+        expect_out "✗ ~/.claude/settings.json が不正な JSON です" "python3 でも検出する"
+    fi
+    rm -f "$TMP/stub/python3"
+    run_doctor -- --only claude
+    expect_rc 0 "検査できない場合"
+    expect_out "- ~/.claude/settings.json: jq も python3 も無い" "検査できなければ SKIP"
+    teardown
+}
+
 unit16() {
     e_header "T-16: 旧方式の mise 設定"
     setup_deployed
@@ -487,6 +509,17 @@ unit17() {
     . "$DOTPATH/etc/doctor/checks/50_tmux.sh"
     count_plugins tmux_plugins "$DOTPATH/.tmux.conf" ".tmux.conf のプラグイン"
     count_plugins zinit_plugins "$DOTPATH/.zsh/60_zinit.zsh" "60_zinit.zsh のプラグイン"
+    . "$DOTPATH/etc/doctor/checks/70_nvim.sh"
+    count_plugins nvim_lock_plugins "$DOTPATH/nvim/lazy-lock.json" "lazy-lock.json のプラグイン"
+    count_plugins nvim_lsp_servers "$DOTPATH/nvim/lua/plugins/lsp.lua" "lsp.lua のサーバー"
+    local name
+    while IFS= read -r name; do
+        if nvim_lsp_command "$name" >/dev/null; then
+            ok "対応表にある: $name"
+        else
+            ng "70_nvim.sh の対応表にありません: $name"
+        fi
+    done < <(nvim_lsp_servers "$DOTPATH/nvim/lua/plugins/lsp.lua")
 }
 
 unit18() {
@@ -497,6 +530,10 @@ unit18() {
     expect_out "✓ コミット署名: 設定済み" "署名の設定を読み取れている"
     reject_out "doctor-secret-env" "環境変数の値が出ない"
     reject_out "doctor-secret-key" "signingkey の値が出ない"
+    echo '{ "token": "doctor-secret-json" }' > "$T_HOME/.claude/settings.local.json"
+    run_doctor FAKE_TOKEN=doctor-secret-env -- --verbose
+    expect_out "~/.claude/settings.local.json: あり" "settings.local.json の有無は出る"
+    reject_out "doctor-secret-" "3 つの秘密情報がどれも出ない"
     teardown
 }
 
@@ -662,6 +699,7 @@ main() {
     unit12
     unit13
     unit14
+    unit15
     unit16
     unit17
     unit18
