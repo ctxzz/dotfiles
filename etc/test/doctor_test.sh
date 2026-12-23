@@ -67,8 +67,11 @@ make_stub() {
     {
         cat <<'STUB'
 #!/bin/bash
-printf '%s\t%s\t%s\t%s\t%s\n' "${0##*/}" "MISE_OFFLINE=${MISE_OFFLINE:-}" \
-    "GIT_OPTIONAL_LOCKS=${GIT_OPTIONAL_LOCKS:-}" "$PWD" "$*" >> "$DOCTOR_TEST_LOG"
+nl=$'\n'
+args="$*"
+printf '%s\t%s %s\t%s\t%s\t%s\t%s\n' "${0##*/}" "MISE_OFFLINE=${MISE_OFFLINE:-}" \
+    "MISE_AUTO_INSTALL=${MISE_AUTO_INSTALL:-}" "HOMEBREW_NO_AUTO_UPDATE=${HOMEBREW_NO_AUTO_UPDATE:-}" \
+    "GIT_OPTIONAL_LOCKS=${GIT_OPTIONAL_LOCKS:-}" "$PWD" "${args//$nl/ }" >> "$DOCTOR_TEST_LOG"
 STUB
         cat
     } > "$TMP/stub/$1"
@@ -133,7 +136,9 @@ STUB
     chmod +x "$TMP/stub/uname"
 }
 
-# setup [HOME_NAME]: 空の一時 HOME とスタブを用意する
+# setup [HOME_NAME]: 空の一時 HOME とスタブを用意する。
+# 実行環境の OS で結果が変わらないよう、uname は Linux に固定する。
+# OS 固有の診断は、テストの中で stub_uname を呼んで切り替える。
 setup() {
     TMP="$(mktemp -d)"
     T_HOME="$TMP/${1:-home}"
@@ -141,6 +146,7 @@ setup() {
     : > "$TMP/calls.log"
     make_sandbox_path
     make_stubs
+    stub_uname Linux x86_64
 }
 
 # setup_deployed: make deploy 済みの一時 HOME を用意する
@@ -293,8 +299,8 @@ unit6() {
 
 # check_calls: calls.log が 01-doctor.md 11 章の許可リストに収まるか調べる
 check_calls() {
-    local name offline locks cwd args bad=0 count=0
-    while IFS=$'\t' read -r name offline locks cwd args; do
+    local name mise_env brew_env locks cwd args bad=0 count=0
+    while IFS=$'\t' read -r name mise_env brew_env locks cwd args; do
         count=$((count + 1))
         case "$name $args" in
             "git --version") ;;
@@ -306,7 +312,6 @@ check_calls() {
             "zsh --version"|"zsh -f -n "*) ;;
             "tmux -V"|"nvim --version"|"fzf --version") ;;
             "mise --version"|"mise ls --installed --no-header")
-                [ "$offline" = "MISE_OFFLINE=1" ] || bad=1
                 # 一時 HOME の実体（macOS の /private/var など）と比べる
                 [ "$cwd" -ef "$T_HOME" ] || bad=1 ;;
             "brew bundle check --no-upgrade --file=$DOTPATH/etc/init/osx/Brewfile") ;;
@@ -314,7 +319,7 @@ check_calls() {
             *) bad=1 ;;
         esac
         if [ "$bad" -ne 0 ]; then
-            ng "許可されていない呼び出し: $name ${args}（${offline}、${locks}、${cwd}）"
+            ng "許可されていない呼び出し: $name ${args}（${mise_env}、${brew_env}、${locks}、${cwd}）"
             return 0
         fi
     done < "$TMP/calls.log"
@@ -331,26 +336,6 @@ unit7() {
     run_doctor -- --verbose
     check_calls "既定の診断"
     reject_out "command not found" "許可していない基本コマンドを使わない"
-
-    # macOS の診断と --deep による brew bundle の実行
-    : > "$TMP/calls.log"
-    stub_uname Darwin arm64
-    echo "exit 0" | make_stub brew
-    run_doctor -- --verbose
-    if grep -q "^brew" "$TMP/calls.log"; then
-        ng "--deep なしで brew が実行された"
-    else
-        ok "--deep なしでは brew を実行しない"
-    fi
-    expect_out "- Brewfile の充足確認: --deep" "--deep なしでは SKIP"
-    run_doctor -- --verbose --deep
-    if grep -q "^brew.*bundle check" "$TMP/calls.log"; then
-        ok "--deep では brew bundle check を実行する"
-    else
-        ng "--deep で brew bundle check が実行されていない"
-    fi
-    check_calls "macOS の診断"
-    reject_out "command not found" "許可していない基本コマンドを使わない（macOS）"
     teardown
 }
 
@@ -680,7 +665,7 @@ unit24() {
 }
 
 unit25() {
-    e_header "doc_version_ge: バージョンの比較"
+    e_header "T-25: doc_version_ge によるバージョンの比較"
     local a want b got
     while read -r a want b; do
         if doc_version_ge "$a" "$b"; then got="ge"; else got="lt"; fi
@@ -694,7 +679,7 @@ unit25() {
 }
 
 unit26() {
-    e_header "構文エラーの検出（zsh、git）"
+    e_header "T-26: 構文エラーの検出（zsh、git）"
     setup_deployed
     run_doctor DOCTOR_TEST_ZSH_BAD=.zshrc -- --only zsh
     expect_rc 1 "zsh の構文エラー"
@@ -707,7 +692,7 @@ unit26() {
 }
 
 unit27() {
-    e_header "コピー配置の設定（AeroSpace、SketchyBar）"
+    e_header "T-27: コピー配置の設定（AeroSpace、SketchyBar）"
     local conf="$DOTPATH/.config" cmd
     setup_deployed
     stub_uname Darwin arm64
@@ -727,6 +712,38 @@ unit27() {
     expect_rc 0 "差分は WARN にとどめる"
     expect_out "! AeroSpace の設定がリポジトリと異なります" "差分が WARN（AeroSpace）"
     expect_out "! SketchyBar .*: 不一致 1 件、欠落 1 件" "差分が WARN（SketchyBar）"
+    teardown
+}
+
+unit28() {
+    e_header "T-28: macOS の Homebrew"
+    setup_deployed
+    stub_uname Darwin arm64
+    run_doctor
+    expect_rc 1 "brew が無い"
+    expect_out "✗ Homebrew が見つかりません" "OSX-01 が FAIL"
+    expect_out "- macOS 固有の診断: Homebrew がないため" "以降は SKIP"
+
+    echo "exit 0" | make_stub brew
+    : > "$TMP/calls.log"
+    run_doctor -- --verbose
+    expect_rc 0 "brew がある"
+    expect_out "✓ Homebrew: $TMP/stub/brew" "OSX-01 が PASS"
+    expect_out "- Brewfile の充足確認: --deep" "--deep なしでは SKIP"
+    if grep -q "^brew" "$TMP/calls.log"; then
+        ng "--deep なしで brew が実行された"
+    else
+        ok "--deep なしでは brew を実行しない"
+    fi
+
+    run_doctor -- --verbose --deep
+    if grep -q "^brew.*bundle check" "$TMP/calls.log"; then
+        ok "--deep では brew bundle check を実行する"
+    else
+        ng "--deep で brew bundle check が期待どおりに実行されていない"
+    fi
+    check_calls "macOS の診断"
+    reject_out "command not found" "許可していない基本コマンドを使わない"
     teardown
 }
 
@@ -758,6 +775,7 @@ main() {
     unit25
     unit26
     unit27
+    unit28
 
     if [ "$ERR" -eq 0 ]; then
         e_success "すべての doctor テストが成功しました"

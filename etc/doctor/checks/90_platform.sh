@@ -9,7 +9,7 @@ platform_brew_prefix() {
         *)     want="/usr/local/bin/brew" ;;
     esac
     if [ -x "$want" ]; then
-        doc_pass "Homebrew (${want%/bin/brew})"
+        doc_pass "Homebrew の場所" "アーキテクチャと一致"
     else
         doc_warn "Homebrew の場所が想定と異なります" "$(command -v brew)" \
             "アーキテクチャと異なる Homebrew が使われています"
@@ -92,6 +92,8 @@ platform_osx() {
         doc_skip "macOS 固有の診断" "Homebrew がないため"
         return 0
     fi
+    # OSX-01
+    doc_pass "Homebrew" "$(command -v brew)"
     platform_brew_prefix
     platform_brewfile
     platform_aerospace
