@@ -9,6 +9,12 @@ set -u
 unset CDPATH    # 設定されていると $(cd ... && pwd) の出力が変わる
 trap 'exit 130' INT
 
+# nvim や python3 などが mise の shims 経由で起動されても、未導入のバージョンを
+# 自動で取得させない。Homebrew の自動更新も止める。
+export MISE_OFFLINE=1
+export MISE_AUTO_INSTALL=0
+export HOMEBREW_NO_AUTO_UPDATE=1
+
 # セクションの一覧（名前:見出し）。診断は checks/NN_<名前>.sh の check_<名前>。
 DOC_SECTIONS=(
     "system:System"
@@ -29,6 +35,7 @@ usage() {
         "  -v, --verbose        詳細を表示する" \
         "  -q, --quiet          WARN と FAIL と集計だけを表示する" \
         "      --deep           時間のかかる診断も実行する" \
+        "                       （Homebrew を実行し、ネットワークに接続する場合があります）" \
         "      --only LIST      指定したセクションだけを実行する（カンマ区切り）" \
         "      --list           セクション名の一覧を表示して終了する" \
         "      --color          常に色を付ける" \

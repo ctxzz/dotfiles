@@ -72,8 +72,8 @@ On macOS, `init` runs `brew update` / `brew upgrade` and installs the Brewfile.
 
 `make doctor` checks whether *this machine* is set up as the dotfiles expect:
 symlinks, required commands, Git / zsh / tmux / mise / Neovim / Claude Code
-config, and OS-specific pieces. It never changes anything and never touches the
-network; each warning or failure comes with a one-line hint.
+config, and OS-specific pieces. It never changes anything, and it stays offline
+unless you pass `--deep`; each warning or failure comes with a one-line hint.
 
 - `make doctor` diagnoses the real `$HOME` and the installed tools.
 - `make test` verifies the code in this repo.
@@ -85,6 +85,9 @@ make doctor DOCTOR_ARGS="--only mise,nvim"   # selected sections (--list shows n
 make doctor DOCTOR_ARGS="--deep"             # also run slow checks (brew bundle check)
 bash etc/doctor/doctor.sh --quiet            # warnings and failures only
 ```
+
+`--deep` は Homebrew を実行し、ネットワークに接続する場合があります
+(`--deep` runs Homebrew, which may access the network).
 
 Exit codes of `etc/doctor/doctor.sh`: `0` no failures (warnings are allowed),
 `1` at least one failure, `2` usage error or invalid `DOTPATH`. Through `make`,

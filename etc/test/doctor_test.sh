@@ -302,6 +302,9 @@ check_calls() {
     local name mise_env brew_env locks cwd args bad=0 count=0
     while IFS=$'\t' read -r name mise_env brew_env locks cwd args; do
         count=$((count + 1))
+        # mise の shims 経由で起動されても自動インストールが起きないこと
+        [ "$mise_env" = "MISE_OFFLINE=1 MISE_AUTO_INSTALL=0" ] || bad=1
+        [ "$brew_env" = "HOMEBREW_NO_AUTO_UPDATE=1" ] || bad=1
         case "$name $args" in
             "git --version") ;;
             "git config --global --includes --get "*|"git config --global --includes --list") ;;
@@ -737,13 +740,38 @@ unit28() {
     fi
 
     run_doctor -- --verbose --deep
-    if grep -q "^brew.*bundle check" "$TMP/calls.log"; then
-        ok "--deep では brew bundle check を実行する"
+    if grep -q "^brew.*HOMEBREW_NO_AUTO_UPDATE=1.*bundle check" "$TMP/calls.log"; then
+        ok "--deep では HOMEBREW_NO_AUTO_UPDATE=1 で brew bundle check を実行する"
     else
         ng "--deep で brew bundle check が期待どおりに実行されていない"
     fi
     check_calls "macOS の診断"
     reject_out "command not found" "許可していない基本コマンドを使わない"
+    teardown
+}
+
+unit29() {
+    e_header "T-29: mise の自動インストールを防ぐ環境変数"
+    local name bad
+    setup_deployed
+    run_doctor
+    # python3 は jq が無いときだけ使われる
+    if [ -e "$TMP/stub/jq" ]; then
+        mv "$TMP/stub/jq" "$TMP/jq.off"
+    fi
+    run_doctor -- --only claude
+    for name in nvim fzf zsh git python3 jq; do
+        if ! grep -q "^$name	" "$TMP/calls.log"; then
+            ng "$name の呼び出しが記録されていない"
+            continue
+        fi
+        bad="$(grep "^$name	" "$TMP/calls.log" | grep -v "	MISE_OFFLINE=1 MISE_AUTO_INSTALL=0	")" || true
+        if [ -z "$bad" ]; then
+            ok "$name のすべての呼び出しで MISE_OFFLINE=1、MISE_AUTO_INSTALL=0"
+        else
+            ng "$name に環境変数が渡っていない: $bad"
+        fi
+    done
     teardown
 }
 
@@ -776,6 +804,7 @@ main() {
     unit26
     unit27
     unit28
+    unit29
 
     if [ "$ERR" -eq 0 ]; then
         e_success "すべての doctor テストが成功しました"
