@@ -361,6 +361,8 @@ done < <( ( "check_$name"; doc_emit __END__ ) 2>&1 )
 `doc_timeout` は macOS に `timeout` コマンドが無いため bash で実装する。
 コマンドを `set -m` で独立したプロセスグループとして起動し、時間切れになったらプロセスグループ単位で TERM、1 秒後に KILL を送る。
 直接起動したプロセスだけを止めると、その子が出力のパイプを持ち続け、`$(...)` が子の終了まで待つためである。
+時間切れで戻った場合は、プロセスグループに KILL をもう一度送る。
+親が TERM で終了して watchdog が止められても、TERM を無視する子を残さないためである。
 監視用のサブシェルの出力を `/dev/null` に向けないと、`$(...)` の中で使ったときに `sleep` の終了まで待たされる。
 終了コードは、TERM で終わった場合が 143、KILL で終わった場合が 137 になる。`doc_is_timeout` はこの両方を時間切れと判定する。
 
@@ -377,6 +379,7 @@ doc_timeout() {
     wait "$pid" 2>/dev/null || rc=$?
     kill "$watchdog" 2>/dev/null
     wait "$watchdog" 2>/dev/null
+    if doc_is_timeout "$rc"; then kill -KILL -- "-$pid" 2>/dev/null; fi
     return "$rc"
 }
 ```
@@ -765,7 +768,7 @@ Intel Mac と Apple Silicon の違いは OSX-02 だけで扱う。
 | T-27 | スタブの `uname` が `Darwin` を返し、AeroSpace と SketchyBar の設定が一致する場合と異なる場合 | 一致すれば PASS、異なれば WARN（終了コード 0） |
 | T-28 | スタブの `uname` が `Darwin` を返し、`brew` が無い場合、ある場合、`--deep` の場合 | 無ければ OSX-01 が FAIL で終了コード 1、あれば PASS。`--deep` なしでは `brew` を実行しない。`--deep` では `HOMEBREW_NO_AUTO_UPDATE=1` で `brew bundle check` を実行する |
 | T-29 | スタブの `nvim` `fzf` `zsh` `git` `python3` `jq` が受け取った環境変数 | すべての呼び出しで `MISE_OFFLINE=1`、`MISE_AUTO_INSTALL=0` |
-| T-30 | 実行中の bash と `/bin/bash` で `doc_capture` を呼ぶ。子プロセスを持つコマンド、TERM を無視するコマンド、すぐ終わるコマンド、失敗するコマンド | 順に 2 秒以内に時間切れ（143）、3 秒以内に時間切れ（137）、出力と終了コード 0、出力と終了コード 7。ジョブの通知が出力に混ざらない |
+| T-30 | 実行中の bash と `/bin/bash` で `doc_capture` を呼ぶ。子プロセスを持つコマンド、TERM を無視するコマンド、親だけが TERM で終わり TERM を無視する子が残るコマンド、すぐ終わるコマンド、失敗するコマンド | 順に 2 秒以内に時間切れ（143）、3 秒以内に時間切れ（137）、2 秒以内に時間切れ（143）、出力と終了コード 0、出力と終了コード 7。ジョブの通知が出力に混ざらない |
 | T-31 | `settings.json` を `{}`、空、`{} {}`、`[]`、`{` にして、jq と python3 の両方の経路で検査 | `{}` は PASS、ほかは FAIL |
 | T-32 | WARN が 1 件の場合と 2 件の場合の集計行 | `1 warning`、`2 warnings` |
 

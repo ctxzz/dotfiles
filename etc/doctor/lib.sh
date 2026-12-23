@@ -39,6 +39,8 @@ doc_info() { doc_emit INFO "$@"; }
 # set -m で CMD を独立したプロセスグループにし、時間切れになったらグループ全体に
 # TERM、1 秒後に KILL を送る。CMD の子が出力のパイプを持ち続けると $(...) が
 # 子の終了まで待つため、直接起動したプロセスだけを止めるのでは足りない。
+# 時間切れで戻るときにも KILL を送るのは、親が TERM で終了して監視用サブシェルが
+# 止められても、TERM を無視する子を残さないため。
 # 監視用サブシェルの出力を捨てるのは、$(...) の中で使ったときに sleep の終了まで
 # 待たされるのを防ぐため。
 doc_timeout() {
@@ -53,6 +55,7 @@ doc_timeout() {
     wait "$pid" 2>/dev/null || rc=$?
     kill "$watchdog" 2>/dev/null
     wait "$watchdog" 2>/dev/null
+    if doc_is_timeout "$rc"; then kill -KILL -- "-$pid" 2>/dev/null; fi
     return "$rc"
 }
 

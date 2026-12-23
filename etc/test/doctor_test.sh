@@ -819,6 +819,7 @@ CASE
         ok "対象: $sh $ver"
         capture_case "$sh" 2 "143|timeout|" "子プロセスを持つコマンド" 1 bash -c 'sleep 3; echo done'
         capture_case "$sh" 3 "137|timeout|" "TERM を無視するコマンド" 1 bash -c 'trap "" TERM; sleep 4; echo ignored'
+        capture_case "$sh" 2 "143|timeout|" "親だけが TERM で終わるコマンド" 1 bash -c '(trap "" TERM; sleep 4; echo x) & wait'
         capture_case "$sh" 2 "0|exit|fast" "すぐ終わるコマンド" 2 echo fast
         capture_case "$sh" 2 "7|exit|a" "失敗するコマンド" 2 bash -c 'echo a; exit 7'
         if [ "$("$sh" "$TMP/mixed.sh" 2>&1 | tr '\n' ' ')" = "out err " ]; then
