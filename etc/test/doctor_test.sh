@@ -331,6 +331,26 @@ unit7() {
     run_doctor -- --verbose
     check_calls "既定の診断"
     reject_out "command not found" "許可していない基本コマンドを使わない"
+
+    # macOS の診断と --deep による brew bundle の実行
+    : > "$TMP/calls.log"
+    stub_uname Darwin arm64
+    echo "exit 0" | make_stub brew
+    run_doctor -- --verbose
+    if grep -q "^brew" "$TMP/calls.log"; then
+        ng "--deep なしで brew が実行された"
+    else
+        ok "--deep なしでは brew を実行しない"
+    fi
+    expect_out "- Brewfile の充足確認: --deep" "--deep なしでは SKIP"
+    run_doctor -- --verbose --deep
+    if grep -q "^brew.*bundle check" "$TMP/calls.log"; then
+        ok "--deep では brew bundle check を実行する"
+    else
+        ng "--deep で brew bundle check が実行されていない"
+    fi
+    check_calls "macOS の診断"
+    reject_out "command not found" "許可していない基本コマンドを使わない（macOS）"
     teardown
 }
 
@@ -376,6 +396,7 @@ unit9() {
         ng "終了コードが $RC"
     fi
     expect_out "! OS: SunOS" "OS が WARN"
+    expect_out "- OS 固有の診断: OS 固有の診断はありません" "platform が SKIP"
     teardown
 }
 
@@ -386,6 +407,7 @@ unit10() {
     run_doctor
     expect_out "- リンク: Windows ネイティブの deploy は未対応" "リンクの診断が SKIP"
     reject_out "リンクがありません" "リンクの FAIL が出ない"
+    expect_out "Windows ネイティブは限定対応です" "WIN-01 が出る"
     teardown
 }
 
@@ -684,6 +706,30 @@ unit26() {
     teardown
 }
 
+unit27() {
+    e_header "コピー配置の設定（AeroSpace、SketchyBar）"
+    local conf="$DOTPATH/.config" cmd
+    setup_deployed
+    stub_uname Darwin arm64
+    for cmd in brew aerospace sketchybar; do
+        echo "exit 0" | make_stub "$cmd"
+    done
+    mkdir -p "$T_HOME/.config/aerospace" "$T_HOME/.config/sketchybar"
+    cp "$conf/aerospace/aerospace.toml" "$T_HOME/.config/aerospace/"
+    cp -R "$conf/sketchybar/." "$T_HOME/.config/sketchybar/"
+    run_doctor -- --only platform
+    expect_out "✓ AeroSpace の設定" "一致していれば PASS（AeroSpace）"
+    expect_out "✓ SketchyBar の設定" "一致していれば PASS（SketchyBar）"
+    echo "# local" >> "$T_HOME/.config/aerospace/aerospace.toml"
+    echo "# local" >> "$T_HOME/.config/sketchybar/bar.sh"
+    rm "$T_HOME/.config/sketchybar/items/spaces.sh"
+    run_doctor -- --only platform
+    expect_rc 0 "差分は WARN にとどめる"
+    expect_out "! AeroSpace の設定がリポジトリと異なります" "差分が WARN（AeroSpace）"
+    expect_out "! SketchyBar .*: 不一致 1 件、欠落 1 件" "差分が WARN（SketchyBar）"
+    teardown
+}
+
 main() {
     unit1
     unit2
@@ -711,6 +757,7 @@ main() {
     unit24
     unit25
     unit26
+    unit27
 
     if [ "$ERR" -eq 0 ]; then
         e_success "すべての doctor テストが成功しました"
