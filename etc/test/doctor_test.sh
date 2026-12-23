@@ -5,6 +5,8 @@
 trap 'echo Error: $0: stopped; exit 1' ERR INT
 
 . "$DOTPATH"/etc/lib/vital.sh
+. "$DOTPATH"/etc/lib/mise.sh
+. "$DOTPATH"/etc/doctor/lib.sh
 
 ERR=0
 export ERR
@@ -17,6 +19,26 @@ export ERR
 # 外部コマンドはスタブ（呼び出しを calls.log に記録する）に置き換える。
 
 DOTPATH="$(cd "$DOTPATH" && pwd)"
+DOCTOR="$DOTPATH/etc/doctor/doctor.sh"
+
+# macOS では標準の bash 3.2 で実行する
+DOCTOR_BASH="/bin/bash"
+[ -x "$DOCTOR_BASH" ] || DOCTOR_BASH="$(command -v bash)"
+
+# doctor が使ってよい基本コマンド（01-doctor.md 11 章）と、vital.sh の ostype が
+# 使う tr、list_zsh_targets が使う head。これ以外を doctor が呼ぶと失敗する。
+BASE_COMMANDS="uname readlink cksum cmp sed awk grep sort ls sleep tr head"
+
+# 存在だけを確認するコマンド。実行されると calls.log に残り、T-07 が検出する。
+PRESENCE_COMMANDS="gh ghq curl direnv zoxide bat eza fd rg delta git-lfs claude shellcheck
+    node bun go uv op npm tree-sitter tar cc"
+
+ALL_MISE_TOOLS="node bun python go uv neovim tree-sitter ripgrep fd bat eza delta fzf zoxide"
+
+TMP=""
+T_HOME=""
+OUT=""
+RC=0
 
 ok() {
     e_success "$1"
@@ -25,6 +47,283 @@ ok() {
 ng() {
     e_failure "$1"
     ERR=1
+}
+
+# make_sandbox_path: 基本コマンドだけをリンクした $TMP/base を作る
+make_sandbox_path() {
+    local cmd path
+    mkdir "$TMP/base"
+    for cmd in $BASE_COMMANDS; do
+        path="$(command -v "$cmd")" || path=""
+        case "$path" in
+            /*) ln -s "$path" "$TMP/base/$cmd" ;;
+            *)  ng "テストの前提となるコマンドがありません: $cmd" ;;
+        esac
+    done
+}
+
+# make_stub NAME: 標準入力の内容を、呼び出しを記録するスタブにする
+make_stub() {
+    {
+        cat <<'STUB'
+#!/bin/bash
+printf '%s\t%s\t%s\t%s\t%s\n' "${0##*/}" "MISE_OFFLINE=${MISE_OFFLINE:-}" \
+    "GIT_OPTIONAL_LOCKS=${GIT_OPTIONAL_LOCKS:-}" "$PWD" "$*" >> "$DOCTOR_TEST_LOG"
+STUB
+        cat
+    } > "$TMP/stub/$1"
+    chmod +x "$TMP/stub/$1"
+}
+
+# make_passthrough NAME: 記録したうえで本物を実行するスタブを作る
+make_passthrough() {
+    command -v "$1" >/dev/null 2>&1 || return 0
+    make_stub "$1" <<'STUB'
+export PATH="$DOCTOR_TEST_REAL_PATH"
+exec "${0##*/}" "$@"
+STUB
+}
+
+make_stubs() {
+    local cmd
+    mkdir "$TMP/stub"
+    for cmd in $PRESENCE_COMMANDS; do
+        echo "exit 0" | make_stub "$cmd"
+    done
+    # 読み取りだけに使うため、一時 HOME に対して本物を実行する
+    for cmd in git make jq python3; do
+        make_passthrough "$cmd"
+    done
+    make_stub zsh <<'STUB'
+case "$1" in
+    --version) echo "zsh 5.9 (stub)" ;;
+    -f)
+        case "$3" in
+            *"${DOCTOR_TEST_ZSH_BAD:-//}")
+                echo "$3:12: parse error near \`}'" >&2
+                exit 1
+                ;;
+        esac
+        ;;
+esac
+STUB
+    echo 'echo "tmux 3.4"' | make_stub tmux
+    echo 'echo "0.56.0 (stub)"' | make_stub fzf
+    make_stub nvim <<'STUB'
+echo "NVIM v0.12.1"
+echo "Build type: Release"
+STUB
+    make_stub mise <<'STUB'
+[ -z "${DOCTOR_TEST_MISE_SLEEP:-}" ] || exec sleep "$DOCTOR_TEST_MISE_SLEEP"
+[ -z "${DOCTOR_TEST_MISE_FAIL:-}" ] || [ "$1" != "ls" ] || exit 1
+case "$1" in
+    --version) echo "2026.12.15 stub" ;;
+    ls) for tool in $DOCTOR_TEST_MISE_TOOLS; do echo "$tool  1.0.0"; done ;;
+esac
+STUB
+}
+
+# stub_uname SYSTEM MACHINE
+stub_uname() {
+    rm -f "$TMP/base/uname"
+    cat > "$TMP/stub/uname" <<STUB
+#!/bin/bash
+if [ "\${1:-}" = "-m" ]; then echo "$2"; else echo "$1"; fi
+STUB
+    chmod +x "$TMP/stub/uname"
+}
+
+# setup [HOME_NAME]: 空の一時 HOME とスタブを用意する
+setup() {
+    TMP="$(mktemp -d)"
+    T_HOME="$TMP/${1:-home}"
+    mkdir "$T_HOME"
+    : > "$TMP/calls.log"
+    make_sandbox_path
+    make_stubs
+}
+
+# setup_deployed: make deploy 済みの一時 HOME を用意する
+setup_deployed() {
+    setup
+    if ! HOME="$T_HOME" make -C "$DOTPATH" deploy >/dev/null 2>&1; then
+        ng "一時 HOME への make deploy に失敗しました"
+    fi
+}
+
+teardown() {
+    [ -n "$TMP" ] && [ -d "$TMP" ] && rm -rf "$TMP"
+    TMP=""
+}
+
+# run_doctor [VAR=VALUE...] [-- OPTIONS...]
+# 環境変数を引き継がずに doctor を実行し、出力を OUT、終了コードを RC に入れる
+run_doctor() {
+    local vars=()
+    while [ "$#" -gt 0 ] && [ "$1" != "--" ]; do
+        vars+=("$1")
+        shift
+    done
+    [ "$#" -eq 0 ] || shift
+    RC=0
+    OUT="$(env -i HOME="$T_HOME" PATH="$TMP/stub:$TMP/base:$T_HOME/bin" LANG="en_US.UTF-8" \
+        SHELL="/bin/zsh" EDITOR="nvim" DOTPATH="$DOTPATH" \
+        DOCTOR_TEST_LOG="$TMP/calls.log" DOCTOR_TEST_REAL_PATH="$PATH" \
+        DOCTOR_TEST_MISE_TOOLS="$ALL_MISE_TOOLS" \
+        ${vars[@]+"${vars[@]}"} "$DOCTOR_BASH" "$DOCTOR" "$@" 2>&1)" || RC=$?
+}
+
+# expect_rc WANT DESCRIPTION
+expect_rc() {
+    if [ "$RC" -eq "$1" ]; then
+        ok "$2: 終了コード $1"
+    else
+        ng "$2: 終了コードが ${RC}（期待 ${1}）"
+        printf '%s\n' "$OUT" | e_indent 6
+    fi
+}
+
+# out_has REGEX: 出力に一致する行があるか
+out_has() {
+    printf '%s\n' "$OUT" | grep -q -e "$1"
+}
+
+# expect_out REGEX DESCRIPTION
+expect_out() {
+    if out_has "$1"; then
+        ok "$2"
+    else
+        ng "$2（出力に $1 がありません）"
+        printf '%s\n' "$OUT" | e_indent 6
+    fi
+}
+
+# reject_out REGEX DESCRIPTION
+reject_out() {
+    if out_has "$1"; then
+        ng "$2（出力に $1 があります）"
+        printf '%s\n' "$OUT" | e_indent 6
+    else
+        ok "$2"
+    fi
+}
+
+# make_fake_checks: 9 セクション分の簡単な診断ファイルを $TMP/checks に作る
+make_fake_checks() {
+    local i=10 name
+    mkdir "$TMP/checks"
+    for name in system dotfiles git zsh tmux mise nvim claude platform; do
+        printf 'check_%s() { doc_pass "%s-ok"; }\n' "$name" "$name" > "$TMP/checks/${i}_$name.sh"
+        i=$((i + 10))
+    done
+}
+
+unit8() {
+    e_header "T-08: 診断の異常終了を分離する"
+    setup
+    make_fake_checks
+    cat > "$TMP/checks/20_dotfiles.sh" <<'CHECK'
+check_dotfiles() { doc_pass "before"; echo "$doctor_undefined"; doc_pass "after"; }
+CHECK
+    printf 'check_zsh() { exit 3; }\n' > "$TMP/checks/40_zsh.sh"
+    printf 'check_mise() { if\n' > "$TMP/checks/60_mise.sh"
+    run_doctor DOCTOR_CHECKS_DIR="$TMP/checks"
+    expect_rc 1 "異常終了した診断"
+    expect_out "✗ 診断が異常終了しました: dotfiles" "未定義変数の参照を検出"
+    expect_out "✗ 診断が異常終了しました: zsh" "exit 3 を検出"
+    expect_out "✗ 診断ファイルを読み込めません: mise" "構文エラーのある診断ファイルを検出"
+    expect_out "✓ before" "異常終了の前の結果は残る"
+    expect_out "✓ git-ok" "後続のセクションが実行される（git）"
+    expect_out "✓ platform-ok" "後続のセクションが実行される（platform）"
+    expect_out " 7 passed, 0 warnings, 3 failed, 0 skipped " "集計が正しい"
+    teardown
+}
+
+unit11() {
+    e_header "T-11: 色の制御"
+    local esc=$'\033'
+    setup
+    make_fake_checks
+    run_doctor DOCTOR_CHECKS_DIR="$TMP/checks" TERM=xterm
+    reject_out "$esc" "端末以外では色を付けない"
+    run_doctor DOCTOR_CHECKS_DIR="$TMP/checks" TERM=xterm -- --color
+    expect_out "$esc" "--color で色を付ける"
+    run_doctor DOCTOR_CHECKS_DIR="$TMP/checks" TERM=xterm NO_COLOR=1
+    reject_out "$esc" "NO_COLOR=1 で色を付けない"
+    run_doctor DOCTOR_CHECKS_DIR="$TMP/checks" LANG=C
+    expect_out "\\[OK\\] git-ok" "UTF-8 以外のロケールでは ASCII の記号を使う"
+    teardown
+}
+
+unit12() {
+    e_header "T-12: オプションと終了コード"
+    setup
+    run_doctor -- --help
+    expect_rc 0 "--help"
+    run_doctor -- --list
+    expect_rc 0 "--list"
+    if [ "$(printf '%s\n' "$OUT" | tr '\n' ' ')" = "system dotfiles git zsh tmux mise nvim claude platform " ]; then
+        ok "--list は 9 つの名前を出力する"
+    else
+        ng "--list の出力が期待と異なる: $OUT"
+    fi
+    run_doctor -- --nosuch
+    expect_rc 2 "未知のオプション"
+    run_doctor -- --only nosuch
+    expect_rc 2 "--only nosuch"
+    run_doctor -- --verbose --quiet
+    expect_rc 2 "--verbose --quiet"
+    run_doctor DOTPATH="$TMP"
+    expect_rc 2 "不正な DOTPATH"
+    teardown
+}
+
+unit13() {
+    e_header "T-13: --only"
+    local got
+    setup
+    make_fake_checks
+    run_doctor DOCTOR_CHECKS_DIR="$TMP/checks" -- --only git,mise
+    got="$(printf '%s\n' "$OUT" | grep -E '^[A-Z]' | grep -v '^Dotfiles Doctor' | tr '\n' ' ')"
+    if [ "$got" = "Git Mise Summary " ]; then
+        ok "見出しは Git と Mise だけ"
+    else
+        ng "見出しが期待と異なる: $got"
+    fi
+    teardown
+}
+
+unit22() {
+    e_header "T-22: --quiet"
+    setup_deployed
+    run_doctor -- --quiet
+    reject_out "✓" "PASS が出ない"
+    expect_out "passed, .* skipped" "集計は出る"
+    make_fake_checks
+    printf 'check_tmux() { doc_warn "w"; doc_skip "s"; doc_info "i"; }\n' > "$TMP/checks/50_tmux.sh"
+    run_doctor DOCTOR_CHECKS_DIR="$TMP/checks" -- --quiet
+    expect_out "^Tmux\$" "WARN のあるセクションの見出しは出る"
+    reject_out "^Git\$" "WARN も FAIL もないセクションの見出しは出ない"
+    reject_out "- s" "SKIP が出ない"
+    teardown
+}
+
+unit23() {
+    e_header "T-23: macOS 標準の bash 3.2"
+    local ver="none"
+    if [ -x /bin/bash ]; then
+        ver="$(/bin/bash -c "echo \"\$BASH_VERSION\"")"
+    fi
+    case "$ver" in
+        3.*)
+            if /bin/bash "$DOCTOR" --list >/dev/null; then
+                ok "/bin/bash $ver で実行できる"
+            else
+                ng "/bin/bash $ver で実行できない"
+            fi
+            ;;
+        *) ok "SKIP: /bin/bash は 3.x ではありません（${ver}）" ;;
+    esac
 }
 
 unit24() {
@@ -57,8 +356,29 @@ unit24() {
     done
 }
 
+unit25() {
+    e_header "doc_version_ge: バージョンの比較"
+    local a want b got
+    while read -r a want b; do
+        if doc_version_ge "$a" "$b"; then got="ge"; else got="lt"; fi
+        if [ "$got" = "$want" ]; then
+            ok "$a $want $b"
+        else
+            ng "$a と $b の比較が ${got}（期待 ${want}）"
+        fi
+    done < <(printf '%s\n' "3.4a ge 3.2" "3.2 ge 3.2" "3.1c lt 3.2" "0.12.0-dev ge 0.12" \
+        "0.9.5 lt 0.12" "0.100.0 ge 0.48" "1 ge 0.48" "v0.08 lt 0.48")
+}
+
 main() {
+    unit8
+    unit11
+    unit12
+    unit13
+    unit22
+    unit23
     unit24
+    unit25
 
     if [ "$ERR" -eq 0 ]; then
         e_success "すべての doctor テストが成功しました"
