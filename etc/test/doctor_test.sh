@@ -208,6 +208,132 @@ reject_out() {
     fi
 }
 
+unit1() {
+    e_header "T-01: デプロイ済みの環境"
+    setup_deployed
+    run_doctor
+    expect_rc 0 "FAIL なし"
+    reject_out "✗" "FAIL が表示されない"
+    expect_out "✓ リンク: [0-9]* 件すべて正常" "リンクがすべて正常"
+    teardown
+}
+
+unit2() {
+    e_header "T-02: 空の HOME"
+    setup
+    run_doctor
+    expect_rc 1 "FAIL あり"
+    expect_out "→ make deploy" "対処方法に make deploy が出る"
+    local title
+    for title in System Dotfiles Git Zsh Tmux Mise Neovim "Claude Code" "Platform.*"; do
+        expect_out "^${title}\$" "見出し: $title"
+    done
+    teardown
+}
+
+unit3() {
+    e_header "T-03: 壊れたリンク"
+    setup_deployed
+    rm "$T_HOME/.zshrc"
+    ln -s "$TMP/none" "$T_HOME/.zshrc"
+    run_doctor
+    expect_rc 1 "壊れたリンク"
+    expect_out "✗ リンクが壊れています: ~/.zshrc" ".zshrc の FAIL"
+    teardown
+}
+
+unit4() {
+    e_header "T-04: リンクではない実ファイル"
+    setup_deployed
+    rm "$T_HOME/.gitconfig"
+    printf '[user]\n\tname = x\n' > "$T_HOME/.gitconfig"
+    run_doctor
+    expect_rc 1 "実ファイル"
+    expect_out "✗ リンクではなく実ファイルがあります: ~/.gitconfig" ".gitconfig の FAIL"
+    teardown
+}
+
+unit5() {
+    e_header "T-05: 別の場所を指すリンク、共存する skill"
+    setup_deployed
+    rm "$T_HOME/.tmux.conf"
+    ln -s /dev/null "$T_HOME/.tmux.conf"
+    rm "$T_HOME/.claude/skills/commit"
+    mkdir "$T_HOME/.claude/skills/commit"
+    run_doctor
+    expect_rc 1 "別の場所へのリンク"
+    expect_out "✗ .*~/.tmux.conf -> /dev/null" ".tmux.conf の FAIL に現在のリンク先が出る"
+    expect_out "- ~/.claude/skills/commit: 同名のグローバル skill と共存" "同名の skill は SKIP"
+    teardown
+}
+
+snapshot() {
+    ls -lAR "$T_HOME"
+    git -C "$DOTPATH" status --porcelain
+}
+
+unit6() {
+    e_header "T-06: 読み取り専用"
+    local state opt before after
+    for state in setup_deployed setup; do
+        "$state"
+        before="$(snapshot)"
+        for opt in "" --verbose --quiet; do
+            run_doctor -- ${opt:+"$opt"}
+        done
+        after="$(snapshot)"
+        if [ "$before" = "$after" ]; then
+            ok "HOME とリポジトリが変化しない（${state}）"
+        else
+            ng "HOME またはリポジトリが変化した（${state}）"
+        fi
+        teardown
+    done
+}
+
+# check_calls: calls.log が 01-doctor.md 11 章の許可リストに収まるか調べる
+check_calls() {
+    local name offline locks cwd args bad=0 count=0
+    while IFS=$'\t' read -r name offline locks cwd args; do
+        count=$((count + 1))
+        case "$name $args" in
+            "git --version") ;;
+            "git config --global --includes --get "*|"git config --global --includes --list") ;;
+            "git -C $DOTPATH rev-parse "*|"git -C $DOTPATH submodule status") ;;
+            "git -C $DOTPATH status --porcelain")
+                [ "$locks" = "GIT_OPTIONAL_LOCKS=0" ] || bad=1 ;;
+            "make -s --no-print-directory -C $DOTPATH list-links") ;;
+            "zsh --version"|"zsh -f -n "*) ;;
+            "tmux -V"|"nvim --version"|"fzf --version") ;;
+            "mise --version"|"mise ls --installed --no-header")
+                [ "$offline" = "MISE_OFFLINE=1" ] || bad=1
+                # 一時 HOME の実体（macOS の /private/var など）と比べる
+                [ "$cwd" -ef "$T_HOME" ] || bad=1 ;;
+            "brew bundle check --no-upgrade --file=$DOTPATH/etc/init/osx/Brewfile") ;;
+            "jq empty "*|"jq -r keys[] "*|"python3 -m json.tool "*) ;;
+            *) bad=1 ;;
+        esac
+        if [ "$bad" -ne 0 ]; then
+            ng "許可されていない呼び出し: $name ${args}（${offline}、${locks}、${cwd}）"
+            return 0
+        fi
+    done < "$TMP/calls.log"
+    if [ "$count" -gt 0 ]; then
+        ok "$1: ${count} 件の呼び出しがすべて許可リストの範囲"
+    else
+        ng "$1: 呼び出しが記録されていない"
+    fi
+}
+
+unit7() {
+    e_header "T-07: 外部コマンドの許可リスト"
+    setup_deployed
+    run_doctor -- --verbose
+    check_calls "既定の診断"
+    reject_out "command not found" "許可していない基本コマンドを使わない"
+    teardown
+}
+
 # make_fake_checks: 9 セクション分の簡単な診断ファイルを $TMP/checks に作る
 make_fake_checks() {
     local i=10 name
@@ -236,6 +362,30 @@ CHECK
     expect_out "✓ git-ok" "後続のセクションが実行される（git）"
     expect_out "✓ platform-ok" "後続のセクションが実行される（platform）"
     expect_out " 7 passed, 0 warnings, 3 failed, 0 skipped " "集計が正しい"
+    teardown
+}
+
+unit9() {
+    e_header "T-09: 未対応の OS"
+    setup_deployed
+    stub_uname SunOS sun4v
+    run_doctor
+    if [ "$RC" -eq 0 ] || [ "$RC" -eq 1 ]; then
+        ok "終了コードは 0 または 1"
+    else
+        ng "終了コードが $RC"
+    fi
+    expect_out "! OS: SunOS" "OS が WARN"
+    teardown
+}
+
+unit10() {
+    e_header "T-10: Git Bash"
+    setup
+    stub_uname MSYS_NT-10.0 x86_64
+    run_doctor
+    expect_out "- リンク: Windows ネイティブの deploy は未対応" "リンクの診断が SKIP"
+    reject_out "リンクがありません" "リンクの FAIL が出ない"
     teardown
 }
 
@@ -290,6 +440,34 @@ unit13() {
     else
         ng "見出しが期待と異なる: $got"
     fi
+    teardown
+}
+
+unit14() {
+    e_header "T-14: WARN だけなら成功"
+    setup_deployed
+    rm "$TMP/stub/delta"
+    run_doctor
+    expect_rc 0 "WARN のみ"
+    expect_out "! delta が見つかりません" "delta の WARN"
+    expect_out " [1-9][0-9]* warnings, 0 failed" "集計の warnings が 1 以上"
+    teardown
+}
+
+unit19() {
+    e_header "T-19: 空白を含む HOME"
+    local kind src dst
+    setup "ho me"
+    # make deploy は空白を含む HOME に対応していないため、list-links の一覧から
+    # 同じリンクを作る
+    while IFS=$'\t' read -r kind src dst; do
+        [ -n "$kind" ] || continue
+        mkdir -p "$(dirname "$dst")"
+        ln -s "$src" "$dst"
+    done < <(HOME="$T_HOME" make -s --no-print-directory -C "$DOTPATH" list-links)
+    run_doctor
+    expect_rc 0 "空白を含む HOME"
+    expect_out "✓ リンク: [0-9]* 件すべて正常" "リンクがすべて正常"
     teardown
 }
 
@@ -371,10 +549,21 @@ unit25() {
 }
 
 main() {
+    unit1
+    unit2
+    unit3
+    unit4
+    unit5
+    unit6
+    unit7
     unit8
+    unit9
+    unit10
     unit11
     unit12
     unit13
+    unit14
+    unit19
     unit22
     unit23
     unit24

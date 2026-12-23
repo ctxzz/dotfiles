@@ -740,7 +740,7 @@ Intel Mac と Apple Silicon の違いは OSX-02 だけで扱う。
 | T-16 | `etc/test/fixtures/mise/legacy-config.toml` を `~/.config/mise/config.toml` に置く | MIS-03 が WARN |
 | T-17 | `lsp.lua` の `ensure_installed` のすべての名前が 12.7 節の対応表にある。`.tmux.conf` から取り出したプラグイン数が 1 以上。`60_zinit.zsh` から取り出したプラグイン数が 1 以上 | すべて成立 |
 | T-18 | 環境変数 `FAKE_TOKEN=doctor-secret-env` を設定し、`~/.gitconfig.local` に `signingkey = doctor-secret-key` を、`~/.claude/settings.local.json` に `doctor-secret-json` を書いて `--verbose` で実行 | 出力に 3 つの文字列がどれも含まれない |
-| T-19 | `HOME` を空白を含むパスにして T-01 と同じ手順 | 終了コード 0 |
+| T-19 | `HOME` を空白を含むパスにする。既存の `make deploy` は空白を含む `HOME` に対応していないため、`make list-links` の一覧からリンクを作り、doctor を実行 | 終了コード 0 |
 | T-20 | スタブの `mise` が 10 秒間応答しない | 全体が終了し、mise の項目が WARN（時間切れ）。他のセクションは実行される |
 | T-21 | スタブの `mise ls --installed` が `node` だけを返す | MIS-05 が WARN。不足として `bun` などが表示される |
 | T-22 | `--quiet` で T-01 の状態を実行 | セクション見出しと PASS が出ない。集計は出る |
