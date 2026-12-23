@@ -76,6 +76,14 @@ init:
 test:
 	@DOTPATH=$(DOTPATH) bash $(DOTPATH)/etc/test/test.sh
 
+# deploy が張るリンクの機械可読な一覧（doctor / テスト用）。
+# 1 行 1 件: KIND<TAB>SRC<TAB>DST。KIND は file または skill。
+list-links:
+	@$(foreach val, $(DOTFILES), printf 'file\t%s\t%s\n' '$(abspath $(val))' '$(HOME)/$(val)';)
+	@$(foreach f, $(CLAUDE_FILES), printf 'file\t%s\t%s\n' '$(abspath claude/$(f))' '$(HOME)/.claude/$(f)';)
+	@$(foreach d, $(CLAUDE_SKILLS), printf 'skill\t%s\t%s\n' '$(abspath $(d))' '$(HOME)/.claude/skills/$(notdir $(patsubst %/,%,$(d)))';)
+	@printf 'file\t%s\t%s\n' '$(abspath nvim)' '$(HOME)/.config/nvim'
+
 lint-fix:
 	@DOTPATH=$(DOTPATH) bash $(DOTPATH)/etc/test/shellcheck_fix.sh
 
