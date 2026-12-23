@@ -133,7 +133,7 @@ check_mise() {
     # MIS-04
     rc=0
     mise_run ls --installed --no-header || rc=$?
-    if [ "$rc" -eq "$DOC_TIMEOUT_RC" ]; then
+    if doc_is_timeout "$rc"; then
         doc_warn_command "mise ls" "$rc"
         doc_skip "mise のツールの診断" "導入済みツールを取得できないため"
         return 0

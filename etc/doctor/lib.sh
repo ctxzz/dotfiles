@@ -11,9 +11,6 @@
 DOC_US=$'\037'
 DOC_NL=$'\n'
 
-# doc_timeout が時間切れで TERM を送ったときの終了コード（128 + 15）
-DOC_TIMEOUT_RC=143
-
 # ---------------------------------------------------------------------------
 # 結果の発行（診断関数から呼ぶ）
 # ---------------------------------------------------------------------------
@@ -39,19 +36,29 @@ doc_info() { doc_emit INFO "$@"; }
 
 # doc_timeout SECS CMD...
 # 時間制限付きで CMD を実行する（macOS には timeout コマンドが無い）。
+# set -m で CMD を独立したプロセスグループにし、時間切れになったらグループ全体に
+# TERM、1 秒後に KILL を送る。CMD の子が出力のパイプを持ち続けると $(...) が
+# 子の終了まで待つため、直接起動したプロセスだけを止めるのでは足りない。
 # 監視用サブシェルの出力を捨てるのは、$(...) の中で使ったときに sleep の終了まで
 # 待たされるのを防ぐため。
 doc_timeout() {
     local secs="$1"; shift
-    "$@" &
+    set -m
+    "$@" </dev/null &
     local pid=$!
-    ( sleep "$secs"; kill -TERM "$pid" 2>/dev/null ) >/dev/null 2>&1 &
+    set +m
+    ( sleep "$secs"; kill -TERM -- "-$pid" 2>/dev/null; sleep 1; kill -KILL -- "-$pid" 2>/dev/null ) >/dev/null 2>&1 &
     local watchdog=$!
     local rc=0
     wait "$pid" 2>/dev/null || rc=$?
     kill "$watchdog" 2>/dev/null
     wait "$watchdog" 2>/dev/null
     return "$rc"
+}
+
+# doc_is_timeout RC: doc_timeout の終了コードが時間切れ（TERM の 143、KILL の 137）なら 0
+doc_is_timeout() {
+    [ "$1" -eq 143 ] || [ "$1" -eq 137 ]
 }
 
 # doc_capture SECS CMD...
@@ -71,7 +78,7 @@ doc_first_line() {
 # doc_warn_command LABEL RC [SECS]
 # 外部コマンドが 0 以外で終わったことを WARN で報告する（時間切れを区別する）。
 doc_warn_command() {
-    if [ "$2" -eq "$DOC_TIMEOUT_RC" ]; then
+    if doc_is_timeout "$2"; then
         doc_warn "$1" "応答がありません（${3:-5} 秒）" "コマンドを直接実行して確認してください"
     else
         doc_warn "$1" "実行に失敗しました（終了コード ${2}）" "コマンドを直接実行して確認してください"

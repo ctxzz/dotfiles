@@ -31,7 +31,7 @@ platform_brewfile() {
     HOMEBREW_NO_AUTO_UPDATE=1 doc_capture 60 brew bundle check --no-upgrade --file="$brewfile" || rc=$?
     if [ "$rc" -eq 0 ]; then
         doc_pass "Brewfile の充足確認" "すべて導入済み"
-    elif [ "$rc" -eq "$DOC_TIMEOUT_RC" ]; then
+    elif doc_is_timeout "$rc"; then
         doc_warn_command "brew bundle check" "$rc" 60
     else
         doc_warn "Brewfile に未導入のものがあります" "" "make init"

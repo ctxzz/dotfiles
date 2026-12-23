@@ -16,7 +16,7 @@ zsh_syntax() {
         out="$(doc_timeout 5 zsh -f -n "$file" 2>&1)" || rc=$?
         [ "$rc" -eq 0 ] && continue
         bad=1
-        if [ "$rc" -eq "$DOC_TIMEOUT_RC" ]; then
+        if doc_is_timeout "$rc"; then
             doc_warn_command "zsh -n $(doc_tilde "$file")" "$rc"
             continue
         fi

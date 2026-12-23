@@ -117,7 +117,8 @@ echo "NVIM v0.12.1"
 echo "Build type: Release"
 STUB
     make_stub mise <<'STUB'
-[ -z "${DOCTOR_TEST_MISE_SLEEP:-}" ] || exec sleep "$DOCTOR_TEST_MISE_SLEEP"
+# 子プロセスとして sleep を起動する（親だけを止めても出力のパイプが閉じない）
+[ -z "${DOCTOR_TEST_MISE_SLEEP:-}" ] || { sleep "$DOCTOR_TEST_MISE_SLEEP"; exit 0; }
 [ -z "${DOCTOR_TEST_MISE_FAIL:-}" ] || [ "$1" != "ls" ] || exit 1
 case "$1" in
     --version) echo "2026.12.15 stub" ;;
@@ -775,6 +776,59 @@ unit29() {
     teardown
 }
 
+# capture_case SHELL MAX_SECS WANT DESCRIPTION SECS CMD...
+# SHELL で doc_capture を実行し、「終了コード|時間切れか|出力」と所要時間を確かめる
+capture_case() {
+    local sh="$1" max="$2" want="$3" desc="$4" start got
+    shift 4
+    start=$SECONDS
+    got="$("$sh" "$TMP/capture.sh" "$@" 2>&1)" || true
+    if [ "$got" = "$want" ] && [ $((SECONDS - start)) -le "$max" ]; then
+        ok "$desc: ${got}（$((SECONDS - start)) 秒）"
+    else
+        ng "$desc: ${got}（$((SECONDS - start)) 秒、期待は ${want}、${max} 秒以内）"
+    fi
+}
+
+unit30() {
+    e_header "T-30: doc_timeout の時間切れ"
+    local sh ver done_vers=" "
+    TMP="$(mktemp -d)"
+    cat > "$TMP/capture.sh" <<'CASE'
+set -u
+. "$DOTPATH/etc/lib/vital.sh"
+. "$DOTPATH/etc/doctor/lib.sh"
+rc=0
+doc_capture "$@" || rc=$?
+if doc_is_timeout "$rc"; then state="timeout"; else state="exit"; fi
+printf '%s|%s|%s\n' "$rc" "$state" "$DOC_OUT"
+CASE
+    cat > "$TMP/mixed.sh" <<'CASE'
+set -u
+. "$DOTPATH/etc/lib/vital.sh"
+. "$DOTPATH/etc/doctor/lib.sh"
+doc_timeout 2 bash -c 'echo out; echo err >&2; exit 7' 2>&1
+CASE
+    # テストを実行している bash と、/bin/bash（macOS では 3.2）の両方で確かめる
+    for sh in "$BASH" /bin/bash; do
+        [ -x "$sh" ] || continue
+        ver="$("$sh" -c "echo \"\$BASH_VERSION\"")"
+        case "$done_vers" in *" $ver "*) continue ;; esac
+        done_vers="$done_vers$ver "
+        ok "対象: $sh $ver"
+        capture_case "$sh" 2 "143|timeout|" "子プロセスを持つコマンド" 1 bash -c 'sleep 3; echo done'
+        capture_case "$sh" 3 "137|timeout|" "TERM を無視するコマンド" 1 bash -c 'trap "" TERM; sleep 4; echo ignored'
+        capture_case "$sh" 2 "0|exit|fast" "すぐ終わるコマンド" 2 echo fast
+        capture_case "$sh" 2 "7|exit|a" "失敗するコマンド" 2 bash -c 'echo a; exit 7'
+        if [ "$("$sh" "$TMP/mixed.sh" 2>&1 | tr '\n' ' ')" = "out err " ]; then
+            ok "標準エラーを含めても、ジョブの通知が混ざらない"
+        else
+            ng "出力に余分な行が混ざる: $("$sh" "$TMP/mixed.sh" 2>&1 | tr '\n' ' ')"
+        fi
+    done
+    teardown
+}
+
 main() {
     unit1
     unit2
@@ -805,6 +859,7 @@ main() {
     unit27
     unit28
     unit29
+    unit30
 
     if [ "$ERR" -eq 0 ]; then
         e_success "すべての doctor テストが成功しました"
