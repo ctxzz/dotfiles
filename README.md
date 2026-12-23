@@ -68,6 +68,28 @@ On macOS, `init` runs `brew update` / `brew upgrade` and installs the Brewfile.
   `etc/lib`, `bin/`), `zsh -n` (`.zshrc`, `.zshenv`, `.zsh/`), and deploy tests.
 - `make lint-fix` applies ShellCheck's auto-fixes (modifies files).
 
+### Doctor
+
+`make doctor` checks whether *this machine* is set up as the dotfiles expect:
+symlinks, required commands, Git / zsh / tmux / mise / Neovim / Claude Code
+config, and OS-specific pieces. It never changes anything and never touches the
+network; each warning or failure comes with a one-line hint.
+
+- `make doctor` diagnoses the real `$HOME` and the installed tools.
+- `make test` verifies the code in this repo.
+
+```bash
+make doctor                                  # all sections
+make doctor-verbose                          # versions, paths, each link
+make doctor DOCTOR_ARGS="--only mise,nvim"   # selected sections (--list shows names)
+make doctor DOCTOR_ARGS="--deep"             # also run slow checks (brew bundle check)
+bash etc/doctor/doctor.sh --quiet            # warnings and failures only
+```
+
+Exit codes of `etc/doctor/doctor.sh`: `0` no failures (warnings are allowed),
+`1` at least one failure, `2` usage error or invalid `DOTPATH`. Through `make`,
+any non-zero code becomes `2`.
+
 ## Claude Code config
 
 `make deploy` also symlinks `claude/` into `~/.claude` directly from the Makefile,

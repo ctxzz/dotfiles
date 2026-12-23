@@ -60,6 +60,8 @@ etc/init/
 etc/test/
 ├── test.sh                 # メインテストランナー
 ├── deploy_test.sh          # デプロイ（シンボリンク）テスト
+├── doctor_test.sh          # make doctor / make list-links のテスト（一時 HOME とスタブを使用）
+├── link_test.sh            # リンク状態の判定（etc/lib/link.sh）のテスト
 ├── mise_config_test.sh     # mise 設定のリンク・旧設定からの移行テスト（etc/lib/mise.sh）
 ├── fixtures/               # テスト用の固定データ（mise の旧設定など）
 ├── skills_image_test.sh    # 画像スキルのスモークテスト（skills_image_check.py を実行）
@@ -77,11 +79,32 @@ etc/test/
     └── init_workspace_test.sh  # ワークスペースセットアップテスト
 ```
 
+### etc/doctor/ - 環境診断（make doctor）
+
+```
+etc/doctor/
+├── doctor.sh               # エントリポイント（オプション解析、セクションの実行、終了コード）
+├── lib.sh                  # 結果の発行、整形、集計、時間制限付き実行
+└── checks/                 # セクションごとの診断（NN_<name>.sh が check_<name> を定義）
+    ├── 10_system.sh       # OS、シェル、必須・推奨コマンド
+    ├── 20_dotfiles.sh     # make deploy のリンク、submodule
+    ├── 30_git.sh
+    ├── 40_zsh.sh
+    ├── 50_tmux.sh
+    ├── 60_mise.sh
+    ├── 70_nvim.sh
+    ├── 80_claude.sh
+    └── 90_platform.sh     # macOS / Linux / Windows 固有
+```
+
+実行してよい外部コマンドは [docs/design/01-doctor.md](docs/design/01-doctor.md) 11 章で定める。
+
 ### etc/lib/ - 共通ライブラリ
 
 ```
 etc/lib/
 ├── vital.sh                # 共通関数（ログ出力、OS判別など）
+├── link.sh                 # リンクの状態を判定する link_state（読み取り専用）
 └── mise.sh                 # mise 設定のリンクと旧設定からの移行（osx / linux 共通）
 ```
 
@@ -95,6 +118,7 @@ etc/lib/
 - `make deploy` - dotfilesをホームディレクトリにシンボリンク
 - `make init` - 初期化スクリプトを実行
 - `make test` - テストを実行
+- `make doctor` - 実マシンの構成を診断（読み取り専用。`make doctor-verbose` で詳細を表示）
 - `make install` - update, deploy, initを一括実行
 - `make lint-fix` - ShellCheck の自動修正を適用（ファイルを書き換える。`make test` は読み取り専用）
 - `make clean` - リポジトリを指すシンボリンクだけを削除（実ファイルや他のリンクは残す）
