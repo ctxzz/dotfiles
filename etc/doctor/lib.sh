@@ -316,8 +316,10 @@ doc_run_section() {
 
 # doc_summary SECONDS: 集計を表示し、FAIL があれば 1 を返す
 doc_summary() {
+    local warnings="warnings"
+    [ "$DOC_N_WARN" -ne 1 ] || warnings="warning"
     printf '\n%sSummary%s\n' "$DOC_C_BOLD" "$DOC_C_RESET"
-    printf '  %d passed, %d warnings, %d failed, %d skipped  (%ds)\n' \
-        "$DOC_N_PASS" "$DOC_N_WARN" "$DOC_N_FAIL" "$DOC_N_SKIP" "$1"
+    printf '  %d passed, %d %s, %d failed, %d skipped  (%ds)\n' \
+        "$DOC_N_PASS" "$DOC_N_WARN" "$warnings" "$DOC_N_FAIL" "$DOC_N_SKIP" "$1"
     [ "$DOC_N_FAIL" -eq 0 ]
 }

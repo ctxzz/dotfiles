@@ -138,7 +138,7 @@ check_mise() {
         doc_skip "mise のツールの診断" "導入済みツールを取得できないため"
         return 0
     elif [ "$rc" -ne 0 ]; then
-        doc_fail "mise が設定を読み込めません" "" "mise が設定を読み込めません。mise doctor で確認してください"
+        doc_fail "mise が設定を読み込めません" "" "mise doctor で確認してください"
         doc_skip "mise のツールの診断" "導入済みツールを取得できないため"
         return 0
     fi

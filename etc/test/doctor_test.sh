@@ -461,7 +461,7 @@ unit14() {
     run_doctor
     expect_rc 0 "WARN のみ"
     expect_out "! delta が見つかりません" "delta の WARN"
-    expect_out " [1-9][0-9]* warnings, 0 failed" "集計の warnings が 1 以上"
+    expect_out " [1-9][0-9]* warnings*, 0 failed" "集計の warnings が 1 以上"
     teardown
 }
 
@@ -590,6 +590,7 @@ unit21() {
     run_doctor DOCTOR_TEST_MISE_FAIL=1 -- --only mise
     expect_rc 1 "mise が設定を読み込めない"
     expect_out "✗ mise が設定を読み込めません" "MIS-04 が FAIL"
+    expect_out "→ mise doctor で確認してください" "対処方法は見出しを繰り返さない"
 
     # shims から実行されていれば参照先は正常
     local data="$T_HOME/.local/share/mise" tool
@@ -868,6 +869,19 @@ unit31() {
     teardown
 }
 
+unit32() {
+    e_header "T-32: 集計の単数形と複数形"
+    setup
+    make_fake_checks
+    printf 'check_git() { doc_warn "w"; }\n' > "$TMP/checks/30_git.sh"
+    run_doctor DOCTOR_CHECKS_DIR="$TMP/checks"
+    expect_out " 8 passed, 1 warning, 0 failed" "1 件は warning"
+    printf 'check_git() { doc_warn "w"; doc_warn "w"; }\n' > "$TMP/checks/30_git.sh"
+    run_doctor DOCTOR_CHECKS_DIR="$TMP/checks"
+    expect_out " 8 passed, 2 warnings, 0 failed" "2 件は warnings"
+    teardown
+}
+
 main() {
     unit1
     unit2
@@ -900,6 +914,7 @@ main() {
     unit29
     unit30
     unit31
+    unit32
 
     if [ "$ERR" -eq 0 ]; then
         e_success "すべての doctor テストが成功しました"
