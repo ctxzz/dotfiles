@@ -4,7 +4,6 @@
 |---|---|
 | 基準コミット | `master` @ `ac6d49f2e9175af578a42d3d2a1b9cb2024b8d5a` |
 | 前提文書 | `00-roadmap.md`（課題 ID はこの文書のもの） |
-| 実装指示書 | `01-doctor-implementation-brief.md` |
 
 ---
 
