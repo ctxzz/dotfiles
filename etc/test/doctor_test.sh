@@ -319,7 +319,7 @@ check_calls() {
                 # 一時 HOME の実体（macOS の /private/var など）と比べる
                 [ "$cwd" -ef "$T_HOME" ] || bad=1 ;;
             "brew bundle check --no-upgrade --file=$DOTPATH/etc/init/osx/Brewfile") ;;
-            "jq empty "*|"jq -r keys[] "*|"python3 -m json.tool "*) ;;
+            "jq -e -s length == 1 and "*|"jq -r keys[] "*|"python3 -c import json,sys "*) ;;
             *) bad=1 ;;
         esac
         if [ "$bad" -ne 0 ]; then
@@ -829,6 +829,45 @@ CASE
     teardown
 }
 
+# json_case CONTENT WANT_RC DESCRIPTION
+json_case() {
+    printf '%s' "$1" > "$T_HOME/.claude/settings.json"
+    run_doctor -- --only claude
+    if [ "$2" -eq 0 ]; then
+        expect_rc 0 "$3"
+        expect_out "✓ ~/.claude/settings.json: JSON として正しい" "$3 は PASS"
+    else
+        expect_rc 1 "$3"
+        expect_out "✗ ~/.claude/settings.json が不正な JSON です" "$3 は FAIL"
+    fi
+}
+
+unit31() {
+    e_header "T-31: settings.json は単一の JSON オブジェクト"
+    local tool
+    setup
+    mkdir "$T_HOME/.claude"
+    for tool in jq python3; do
+        if [ ! -x "$TMP/stub/$tool" ]; then
+            ng "$tool が無いため検査の経路を確認できない"
+            continue
+        fi
+        : > "$TMP/calls.log"
+        json_case '{}' 0 "$tool: {}"
+        json_case '' 1 "$tool: 空のファイル"
+        json_case '{} {}' 1 "$tool: {} {}"
+        json_case '[]' 1 "$tool: []"
+        json_case '{' 1 "$tool: {"
+        if [ "$(grep -c "^$tool	" "$TMP/calls.log")" -eq 5 ]; then
+            ok "$tool で検査している"
+        else
+            ng "$tool が使われていない"
+        fi
+        rm -f "$TMP/stub/jq"
+    done
+    teardown
+}
+
 main() {
     unit1
     unit2
@@ -860,6 +899,7 @@ main() {
     unit28
     unit29
     unit30
+    unit31
 
     if [ "$ERR" -eq 0 ]; then
         e_success "すべての doctor テストが成功しました"

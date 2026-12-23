@@ -9,16 +9,24 @@ claude_settings() {
         doc_skip "~/.claude/settings.json" "ファイルがありません"
         return 0
     fi
+    # 空のファイルや、複数の値が並んだファイルも異常とする
     if has jq; then
-        jq empty "$file" >/dev/null 2>&1 || rc=$?
+        doc_capture 5 jq -e -s 'length == 1 and (.[0] | type == "object")' "$file" || rc=$?
     elif has python3; then
-        python3 -m json.tool "$file" >/dev/null 2>&1 || rc=$?
+        doc_capture 5 python3 -c 'import json,sys
+try:
+    d=json.load(open(sys.argv[1]))
+except Exception:
+    sys.exit(1)
+sys.exit(0 if isinstance(d,dict) else 1)' "$file" || rc=$?
     else
         doc_skip "~/.claude/settings.json" "jq も python3 も無いため構文を確認できません"
         return 0
     fi
     if [ "$rc" -eq 0 ]; then
         doc_pass "~/.claude/settings.json" "JSON として正しい"
+    elif doc_is_timeout "$rc"; then
+        doc_warn_command "~/.claude/settings.json の検査" "$rc"
     else
         doc_fail "~/.claude/settings.json が不正な JSON です" "" "JSON の構文エラーを修正してください"
     fi
