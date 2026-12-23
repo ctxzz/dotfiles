@@ -126,12 +126,13 @@ unit9() {
     ln -s "$TMP/none" "$TMP/broken"
     ln -s "$TMP/other" "$TMP/foreign"
     local before after name
-    before="$(ls -laR "$TMP")"
+    # -a だと .. （共有の一時ディレクトリ）も出力され、他のプロセスの影響を受ける
+    before="$(ls -lAR "$TMP")"
     for name in ok broken foreign other missing; do
         link_state "$TMP/src" "$TMP/$name" >/dev/null
     done
     link_state "$TMP/none" "$TMP/ok" >/dev/null
-    after="$(ls -laR "$TMP")"
+    after="$(ls -lAR "$TMP")"
     if [ "$before" = "$after" ]; then
         e_success "実行の前後で変化しない"
     else
