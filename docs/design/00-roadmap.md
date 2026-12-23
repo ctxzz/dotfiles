@@ -115,6 +115,7 @@ Actions は SHA 固定、権限は `contents: read`、Dependabot が Actions と
 | T-6 | 低 | テストがリポジトリのファイルを変更しうる | `etc/test/osx/init_bundle_test.sh` の `chmod +x` |
 | T-7 | 低 | `.dockerignore` の `*.env` が `claude/ai.env` を除外するため、コンテナ内の `deploy_test.sh` `unit4` はリンク元なしで失敗すると推定される（未検証） | `.dockerignore`、`etc/test/deploy_test.sh` 104–107 行目 |
 | T-8 | 低 | 集計の「テストケース数」は `grep` による関数定義の数であり、実行数ではない | `etc/test/test.sh` 98 行目 |
+| T-9 | 低 | doctor の CLD-02 は、検証コマンド自体の失敗（実行できない python3、読み取り権限なし、settings.json がディレクトリ）を JSON の構文エラーとして報告する | `etc/doctor/checks/80_claude.sh`。Codex の再レビューで確認 |
 
 ### 2.2 セットアップの冪等性と更新
 
