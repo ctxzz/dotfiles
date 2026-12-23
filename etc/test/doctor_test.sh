@@ -454,6 +454,36 @@ unit14() {
     teardown
 }
 
+# count_plugins FUNCTION FILE DESCRIPTION
+count_plugins() {
+    local n
+    n="$("$1" "$2" | wc -l | tr -d ' ')"
+    if [ "$n" -ge 1 ]; then
+        ok "$3: $n 件"
+    else
+        ng "$3: 1 件も取り出せない"
+    fi
+}
+
+unit17() {
+    e_header "T-17: 設定ファイルからの抽出と対応表"
+    . "$DOTPATH/etc/doctor/checks/40_zsh.sh"
+    . "$DOTPATH/etc/doctor/checks/50_tmux.sh"
+    count_plugins tmux_plugins "$DOTPATH/.tmux.conf" ".tmux.conf のプラグイン"
+    count_plugins zinit_plugins "$DOTPATH/.zsh/60_zinit.zsh" "60_zinit.zsh のプラグイン"
+}
+
+unit18() {
+    e_header "T-18: 秘密情報を出力しない"
+    setup_deployed
+    printf '[user]\n\tsigningkey = doctor-secret-key\n[commit]\n\tgpgsign = true\n' > "$T_HOME/.gitconfig.local"
+    run_doctor FAKE_TOKEN=doctor-secret-env -- --verbose
+    expect_out "✓ コミット署名: 設定済み" "署名の設定を読み取れている"
+    reject_out "doctor-secret-env" "環境変数の値が出ない"
+    reject_out "doctor-secret-key" "signingkey の値が出ない"
+    teardown
+}
+
 unit19() {
     e_header "T-19: 空白を含む HOME"
     local kind src dst
@@ -548,6 +578,19 @@ unit25() {
         "0.9.5 lt 0.12" "0.100.0 ge 0.48" "1 ge 0.48" "v0.08 lt 0.48")
 }
 
+unit26() {
+    e_header "構文エラーの検出（zsh、git）"
+    setup_deployed
+    run_doctor DOCTOR_TEST_ZSH_BAD=.zshrc -- --only zsh
+    expect_rc 1 "zsh の構文エラー"
+    expect_out "✗ 構文エラー: .*/.zshrc: 12: parse error" "行番号とメッセージを表示する"
+    printf '[user\n' > "$T_HOME/.gitconfig.local"
+    run_doctor -- --only git
+    expect_rc 1 "git の構文エラー"
+    expect_out "✗ Git の設定を読み込めません" "GIT-02 が FAIL"
+    teardown
+}
+
 main() {
     unit1
     unit2
@@ -563,11 +606,14 @@ main() {
     unit12
     unit13
     unit14
+    unit17
+    unit18
     unit19
     unit22
     unit23
     unit24
     unit25
+    unit26
 
     if [ "$ERR" -eq 0 ]; then
         e_success "すべての doctor テストが成功しました"
