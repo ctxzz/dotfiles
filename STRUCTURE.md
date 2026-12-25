@@ -83,6 +83,7 @@ etc/test/
 ├── shellcheck_test.sh      # シェルスクリプト静的解析（ShellCheck + zsh -n、読み取り専用）
 ├── shellcheck_targets.sh   # 上記のチェック対象定義
 ├── shellcheck_fix.sh       # ShellCheck 自動修正（make lint-fix）
+├── update_test.sh          # make update のテスト（使い捨てのリポジトリを使用）
 └── osx/                    # macOS固有のテスト
     └── init_workspace_test.sh  # ワークスペースセットアップテスト（一時 HOME を使用）
 ```
@@ -127,7 +128,9 @@ etc/lib/
 - `make init` - 初期化スクリプトを実行
 - `make test` - テストを実行
 - `make doctor` - 実マシンの構成を診断（読み取り専用。`make doctor-verbose` で詳細を表示）
-- `make install` - update, deploy, initを一括実行
+- `make update` - 現在のブランチの追跡先を早送りで取り込み、submodule を記録どおりのコミットに合わせる
+  （追跡先が無い場合と、手元と追跡先が分かれている場合は失敗する）
+- `make install` - update, deploy, initをこの順に実行
 - `make lint-fix` - ShellCheck の自動修正を適用（ファイルを書き換える。`make test` は読み取り専用）
 - `make clean` - リポジトリを指すシンボリンクだけを削除（実ファイルや他のリンクは残す）
 - `make uninstall` - `make clean` の後にリポジトリ自体を削除（Claude Code の状態がリポジトリ内にあれば、何も変更せずに中止）。
