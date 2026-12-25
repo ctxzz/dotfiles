@@ -32,3 +32,78 @@ link_state() {
     fi
     return 0
 }
+
+# claude_home_state PATH REPO
+# PATH（通常は $HOME/.claude）の状態を 1 語で標準出力に返す。
+# ファイルシステムは変更しない。戻り値は常に 0。
+#   dir      リンクではない実ディレクトリ
+#   broken   ディレクトリではない。または、リンクをたどった先がディレクトリでない
+#   absent   存在しない
+#   inside   リンクで、たどった先が REPO と同じか、その配下
+#   outside  リンクで、たどった先が REPO の外
+# 相対リンクや多段のリンクも正しく扱うため、readlink の文字列ではなく物理パスで比べる。
+claude_home_state() {
+    local path="$1" repo="$2" phys repo_phys
+    if [ ! -L "$path" ]; then
+        if [ -d "$path" ]; then echo dir
+        elif [ -e "$path" ]; then echo broken
+        else echo absent
+        fi
+        return 0
+    fi
+    if [ ! -d "$path" ]; then echo broken; return 0; fi
+    phys="$(unset CDPATH; cd -P "$path" 2>/dev/null && pwd -P)" || { echo broken; return 0; }
+    repo_phys="$(unset CDPATH; cd -P "$repo" 2>/dev/null && pwd -P)" || { echo broken; return 0; }
+    # 末尾に / を付けて、REPO-backup のような類似名を配下と誤判定しないようにする
+    case "$phys/" in
+        "$repo_phys"/*) echo inside ;;
+        *) echo outside ;;
+    esac
+}
+
+# uninstall_guard HOME_DIR REPO
+# REPO を削除してよければ 0 を返す。Claude Code の状態を失うおそれがあれば、
+# 理由を標準エラーに出して 1 を返す。ファイルシステムは変更しない。
+uninstall_guard() {
+    local home_dir="$1" repo="$2" entries
+    case "$(claude_home_state "$home_dir/.claude" "$repo")" in
+        inside)
+            {
+                echo "error: ~/.claude がリポジトリ内（${repo}）を指しています。"
+                echo "       削除すると Claude Code の状態が失われます。"
+                echo "       README の「~/.claude の移行」を参照してください。"
+            } >&2
+            return 1
+            ;;
+        broken)
+            {
+                echo "error: ~/.claude が壊れたリンク、またはディレクトリではありません。"
+                echo "       安全に削除できるかどうかを確認できません。~/.claude のリンク先を確認してください。"
+            } >&2
+            return 1
+            ;;
+    esac
+
+    # ~/.claude の状態によらず、リポジトリ側に残っている状態を守る
+    if [ ! -e "$repo/.claude" ] && [ ! -L "$repo/.claude" ]; then
+        return 0
+    fi
+    # -A はドットで始まる名前と壊れたリンクも出力する。末尾の . は、
+    # 「空」と「改行だけの名前がある」を区別するための目印
+    if ! entries="$(ls -A "$repo/.claude/" 2>/dev/null && echo .)"; then
+        {
+            echo "error: $repo/.claude の中身を確認できません。"
+            echo "       Claude Code の状態がある可能性があるため、中止します。"
+        } >&2
+        return 1
+    fi
+    if [ "$entries" != "." ]; then
+        {
+            echo "error: $repo/.claude にデータがあります。"
+            echo "       Claude Code の状態である可能性があります。"
+            echo "       必要なら ~/.claude へ移動し、不要なら削除してから、もう一度実行してください。"
+        } >&2
+        return 1
+    fi
+    return 0
+}

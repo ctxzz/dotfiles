@@ -12,8 +12,9 @@ export ERR
 #
 # -- END
 
-# etc/lib/link.sh（link_state）のテスト。一時ディレクトリだけを使う。
-# 各 unit の番号は docs/design/01-doctor.md 15.2 節の L-01 〜 L-09 に対応する。
+# etc/lib/link.sh のテスト。一時ディレクトリだけを使う。
+# L-NN は docs/design/01-doctor.md 15.2 節、S-NN と U-NN は
+# docs/design/03a-deploy-targets.md 4.4 節と 4.6 節に対応する。
 
 TMP=""
 
@@ -142,6 +143,136 @@ unit9() {
     teardown
 }
 
+# make_claude_state STATE HOME_DIR REPO: HOME_DIR/.claude を指定した状態にする
+make_claude_state() {
+    local link="$2/.claude" repo="$3" base
+    base="$(dirname "$repo")"
+    case "$1" in
+        absent) ;;
+        dir)          mkdir "$link" ;;
+        file)         echo "x" > "$link" ;;
+        dot-claude)   ln -s "$repo/.claude" "$link" ;;
+        claude)       ln -s "$repo/claude" "$link" ;;
+        repo)         ln -s "$repo" "$link" ;;
+        relative)     ln -s "../repo/.claude" "$link" ;;
+        dotdot)       ln -s "$base/outside/../repo/.claude" "$link" ;;
+        chain)        ln -s "$repo/.claude" "$base/middle"; ln -s "$base/middle" "$link" ;;
+        similar)      ln -s "$base/repo-backup/.claude" "$link" ;;
+        outside)      ln -s "$base/outside" "$link" ;;
+        dangling)     ln -s "$base/none" "$link" ;;
+        to-file)      ln -s "$base/other" "$link" ;;
+        loop)         ln -s "$base/loop" "$link"; ln -s "$link" "$base/loop" ;;
+        *)            e_failure "未定義の状態: $1"; ERR=1 ;;
+    esac
+}
+
+# setup_claude HOME_NAME: HOME とリポジトリに見立てたディレクトリを作る
+setup_claude() {
+    setup
+    mkdir -p "$TMP/$1" "$TMP/repo/claude" "$TMP/repo-backup/.claude" "$TMP/outside"
+}
+
+unit10() {
+    e_header "S-01 〜 S-16: claude_home_state"
+    local id state want home before after got rc
+    while read -r id state want home; do
+        setup_claude "$home"
+        mkdir "$TMP/repo/.claude"
+        make_claude_state "$state" "$TMP/$home" "$TMP/repo"
+        before="$(ls -lAR "$TMP")"
+        rc=0
+        got="$(claude_home_state "$TMP/$home/.claude" "$TMP/repo")" || rc=$?
+        after="$(ls -lAR "$TMP")"
+        if [ "$got" = "$want" ] && [ "$rc" -eq 0 ]; then
+            e_success "$id: $state（HOME は ${home}）: $want"
+        else
+            e_failure "$id: ${state}: 期待 $want / 実際 ${got}（戻り値 ${rc}）"
+            ERR=1
+        fi
+        if [ "$before" != "$after" ]; then
+            e_failure "S-16: $state でディレクトリの内容が変わった"
+            ERR=1
+        fi
+        teardown
+    done <<'CASES'
+S-01 absent absent home
+S-02 dir dir home
+S-03 file broken home
+S-04 dot-claude inside home
+S-05 claude inside home
+S-06 repo inside home
+S-07 relative inside home
+S-08 dotdot inside home
+S-09 chain inside home
+S-10 similar outside home
+S-11 outside outside home
+S-12 dangling broken home
+S-13 to-file broken home
+S-14 dot-claude inside ho me
+S-15 loop broken home
+CASES
+    [ "$ERR" -ne 0 ] || e_success "S-16: どの状態でも、実行の前後で変化しない"
+}
+
+unit11() {
+    e_header "U-01 〜 U-08: uninstall_guard"
+    local id state content want before after msg rc
+    while read -r id state content want; do
+        if [ "$content" = "unreadable" ] && [ "$(id -u)" -eq 0 ]; then
+            e_warning "$id: SKIP（root は権限を無視して読み取れるため確認できない）"
+            continue
+        fi
+        setup_claude home
+        case "$content" in
+            none) ;;
+            empty)      mkdir "$TMP/repo/.claude" ;;
+            data)       mkdir "$TMP/repo/.claude"; echo "x" > "$TMP/repo/.claude/data" ;;
+            hidden)     mkdir "$TMP/repo/.claude"; echo "x" > "$TMP/repo/.claude/.data" ;;
+            brokenlink) mkdir "$TMP/repo/.claude"; ln -s "$TMP/none" "$TMP/repo/.claude/link" ;;
+            file)       echo "x" > "$TMP/repo/.claude" ;;
+            unreadable) mkdir "$TMP/repo/.claude"; chmod 000 "$TMP/repo/.claude" ;;
+        esac
+        make_claude_state "$state" "$TMP/home" "$TMP/repo"
+        before="$(ls -lAR "$TMP" 2>/dev/null)" || true
+        rc=0
+        msg="$(uninstall_guard "$TMP/home" "$TMP/repo" 2>&1 >/dev/null)" || rc=$?
+        after="$(ls -lAR "$TMP" 2>/dev/null)" || true
+        if [ "$rc" -ne "$want" ]; then
+            e_failure "$id: ~/.claude は ${state}、リポジトリの .claude は ${content}: 期待 $want / 実際 $rc"
+            ERR=1
+        elif [ "$want" -eq 0 ] && [ -n "$msg" ]; then
+            e_failure "$id: 続行できるのにメッセージが出た: $msg"
+            ERR=1
+        elif [ "$want" -eq 1 ] && ! contains "$msg" "error: "; then
+            e_failure "$id: 中止の理由が標準エラーに出ていない"
+            ERR=1
+        elif [ "$before" != "$after" ]; then
+            e_failure "$id: ディレクトリの内容が変わった"
+            ERR=1
+        else
+            e_success "$id: ~/.claude は ${state}、リポジトリの .claude は ${content}: $want"
+        fi
+        [ "$content" != "unreadable" ] || chmod 700 "$TMP/repo/.claude"
+        teardown
+    done <<'CASES'
+U-01 dir none 0
+U-02 dir empty 0
+U-03 dir data 1
+U-03 dir hidden 1
+U-03 dir brokenlink 1
+U-03 dir file 1
+U-03 dir unreadable 1
+U-04 dot-claude empty 1
+U-04 claude none 1
+U-05 dangling none 1
+U-05 file none 1
+U-06 absent none 0
+U-07 absent data 1
+U-08 outside none 0
+U-08 outside data 1
+CASES
+}
+
 main() {
     unit1
     unit2
@@ -152,11 +283,13 @@ main() {
     unit7
     unit8
     unit9
+    unit10
+    unit11
 
     if [ "$ERR" -eq 0 ]; then
-        e_success "すべての link_state テストが成功しました"
+        e_success "すべての link.sh のテストが成功しました"
     else
-        e_failure "一部の link_state テストが失敗しました"
+        e_failure "一部の link.sh のテストが失敗しました"
     fi
 }
 
