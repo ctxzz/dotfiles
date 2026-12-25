@@ -16,6 +16,7 @@ fi
 
 . "$DOTPATH"/etc/lib/vital.sh
 . "$DOTPATH"/etc/lib/mise.sh
+. "$DOTPATH"/etc/lib/config_file.sh
 
 e_header "mise セットアップを開始します"
 
@@ -32,7 +33,12 @@ e_success "mise が検出されました"
 # ~/.config/mise/config.toml はユーザーのものとして残す。旧バージョンが配った
 # 未変更のコピーは、リンクが有効になった場合に限ってバックアップへ退避する。
 MISE_CONFIG_DIR="$HOME/.config/mise"
-setup_mise_config "$DOTPATH/.config/mise/config.toml" "$MISE_CONFIG_DIR" || true
+# ~/.config がリポジトリの中を指すリンクなどの場合は、リポジトリに書き込まないよう飛ばす。
+if is_inside_repo "$MISE_CONFIG_DIR" "$DOTPATH" || is_inside_repo "$MISE_CONFIG_DIR/conf.d" "$DOTPATH"; then
+  e_warning "$MISE_CONFIG_DIR はリポジトリの中を指しているか、場所を確認できないため、設定をリンクしません"
+else
+  setup_mise_config "$DOTPATH/.config/mise/config.toml" "$MISE_CONFIG_DIR" || true
+fi
 
 # 設定ファイルに書かれたツールをまとめてインストール
 e_header "mise で管理するツールをインストールしています..."
@@ -55,18 +61,24 @@ fi
 e_header "mise環境を有効化しています..."
 eval "$(mise activate bash)"
 
-# niをインストール
-e_header "ni (パッケージマネージャー統一ツール) をインストールしています..."
-if npm install -g @antfu/ni; then
-  e_success "ni がインストールされました"
-
-  # niのバージョンを表示
-  if has "ni"; then
-    ni_version=$(ni --version 2>/dev/null || echo "unknown")
-    e_success "ni バージョン: $ni_version"
-  fi
+# niをインストール（mise が選んだ Node の環境に無いときだけ）
+# PATH に ni があるかどうかでは判定しない。別の Node の環境の ni を拾うことがあるためである。
+# npm ls は、未導入のときも、npm 自身のエラーの多くでも 1 を返すため、1 の中では両者を区別
+# できない。1 は未導入とみなす（問い合わせの失敗なら、続く npm install も失敗して警告になる）。
+# それ以外（npm が無い、実行できないなど）は問い合わせの失敗とし、導入を試みない。
+ni_rc=0
+npm ls -g --depth=0 @antfu/ni >/dev/null 2>&1 || ni_rc=$?
+if [ "$ni_rc" -eq 0 ]; then
+  e_success "ni は導入済みです"
+elif [ "$ni_rc" -ne 1 ]; then
+  e_warning "ni が導入済みかを確認できないため、導入しません（npm ls の終了コード: ${ni_rc}）"
 else
-  e_warning "ni のインストールに失敗しました"
+  e_header "ni (パッケージマネージャー統一ツール) をインストールしています..."
+  if npm install -g @antfu/ni; then
+    e_success "ni がインストールされました"
+  else
+    e_warning "ni のインストールに失敗しました"
+  fi
 fi
 
 # インストール済みツールを表示
