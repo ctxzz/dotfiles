@@ -133,11 +133,16 @@ STUB
 }
 
 # stub_brew [DIR]: 状態 bundle_ok があれば、Brewfile は充足している。
-# bundle_fixable があれば、bundle install で充足する。
+# bundle_fixable があれば、bundle install で充足する。shellenv_once があれば、
+# brew shellenv は 1 回目だけ成功する。
 stub_brew() {
     make_stub brew "${1:-$SB_STUB}" <<'STUB'
 case "${1:-} ${2:-}" in
     "shellenv ")
+        if has_state shellenv_once; then
+            if has_state shellenv_used; then exit 1; fi
+            : > "$SB_STATE/shellenv_used"
+        fi
         case "$0" in
             "$SB_PREFIX"/*) printf 'export PATH="%s/bin:$PATH"\n' "$SB_PREFIX" ;;
         esac
@@ -202,11 +207,16 @@ esac
 STUB
 }
 
-# stub_mise: activate は何も出力しない
+# stub_mise: activate は何も出力しない。状態 activate_fail があれば activate が失敗し、
+# activate_bad があれば、評価すると失敗する内容を出力する
 stub_mise() {
     make_stub mise <<'STUB'
 case "${1:-}" in
-    install|where|which|activate|list) ;;
+    install|where|which|list) ;;
+    activate)
+        if has_state activate_fail; then exit 13; fi
+        if has_state activate_bad; then echo "false"; fi
+        ;;
     *) exit 1 ;;
 esac
 STUB

@@ -156,6 +156,9 @@ in06() {
     stub_curl
     run_target init
     expect_success
+    expect_calls 1 "mise install\$"
+    expect_calls 1 "mise which node\$"
+    expect_calls 1 "npm ls -g --depth=0 @antfu/ni\$"
     expect_calls 1 "npm install -g @antfu/ni"
     expect_called "aerospace reload-config"
     expect_called "sketchybar --reload"
@@ -301,6 +304,16 @@ in14() {
     fi
 }
 
+# expect_listed_as_failed SCRIPT: 最後に表示される、失敗の一覧に SCRIPT がある
+expect_listed_as_failed() {
+    if printf '%s\n' "$OUT" | sed -n '/失敗したスクリプトがあります/,$p' | grep -Fq " $1"; then
+        ok "失敗の一覧に $1 がある"
+    else
+        ng "失敗の一覧に $1 が無い"
+        show_run
+    fi
+}
+
 in15() {
     e_header "IN-15: 導入のあとも、Brewfile に不足が残る"
     setup_satisfied
@@ -309,12 +322,7 @@ in15() {
     expect_failure
     expect_output "stub-package needs to be installed"
     expect_ran 30_workspace.sh 40_mise.sh 50_aerospace.sh 60_sketchybar.sh 70_zsh.sh
-    if printf '%s\n' "$OUT" | sed -n '/失敗したスクリプトがあります/,$p' | grep -q ' 20_bundle\.sh'; then
-        ok "失敗の一覧に 20_bundle.sh がある"
-    else
-        ng "失敗の一覧に 20_bundle.sh が無い"
-        show_run
-    fi
+    expect_listed_as_failed 20_bundle.sh
 }
 
 # expect_brew_in_prefix: 記録にある brew の場所が、すべて疑似プレフィックスの中である
@@ -497,6 +505,117 @@ in29() {
     fi
 }
 
+in30() {
+    local state
+    e_header "IN-30: mise which node は成功するが、mise を有効化できない"
+    # activate_fail は mise activate の失敗、activate_bad は出力の評価の失敗
+    for state in activate_fail activate_bad; do
+        setup_satisfied
+        clear_state ni
+        set_state "$state"
+        run_target init
+        expect_failure
+        expect_calls 1 "mise which node\$"
+        expect_calls 1 "mise activate bash\$"
+        expect_not_called "npm"
+        expect_listed_as_failed 40_mise.sh
+        expect_ran 70_zsh.sh
+    done
+}
+
+in31() {
+    local dir before
+    e_header "IN-31: ~/ws、~/ws/local、~/Cloud が、リポジトリの写しの中へのリンクである"
+    for dir in ws ws/local Cloud; do
+        setup_satisfied
+        rm -r "${SB_HOME:?}/ws" "${SB_HOME:?}/Cloud"
+        # クラウドのリンクも作ろうとする状態にする
+        mkdir -p "$SB_HOME/Library/CloudStorage/GoogleDrive-omata@example.com/My Drive/01document" \
+            "$SB_HOME/Library/Mobile Documents/iCloud~md~obsidian/Documents"
+        if [ "$dir" = ws/local ]; then mkdir "$SB_HOME/ws"; fi
+        ln -s "$SB_REPO/etc" "$SB_HOME/$dir"
+        before="$(snapshot "$SB_REPO")"
+        run_target init
+        expect_success
+        expect_unchanged "リポジトリの写し（~/${dir}）" "$before" "$SB_REPO"
+        expect_output "はリポジトリの中を指しているか"
+        expect_output "Workspace setup script completed"
+        # 保護の対象ではない側は、通常どおり作られる
+        if [ "$dir" = Cloud ]; then
+            if [ -L "$SB_HOME/ws/assets" ]; then ok "ws は作られる"; else ng "ws が作られていない"; show_run; fi
+        else
+            if [ -L "$SB_HOME/Cloud/iCloud" ]; then ok "Cloud は作られる"; else ng "Cloud が作られていない"; show_run; fi
+        fi
+
+        # DOTPATH を渡さない単独の実行でも、同じように保護する
+        RC=0
+        OUT="$(sandbox_env bash "$SB_REPO/etc/init/ws_setup.sh" 2>&1)" || RC=$?
+        expect_success
+        expect_unchanged "リポジトリの写し（~/${dir}、単独の実行）" "$before" "$SB_REPO"
+    done
+}
+
+in32() {
+    e_header "IN-32: 10_brew.sh は成功するが、そのあと init.sh で Homebrew を有効にできない"
+    setup_no_brew
+    set_state shellenv_once
+    run_target init
+    expect_failure
+    expect_calls 1 "installer"
+    expect_calls 2 "brew shellenv"
+    expect_ran 10_brew.sh
+    expect_not_ran 20_bundle.sh 30_workspace.sh 40_mise.sh 50_aerospace.sh 60_sketchybar.sh 70_zsh.sh
+
+    # DEBUG=1 は何も導入しないため、Homebrew が無いままでも最後まで進む
+    setup_no_brew
+    run_target init DEBUG=1
+    expect_success
+    expect_ran 10_brew.sh 20_bundle.sh 70_zsh.sh
+    expect_not_called "curl" "installer" "mise" "npm"
+}
+
+# expect_no_temp_file: 上書きに使う一時ファイルが残っていない
+expect_no_temp_file() {
+    if [ -z "$(find "$SB_HOME/.config" -name '*.tmp.*')" ]; then
+        ok "一時ファイルが残らない"
+    else
+        ng "一時ファイルが残った"
+    fi
+}
+
+in33() {
+    local toml plugin before
+    e_header "IN-33: 設定ファイルが、リポジトリのファイルのハードリンクで、FORCE=1"
+    setup_satisfied
+    toml="$SB_HOME/.config/aerospace/aerospace.toml"
+    plugin="$SB_HOME/.config/sketchybar/plugins/battery.sh"
+    rm "${SB_HOME:?}/.config/aerospace/aerospace.toml"
+    ln "$SB_REPO/README.md" "$toml"
+    echo "mine" > "$plugin"
+    chmod 711 "$plugin"
+    before="$(snapshot "$SB_REPO")"
+    run_target init FORCE=1
+    expect_success
+    expect_unchanged "リポジトリの写し" "$before" "$SB_REPO"
+    expect_same_file "aerospace.toml を上書きする" "$SB_REPO/.config/aerospace/aerospace.toml" "$toml"
+    if [ "$(ls -ld "$plugin" | cut -c 1-10)" = "-rwx--x--x" ]; then
+        ok "上書きしても、元の権限を保つ"
+    else
+        ng "権限が違う: $(ls -ld "$plugin")"
+    fi
+    expect_no_temp_file
+
+    # 置き換えに失敗したら、元のファイルを残し、一時ファイルを片付ける
+    echo "mine" > "$toml"
+    echo 'exit 1' | make_stub mv
+    run_target init FORCE=1
+    expect_failure
+    expect_file "aerospace.toml が変わらない" "$toml" "mine"
+    expect_listed_as_failed 50_aerospace.sh
+    expect_not_called "aerospace reload-config"
+    expect_no_temp_file
+}
+
 empty_prefix() {
     e_header "補足: DOTFILES_BREW_PREFIX が空なら、実物を探さずに失敗する"
     setup_no_brew
@@ -606,6 +725,10 @@ main() {
     in25
     in28
     in29
+    in30
+    in31
+    in32
+    in33
     empty_prefix
     md01
     md02
