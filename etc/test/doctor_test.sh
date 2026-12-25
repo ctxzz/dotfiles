@@ -7,6 +7,7 @@ trap 'echo Error: $0: stopped; exit 1' ERR INT
 . "$DOTPATH"/etc/lib/vital.sh
 . "$DOTPATH"/etc/lib/mise.sh
 . "$DOTPATH"/etc/doctor/lib.sh
+. "$DOTPATH"/etc/test/deploy_helpers.sh
 
 ERR=0
 export ERR
@@ -550,15 +551,10 @@ unit18() {
 
 unit19() {
     e_header "T-19: 空白を含む HOME"
-    local kind src dst
     setup "ho me"
-    # make deploy は空白を含む HOME に対応していないため、list-links の一覧から
-    # 同じリンクを作る
-    while IFS=$'\t' read -r kind src dst; do
-        [ -n "$kind" ] || continue
-        mkdir -p "$(dirname "$dst")"
-        ln -s "$src" "$dst"
-    done < <(HOME="$T_HOME" make -s --no-print-directory -C "$DOTPATH" list-links)
+    if ! run_make "$DOTPATH" "$T_HOME" deploy >/dev/null 2>&1; then
+        ng "空白を含む HOME への make deploy に失敗しました"
+    fi
     run_doctor
     expect_rc 0 "空白を含む HOME"
     expect_out "✓ リンク: [0-9]* 件すべて正常" "リンクがすべて正常"

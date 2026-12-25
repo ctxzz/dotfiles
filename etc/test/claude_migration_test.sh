@@ -18,7 +18,7 @@ export ERR
 # README から取り出したものをそのまま、一時 HOME と fixture に対して実行する。
 
 # 実 HOME に触れない。削除の対象は、あとから変わらない専用の変数で持つ。
-TEST_HOME="$(mktemp -d)" || exit 1
+TEST_HOME="$(make_test_home)" || exit 1
 readonly TEST_HOME
 export HOME="$TEST_HOME"
 

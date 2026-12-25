@@ -14,7 +14,7 @@ export ERR
 
 # 実 HOME に触れない。このファイルのテストはすべて一時 HOME に対して実行する。
 # 削除の対象は、あとから変わらない専用の変数で持つ（$HOME を直接消さない）。
-TEST_HOME="$(mktemp -d)" || exit 1
+TEST_HOME="$(make_test_home)" || exit 1
 readonly TEST_HOME
 export HOME="$TEST_HOME"
 
@@ -196,7 +196,7 @@ unit6() {
 
     cd "$DOTPATH" || exit
     local tmp_home
-    tmp_home=$(mktemp -d)
+    new_tmp_dir; tmp_home="$NEW_DIR"
     local ng=0
 
     # 既存の実ファイル・実ディレクトリと、無関係なシンボリックリンクを用意
@@ -238,7 +238,6 @@ unit6() {
         e_success "clean はリポジトリへのリンクだけを削除します"
     fi
 
-    rm -rf "$tmp_home"
     [ "$ng" -eq 0 ] || ERR=1
 }
 
@@ -322,10 +321,10 @@ unit10() {
     fi
 }
 
-# このファイル自身を、別の環境変数で実行する（X-01、X-02）。
+# このファイル自身を、別の環境変数で実行し、出力を OUT に入れる（X-01 から X-03）。
 # DEPLOY_TEST_NESTED は、入れ子の実行がさらに自分を呼ぶのを防ぐ。
 run_self() {
-    env DEPLOY_TEST_NESTED=1 "$@" bash "$DOTPATH/etc/test/deploy_test.sh" >/dev/null 2>&1
+    OUT="$(env DEPLOY_TEST_NESTED=1 "$@" bash "$DOTPATH/etc/test/deploy_test.sh" 2>&1)"
 }
 
 unit11() {
@@ -354,16 +353,18 @@ unit11() {
 
 unit12() {
     e_header "X-02: MAKEFLAGS で指定された HOME に触れない"
-    local home other links rc=0
+    local home other escaped links rc=0
     new_tmp_dir; home="$NEW_DIR"
     new_tmp_dir; other="$NEW_DIR"
+    # MAKEFLAGS の中では、空白をバックスラッシュで表す
+    escaped="$(printf '%s\n' "$other" | sed 's/ /\\ /g')"
     # 前提の確認: 環境変数の HOME よりも MAKEFLAGS の HOME が優先される
-    links="$(MAKEFLAGS="-- HOME=$other" HOME="$home" make -s --no-print-directory -C "$DOTPATH" list-links)" || links=""
+    links="$(MAKEFLAGS="-- HOME=$escaped" HOME="$home" make -s --no-print-directory -C "$DOTPATH" list-links)" || links=""
     if ! contains "$links" "$other/.zshrc"; then
         ng "MAKEFLAGS で HOME を指定する前提が成り立たない"
         return
     fi
-    run_self HOME="$home" MAKEFLAGS="-- HOME=$other" || rc=$?
+    run_self HOME="$home" MAKEFLAGS="-- HOME=$escaped" || rc=$?
     if [ "$rc" -eq 0 ]; then ok "終了コード 0"; else ng "終了コードが $rc"; fi
     if [ "$(list_tree "$other")" = "." ] && [ "$(list_tree "$home")" = "." ]; then
         ok "どちらの HOME にも何も作られない"
@@ -644,8 +645,79 @@ unit22() {
     check "~/.claude のリンクが残っている" links_to "$FHOME/.claude" "$FIXTURE/.claude"
 }
 
+unit23() {
+    e_header "X-03: 空白を含む TMPDIR で、隣のディレクトリに触れない"
+    local base name rc=0 before after repo_before repo_after
+    new_tmp_dir; base="$NEW_DIR"
+    # tmp と dir は、「tmp dir」が空白で分割されたときに操作されうる名前
+    for name in tmp dir "tmp dir.keep"; do
+        mkdir "$base/$name"
+        echo "keep $name" > "$base/$name/mark"
+    done
+    mkdir "$base/tmp dir"
+    before="$(list_tree "$base")"
+    repo_before="$(repo_status)"
+    run_self TMPDIR="$base/tmp dir" || rc=$?
+    after="$(list_tree "$base")"
+    repo_after="$(repo_status)"
+    check "終了コード 0" [ "$rc" -eq 0 ]
+    check "指定した TMPDIR が使われている" contains "$OUT" "一時 HOME: $base/tmp dir/"
+    check "一覧が変わらない" [ "$before" = "$after" ]
+    for name in tmp dir "tmp dir.keep"; do
+        check "$name は実ディレクトリのまま" is_real_dir "$base/$name"
+        check "$name の目印が変わらない" has_content "$base/$name/mark" "keep $name"
+    done
+    check "直下に .bak. が無い" no_backup "$base" -maxdepth 1
+    check "リポジトリが変わらない" [ "$repo_before" = "$repo_after" ]
+}
+
+# repo_status: 実リポジトリの直下の一覧と、git status の結果
+repo_status() {
+    (unset CDPATH; cd "$DOTPATH" && find . -maxdepth 1 | LC_ALL=C sort)
+    if [ -e "$DOTPATH/.git" ] && has git; then
+        GIT_OPTIONAL_LOCKS=0 git -C "$DOTPATH" status --porcelain || echo "git status failed"
+    fi
+}
+
+unit24() {
+    e_header "X-04: 扱えない文字を含む一時ディレクトリを拒否する"
+    local path base name rc
+    for path in "/tmp/a" "/private/var/folders/z_/T/x.Y-1" "/tmp/a b/c" "/tmp/ a  b "; do
+        if path_is_supported "$path"; then
+            ok "受け入れる: $path"
+        else
+            ng "受け入れるべきパスを拒否した: $path"
+        fi
+    done
+    for path in "" "/tmp/a'b" '/tmp/a"b' '/tmp/a$' '/tmp/a`b' '/tmp/a\b' $'/tmp/a\nb' $'/tmp/a\tb' \
+        '/tmp/a*b' '/tmp/a?b' '/tmp/a[b' '/tmp/a#b' '/tmp/a%b' '/tmp/a;b' '/tmp/a&b' '/tmp/a:b' \
+        '/tmp/a=b' '/tmp/a(b' '/tmp/~a' '/tmp/é' '/tmp/あ'; do
+        if path_is_supported "$path"; then
+            ng "拒否すべきパスを受け入れた: $(printf '%q' "$path")"
+        else
+            ok "拒否する: $(printf '%q' "$path")"
+        fi
+    done
+
+    # テスト全体が、make を 1 度も呼ばずに失敗すること
+    new_tmp_dir; base="$NEW_DIR"
+    mkdir "$base/bin" "$base/it's"
+    printf '#!/bin/bash\n: > "%s/make-called"\nexit 1\n' "$base" > "$base/bin/make"
+    chmod +x "$base/bin/make"
+    for name in deploy_test.sh claude_migration_test.sh; do
+        rc=0
+        OUT="$(env DEPLOY_TEST_NESTED=1 PATH="$base/bin:$PATH" TMPDIR="$base/it's" \
+            bash "$DOTPATH/etc/test/$name" 2>&1)" || rc=$?
+        check "$name: 終了コード 1" [ "$rc" -eq 1 ]
+        check "$name: 理由が出る" contains "$OUT" "テストで扱えない文字があります"
+        check "$name: make を呼ばない" is_absent "$base/make-called"
+        check "$name: 何も残さない" [ "$(list_tree "$base/it's")" = "." ]
+    done
+}
+
 # テストの実行
 main() {
+    printf '一時 HOME: %s\n' "$TEST_HOME"
     unit1
     unit2
     unit3
@@ -671,6 +743,8 @@ main() {
     if [ -z "${DEPLOY_TEST_NESTED:-}" ]; then
         unit11
         unit12
+        unit23
+        unit24
     fi
 
     if [ "$ERR" -eq 0 ]; then

@@ -34,7 +34,7 @@ LINK = link() { \
 UNLINK = unlink_own() { \
 	if [ -L "$$1" ]; then \
 		case "$$(readlink "$$1")" in \
-			$(DOTPATH)/*) rm -v "$$1" ;; \
+			"$(DOTPATH)"/*) rm -v "$$1" ;; \
 			*) echo "skip (not linked to $(DOTPATH)): $$1" ;; \
 		esac; \
 	fi; \
@@ -78,7 +78,7 @@ list:
 deploy:
 	@echo '==> Start to deploy dotfiles to home directory.'
 	@echo ''
-	@$(LINK); $(foreach val, $(DOTFILES), link $(abspath $(val)) $(HOME)/$(val);)
+	@$(LINK); $(foreach val, $(DOTFILES), link "$(abspath $(val))" "$(HOME)/$(val)";)
 	@echo ''
 	@$(LINK); $(CLAUDE_UNSAFE); \
 	if claude_unsafe; then \
@@ -98,8 +98,8 @@ deploy:
 	@echo ''
 	@# nvim config lives under ~/.config, which is excluded from DOTFILES
 	@# (manual management). Link it explicitly so ~/.config/nvim -> repo nvim/.
-	@mkdir -p $(HOME)/.config
-	@$(LINK); link $(abspath nvim) $(HOME)/.config/nvim
+	@mkdir -p "$(HOME)/.config"
+	@$(LINK); link "$(abspath nvim)" "$(HOME)/.config/nvim"
 
 init:
 	@DOTPATH=$(DOTPATH) bash $(DOTPATH)/etc/init/init.sh
@@ -149,7 +149,7 @@ install: update deploy init
 
 clean:
 	@echo 'Remove symlinks created by deploy from your home directory...'
-	@$(UNLINK); $(foreach val, $(DOTFILES), unlink_own $(HOME)/$(val);)
+	@$(UNLINK); $(foreach val, $(DOTFILES), unlink_own "$(HOME)/$(val)";)
 	@$(UNLINK); $(CLAUDE_UNSAFE); \
 	if claude_unsafe; then \
 		echo '         Claude Code の設定と skill のリンクは削除しません。' >&2; \
@@ -157,7 +157,7 @@ clean:
 		$(foreach f, $(CLAUDE_FILES), unlink_own "$(HOME)/.claude/$(f)";) \
 		$(foreach d, $(CLAUDE_SKILLS), unlink_own "$(HOME)/.claude/skills/$(notdir $(patsubst %/,%,$(d)))";) \
 	fi
-	@$(UNLINK); unlink_own $(HOME)/.config/nvim
+	@$(UNLINK); unlink_own "$(HOME)/.config/nvim"
 
 # 保護の確認が失敗したら、make の規則により clean も削除も実行されない。
 # $(MAKE) を含む行は make -n でも実行されるため、他のコマンドを同居させない。

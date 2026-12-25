@@ -20,6 +20,38 @@ list_dotfiles() {
     }'
 }
 
+# path_is_supported PATH: テストに使ってよいパスか調べる。
+# 英数字と / . _ - 空白 だけでできていれば 0 を返す。引用符、$、バッククォート、
+# 改行などは、make かシェルが別の意味に解釈し、一時ディレクトリの外を操作しうる。
+# [a-z] のような範囲はロケールによって意味が変わるため、文字をすべて書く。
+path_is_supported() {
+    case "$1" in
+        ""|*[!ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789/._\ -]*) return 1 ;;
+    esac
+    return 0
+}
+
+# require_supported_path PATH: 扱えないパスなら、標準エラーに理由を出して 1 を返す
+require_supported_path() {
+    path_is_supported "$1" && return 0
+    printf 'error: 一時ディレクトリのパスに、テストで扱えない文字があります: %q\n' "$1" >&2
+    echo "       英数字と / . _ - 空白 だけのパスを TMPDIR に指定してください。" >&2
+    return 1
+}
+
+# make_test_home: テスト全体で使う一時ディレクトリを TMPDIR の下に作り、物理パスを
+# 出力する。扱えないパスなら、作ったものを消して 1 を返す。make は実行しない。
+make_test_home() {
+    local dir phys
+    dir="$(mktemp -d "${TMPDIR:-/tmp}/dotfiles-test.XXXXXXXX")" || return 1
+    phys="$(unset CDPATH; cd -P "$dir" && pwd -P)" || phys=""
+    if ! require_supported_path "$phys"; then
+        rmdir "$dir"
+        return 1
+    fi
+    printf '%s\n' "$phys"
+}
+
 # new_tmp_dir: 一時ディレクトリを作り、物理パスを NEW_DIR に入れる。
 # TEST_HOME の下に作るので、テストの終了時にまとめて削除される。
 # 作ったものは TMP_DIRS（1 行 1 件）に記録し、破壊的なテストの安全確認に使う。
@@ -28,6 +60,7 @@ NEW_DIR=""
 new_tmp_dir() {
     NEW_DIR="$(mktemp -d "$TEST_HOME/tmp.XXXXXXXX")" || exit 1
     NEW_DIR="$(unset CDPATH; cd -P "$NEW_DIR" && pwd -P)" || exit 1
+    require_supported_path "$NEW_DIR" || exit 1
     TMP_DIRS="${TMP_DIRS}${NEW_DIR}
 "
 }
