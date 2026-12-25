@@ -70,7 +70,7 @@ help:
 	@echo "make install			#=> Run make update, deploy, init"
 	@echo "make lint-fix			#=> Apply shellcheck auto-fixes to scripts (modifies files)"
 	@echo "make clean			#=> Remove symlinks created by deploy (only those pointing into this repo)"
-	@echo "make uninstall			#=> make clean, then delete this repo"
+	@echo "make uninstall			#=> make clean, then delete this repo (refuses if Claude Code state is inside it)"
 
 list:
 	@$(foreach val, $(DOTFILES), /bin/ls -dF $(val);)
@@ -159,5 +159,9 @@ clean:
 	fi
 	@$(UNLINK); unlink_own $(HOME)/.config/nvim
 
-uninstall: clean
-	rm -rf $(DOTPATH)
+# 保護の確認が失敗したら、make の規則により clean も削除も実行されない。
+# $(MAKE) を含む行は make -n でも実行されるため、他のコマンドを同居させない。
+uninstall:
+	@bash -c '. "$$1/etc/lib/link.sh" && uninstall_guard "$$2" "$$1"' _ '$(DOTPATH)' '$(HOME)'
+	@$(MAKE) clean
+	rm -rf "$(DOTPATH)"

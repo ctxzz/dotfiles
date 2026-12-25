@@ -531,6 +531,113 @@ unit18() {
     done
 }
 
+# set_harmless_uninstall: fixture の uninstall を、実行されたことを記録するだけの
+# 処理に差し替える（安全条件の確認が誤っていても何も削除されないようにする）
+set_harmless_uninstall() {
+    awk '/^uninstall:/ { print "uninstall:\n\t@touch \"$(HOME)/executed\""; skip = 1; next }
+        skip && /^\t/ { next }
+        { skip = 0; print }' "$DOTPATH/Makefile" > "$FIXTURE/Makefile"
+    [ "$(grep -c 'rm -rf' "$FIXTURE/Makefile")" -eq 0 ]
+}
+
+# expect_refused DESCRIPTION WANT REPO HOME_DIR
+# run_uninstall が WANT を理由に、make uninstall を実行せずに拒否すること
+expect_refused() {
+    local rc=0
+    OUT="$(run_uninstall "$3" "$4" 2>&1)" || rc=$?
+    if [ "$rc" -eq 99 ] && contains "$OUT" "$2" \
+        && [ -z "$(find "$TEST_HOME" -name executed)" ]; then
+        ok "$1: 実行せずに拒否する"
+    else
+        ng "$1: 期待どおりに拒否しない（戻り値 ${rc}）: $OUT"
+    fi
+}
+
+unit19() {
+    e_header "4.2 節: uninstall を実行する前の安全確認"
+    local good tmp saved_real="$REAL_REPO" rc=0
+    setup_fixture
+    if ! set_harmless_uninstall; then
+        ng "fixture の uninstall を無害な処理に差し替えられない"
+        return
+    fi
+    good="$(cat "$FIXTURE/Makefile")"
+
+    tmp="$TEST_HOME/unrecorded"
+    mkdir "$tmp"
+    cp -R "$FIXTURE" "$tmp/repo"
+    expect_refused "条件 1（記録していない場所の fixture）" "unsafe 1" "$tmp/repo" "$FHOME"
+
+    REAL_REPO="$FIXTURE"
+    expect_refused "条件 2（実リポジトリと同じ）" "unsafe 2" "$FIXTURE" "$FHOME"
+    REAL_REPO="$(dirname "$FIXTURE")"
+    expect_refused "条件 2（実リポジトリの配下）" "unsafe 2" "$FIXTURE" "$FHOME"
+    REAL_REPO="$FIXTURE/etc"
+    expect_refused "条件 2（実リポジトリを含む）" "unsafe 2" "$FIXTURE" "$FHOME"
+    REAL_REPO="$saved_real"
+
+    expect_refused "条件 3（記録していない HOME）" "unsafe 3" "$FIXTURE" "$tmp"
+    expect_refused "条件 3（fixture と同じ一時ディレクトリ）" "unsafe 3" "$FIXTURE" "$(dirname "$FIXTURE")"
+
+    printf '%s\nDOTPATH := %s\n' "$good" "$tmp" > "$FIXTURE/Makefile"
+    expect_refused "条件 4（DOTPATH が別の場所）" "unsafe 4" "$FIXTURE" "$FHOME"
+
+    printf '%s\n' "$good" | sed 's|(abspath nvim)|(abspath ../nvim)|' > "$FIXTURE/Makefile"
+    expect_refused "条件 5（リンク元が fixture の外）" "unsafe 5" "$FIXTURE" "$FHOME"
+    printf '%s\n' "$good" | sed "s|'\$(HOME)/.config/nvim'|'$tmp/nvim'|" > "$FIXTURE/Makefile"
+    expect_refused "条件 5（配置先が HOME の外）" "unsafe 5" "$FIXTURE" "$FHOME"
+    printf '%s\n' "$good" | sed 's/^list-links:/other-name:/' > "$FIXTURE/Makefile"
+    expect_refused "条件 5（list-links が失敗する）" "unsafe 5" "$FIXTURE" "$FHOME"
+
+    printf '%s\n' "$good" > "$FIXTURE/Makefile"
+    OUT="$(run_uninstall "$FIXTURE" "$FHOME" 2>&1)" || rc=$?
+    check "条件を満たせば終了コード 0" [ "$rc" -eq 0 ]
+    check "条件を満たせば実行する" [ -e "$FHOME/executed" ]
+}
+
+unit20() {
+    e_header "U-09: ~/.claude がリポジトリ内を指す場合の uninstall"
+    local repo_before home_before rc=0
+    setup_fixture
+    add_untracked
+    ln -s "$FIXTURE/.claude" "$FHOME/.claude"
+    make_target deploy
+    check "deploy の終了コード 0" [ "$RC" -eq 0 ]
+    repo_before="$(list_tree "$FIXTURE")"
+    home_before="$(list_tree "$FHOME")"
+    OUT="$(run_uninstall "$FIXTURE" "$FHOME" 2>&1)" || rc=$?
+    check "安全条件を満たして実行された" [ "$rc" -ne 99 ]
+    check "終了コードが 0 でない" [ "$rc" -ne 0 ]
+    check "理由のメッセージが出る" contains "$OUT" "error: ~/.claude がリポジトリ内"
+    check "clean が実行されていない" links_to "$FHOME/.zshrc" "$FIXTURE/.zshrc"
+    check "~/.claude のリンクが変わらない" links_to "$FHOME/.claude" "$FIXTURE/.claude"
+    check "目印のファイルが変わらない" has_content "$FIXTURE/.claude/history" "state"
+    check "fixture の一覧が変わらない" [ "$repo_before" = "$(list_tree "$FIXTURE")" ]
+    check "HOME の一覧が変わらない" [ "$home_before" = "$(list_tree "$FHOME")" ]
+}
+
+unit21() {
+    e_header "U-10: uninstall の成功"
+    local name rc=0
+    if [ "${CI:-}" != "true" ]; then
+        e_warning "SKIP: U-10 は使い捨ての環境（CI=true）でだけ実行する"
+        return
+    fi
+    setup_fixture
+    mkdir "$FHOME/.claude"
+    echo "mine" > "$FHOME/.claude/history"
+    make_target deploy
+    check "deploy の終了コード 0" [ "$RC" -eq 0 ]
+    OUT="$(run_uninstall "$FIXTURE" "$FHOME" 2>&1)" || rc=$?
+    check "終了コード 0" [ "$rc" -eq 0 ]
+    check "fixture が削除されている" is_absent "$FIXTURE"
+    check "~/.claude は実ディレクトリのまま" is_real_dir "$FHOME/.claude"
+    check "目印のファイルが残っている" has_content "$FHOME/.claude/history" "mine"
+    for name in .zshrc bin .config/nvim .claude/settings.json .claude/skills/sample; do
+        check "~/$name のリンクは削除されている" is_absent "$FHOME/$name"
+    done
+}
+
 # テストの実行
 main() {
     unit1
@@ -549,6 +656,9 @@ main() {
     unit16
     unit17
     unit18
+    unit19
+    unit20
+    unit21
 
     # 自分自身を実行するテストは、入れ子の実行では行わない
     if [ -z "${DEPLOY_TEST_NESTED:-}" ]; then

@@ -55,3 +55,79 @@ make_fixture() {
 list_tree() {
     (unset CDPATH; cd "$1" && find . | LC_ALL=C sort)
 }
+
+# 実リポジトリの場所。破壊的なテストの対象がこれと重ならないことを確かめる。
+REAL_REPO="$DOTPATH"
+
+# uninstall_is_safe REPO HOME_DIR: make uninstall を実行してよい fixture か調べる
+# （docs/design/03a-deploy-targets.md 4.2 節の安全条件 1 〜 5）。
+# 満たさない条件があれば、標準エラーに理由を出して 1 を返す。
+uninstall_is_safe() {
+    local repo home real dir root="" home_dir="" out count=0 kind src dst
+    if ! repo="$(unset CDPATH; cd -P "$1" 2>/dev/null && pwd -P)" \
+        || ! home="$(unset CDPATH; cd -P "$2" 2>/dev/null && pwd -P)" \
+        || ! real="$(unset CDPATH; cd -P "$REAL_REPO" 2>/dev/null && pwd -P)" \
+        || [ -z "$repo" ] || [ -z "$home" ] || [ -z "$real" ]; then
+        echo "unsafe: 物理パスを確認できない" >&2
+        return 1
+    fi
+    while IFS= read -r dir; do
+        [ -n "$dir" ] || continue
+        case "$repo" in "$dir"/*) root="$dir" ;; esac
+        if [ "$home" = "$dir" ]; then home_dir="$dir"; fi
+    done < <(printf '%s' "$TMP_DIRS")
+
+    # 1. fixture が、テストが作った一時ディレクトリの配下にある
+    if [ -z "$root" ]; then
+        echo "unsafe 1: fixture が一時ディレクトリの配下にない: $repo" >&2
+        return 1
+    fi
+    # 2. fixture と実リポジトリが、同じでも互いの配下でもない
+    case "$repo/" in
+        "$real"/*) echo "unsafe 2: fixture が実リポジトリと重なる: $repo" >&2; return 1 ;;
+    esac
+    case "$real/" in
+        "$repo"/*) echo "unsafe 2: 実リポジトリが fixture の配下にある: $repo" >&2; return 1 ;;
+    esac
+    # 3. HOME が、テストが作った別の一時ディレクトリである
+    if [ -z "$home_dir" ] || [ "$home_dir" = "$root" ]; then
+        echo "unsafe 3: HOME が別の一時ディレクトリではない: $home" >&2
+        return 1
+    fi
+    # 4. 削除の対象になる DOTPATH が fixture である
+    out="$(run_make "$repo" "$home" print-dotpath)" || out=""
+    if [ "$out" != "$repo" ]; then
+        echo "unsafe 4: DOTPATH が fixture ではない: ${out}" >&2
+        return 1
+    fi
+    # 5. リンク元がすべて fixture の配下、配置先がすべて HOME の配下である
+    out="$(run_make "$repo" "$home" list-links)" || out=""
+    while IFS=$'\t' read -r kind src dst; do
+        count=$((count + 1))
+        case "$src" in
+            *..*|"") src="" ;;
+            "$repo"/*) ;;
+            *) src="" ;;
+        esac
+        case "$dst" in
+            *..*|"") dst="" ;;
+            "$home"/*) ;;
+            *) dst="" ;;
+        esac
+        if [ -z "$kind" ] || [ -z "$src" ] || [ -z "$dst" ]; then
+            echo "unsafe 5: list-links の $count 行目が fixture と HOME の外を指す" >&2
+            return 1
+        fi
+    done < <(printf '%s\n' "$out")
+    return 0
+}
+
+# run_uninstall REPO HOME_DIR: 安全条件をすべて満たすときだけ make uninstall を実行する。
+# 満たさなければ実行せずに 99 を返す。テストから make uninstall を呼ぶ唯一の経路。
+run_uninstall() {
+    local repo home
+    uninstall_is_safe "$1" "$2" || return 99
+    repo="$(unset CDPATH; cd -P "$1" && pwd -P)" || return 99
+    home="$(unset CDPATH; cd -P "$2" && pwd -P)" || return 99
+    run_make "$repo" "$home" uninstall
+}

@@ -184,7 +184,7 @@ unit10() {
         got="$(claude_home_state "$TMP/$home/.claude" "$TMP/repo")" || rc=$?
         after="$(ls -lAR "$TMP")"
         if [ "$got" = "$want" ] && [ "$rc" -eq 0 ]; then
-            e_success "$id: $state（HOME は ${home}）: $want"
+            e_success "$id: ${state}（HOME は ${home}）: $want"
         else
             e_failure "$id: ${state}: 期待 $want / 実際 ${got}（戻り値 ${rc}）"
             ERR=1
