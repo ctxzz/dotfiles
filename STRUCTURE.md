@@ -37,7 +37,6 @@
 ```
 etc/init/
 ├── init.sh                 # メイン初期化スクリプト（OS判別して適切なスクリプトを実行）
-├── mise_setup.sh           # mise、Node.js、Bun、niの自動セットアップ
 ├── ws_setup.sh             # ワークスペース（ws）セットアップ
 ├── linux/                  # Linux固有の初期化
 │   ├── 10_install.sh      # パッケージインストール
@@ -49,12 +48,16 @@ etc/init/
 │   ├── 10_brew.sh         # Homebrewセットアップ
 │   ├── 20_bundle.sh       # Homebrew bundleインストール
 │   ├── 30_workspace.sh    # ワークスペースセットアップ
+│   ├── 40_mise.sh         # miseセットアップ
+│   ├── 50_aerospace.sh    # AeroSpaceの設定ファイルを配置
+│   ├── 60_sketchybar.sh   # SketchyBarの設定ファイルを配置
 │   ├── Brewfile           # インストールするパッケージリスト
 │   ├── macos_defaults.sh  # macOSシステム設定
 │   └── zsh.sh             # zshセットアップ
 └── win/                    # Windows固有の初期化
-    ├── windows_install.ps1
-    └── windows_settings.ps1
+    ├── 10_install.ps1     # パッケージインストール（winget、無ければChocolatey）
+    ├── 20_mise.ps1        # miseセットアップ
+    └── 30_settings.ps1    # システム設定
 ```
 
 ### etc/test/ - テストスクリプト
@@ -198,7 +201,7 @@ mise（バージョン管理ツール）の設定ディレクトリ。
 1. **Clone**: リポジトリをクローン
 2. **Deploy**: `make deploy` でシンボリンクを作成
 3. **Init**: `make init` で初期化スクリプトを実行（OS固有の設定）
-4. **mise Setup**: `etc/init/mise_setup.sh` でNode.js、Bun、niをインストール
+4. **mise Setup**: `make init` の中で、OS別のスクリプト（`osx/40_mise.sh`、`linux/20_mise.sh`、`win/20_mise.ps1`）がNode.js、Bunなどのツールをmiseで、niをnpmでインストール
 
 ## テストフロー
 

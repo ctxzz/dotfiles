@@ -129,6 +129,7 @@ Actions は SHA 固定、権限は `contents: read`、Dependabot が Actions と
 | I-4 | 中 | `make update` が `git pull origin master` 固定で、別ブランチでの作業中に master を取り込む | `Makefile` 89 行目 |
 | I-5 | 中 | 設定の配置方式が 3 種類ある（リンク、`conf.d` リンク、コピー）。コピー方式の AeroSpace と SketchyBar はリポジトリとの差分に気付けない。Windows の mise 設定は unix 側が廃止した「`config.toml` へのコピー」のままである | `etc/init/osx/50_aerospace.sh`、`60_sketchybar.sh`、`etc/init/win/20_mise.ps1` 51–62 行目 |
 | I-6 | 低 | `npm install -g @antfu/ni` を毎回実行する | `etc/init/osx/40_mise.sh` 60 行目、`etc/init/linux/20_mise.sh` 72 行目 |
+| I-7 | 低 | `ws_setup.sh` は、`HOME` に空白が含まれると Google Drive を検出できず、関連するリンクを作らない。影響は `HOME` に空白がある環境だけである。既存のテストは警告にとどめるため、失敗にならない。Phase 5a で修正し、テストを警告から失敗に変える | `etc/init/ws_setup.sh` 104 行目。パターンを引用符なしの変数から展開するため、空白で分割される。PR #68 で、空白を含む `TMPDIR` での `init_workspace_test.sh` の成功項目が 21 件から 18 件に減ったことで発見 |
 
 ### 2.3 デプロイ対象
 
