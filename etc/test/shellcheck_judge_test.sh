@@ -14,7 +14,7 @@ export ERR
 #
 # -- END
 
-# shellcheck_judge のテスト。
+# ShellCheck の判定（shellcheck_judge）のテスト。
 # 番号（C-NN）は docs/design/03b-test-runner.md 4.2 節に対応する。
 
 test_require shellcheck "ShellCheck の判定" || exit "$ERR"

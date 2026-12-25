@@ -11,7 +11,8 @@ SHELLCHECK_RULES=(
     -e SC2155  # Declare and assign separately to avoid masking return values
 )
 
-# shellcheck_judge FILE
+# 判定: shellcheck_judge FILE
+# （コメントを関数名で始めると、ShellCheck への指示と解釈されて構文エラーになる）
 # 判定を 1 語（ok、warning、error、abnormal）で標準出力に返す。指摘の内容は標準エラーに
 # 出す。出力の文字列ではなく終了コード（0: 指摘なし、1: 指摘あり、2 以上: 異常）で決める。
 shellcheck_judge() {
