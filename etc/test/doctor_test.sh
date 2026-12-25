@@ -261,7 +261,7 @@ unit4() {
 }
 
 unit5() {
-    e_header "T-05: 別の場所を指すリンク、共存する skill"
+    e_header "T-05: 別の場所を指すリンク、同名の実ディレクトリがある skill"
     setup_deployed
     rm "$T_HOME/.tmux.conf"
     ln -s /dev/null "$T_HOME/.tmux.conf"
@@ -270,7 +270,7 @@ unit5() {
     run_doctor
     expect_rc 1 "別の場所へのリンク"
     expect_out "✗ .*~/.tmux.conf -> /dev/null" ".tmux.conf の FAIL に現在のリンク先が出る"
-    expect_out "- ~/.claude/skills/commit: 同名のグローバル skill と共存" "同名の skill は SKIP"
+    expect_out "! リポジトリの skill が使われていません: ~/.claude/skills/commit" "同名の skill は WARN"
     teardown
 }
 
@@ -883,6 +883,33 @@ unit32() {
     teardown
 }
 
+unit33() {
+    e_header "T-33: skill の conflict だけがある場合"
+    setup_deployed
+    rm "$T_HOME/.claude/skills/commit"
+    mkdir "$T_HOME/.claude/skills/commit"
+    run_doctor
+    expect_rc 0 "skill の conflict だけ"
+    expect_out "! リポジトリの skill が使われていません: ~/.claude/skills/commit" "skill の conflict は WARN"
+    expect_out "→ 同名の実ディレクトリがあります。不要なら削除して make deploy" "対処方法が出る"
+    expect_out "✓ リンク: [0-9]* 件中 [0-9]* 件が正常" "集計行が既定の出力に PASS で出る"
+    teardown
+}
+
+unit34() {
+    e_header "T-34: file の conflict がある場合の集計行"
+    setup_deployed
+    rm "$T_HOME/.gitconfig"
+    printf '[user]\n\tname = x\n' > "$T_HOME/.gitconfig"
+    run_doctor
+    expect_rc 1 "file の conflict"
+    reject_out "リンク: [0-9]* 件" "集計行が既定の出力に出ない"
+    run_doctor -- --verbose
+    expect_out "リンク: [0-9]* 件中 [0-9]* 件が正常" "集計行が --verbose で出る"
+    reject_out "✓ リンク: [0-9]* 件" "--verbose の集計行は PASS ではない"
+    teardown
+}
+
 main() {
     unit1
     unit2
@@ -916,6 +943,8 @@ main() {
     unit30
     unit31
     unit32
+    unit33
+    unit34
 
     if [ "$ERR" -eq 0 ]; then
         e_success "すべての doctor テストが成功しました"

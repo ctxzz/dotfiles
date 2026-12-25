@@ -3,7 +3,7 @@
 
 # DOT-02, DOT-03
 dotfiles_links() {
-    local links rc=0 kind src dst state shown total=0 ok=0 bad=0
+    local links rc=0 kind src dst state shown total=0 ok=0 fails=0 skill_conflicts=0
     links="$(make -s --no-print-directory -C "$DOTPATH" list-links 2>/dev/null)" || rc=$?
     if [ "$rc" -ne 0 ] || [ -z "$links" ]; then
         doc_fail "リンク対象の一覧を取得できません（make list-links）" "" "make が必要です"
@@ -21,39 +21,44 @@ dotfiles_links() {
                 doc_info "リンク" "$shown"
                 ;;
             missing)
-                bad=1
+                fails=$((fails + 1))
                 doc_fail "リンクがありません" "$shown" "make deploy"
                 ;;
             broken)
-                bad=1
+                fails=$((fails + 1))
                 doc_fail "リンクが壊れています" "$shown" "make deploy（リンクを張り直します）"
                 ;;
             foreign)
-                bad=1
+                fails=$((fails + 1))
                 doc_fail "リンク先が異なります" "$shown -> $(doc_tilde "$(readlink "$dst")")" \
                     "別の場所を指しています。意図したものでなければ make deploy"
                 ;;
             conflict)
-                bad=1
                 if [ "$kind" = "skill" ]; then
-                    # make deploy も、同名の実ディレクトリがあればリンクしない
-                    doc_skip "$shown" "同名のグローバル skill と共存"
+                    # make deploy は同名の実ディレクトリがあればリンクしないため、
+                    # リポジトリ側の skill が使われないままになる
+                    skill_conflicts=$((skill_conflicts + 1))
+                    doc_warn "リポジトリの skill が使われていません" "$shown" \
+                        "同名の実ディレクトリがあります。不要なら削除して make deploy"
                 else
+                    fails=$((fails + 1))
                     doc_fail "リンクではなく実ファイルがあります" "$shown" \
                         "make deploy（既存のファイルは .bak.<timestamp> に退避されます）"
                 fi
                 ;;
             *)
-                bad=1
+                fails=$((fails + 1))
                 doc_fail "リンク元がありません" "$(doc_tilde "$src")" "リポジトリ側のファイルがありません"
                 ;;
         esac
     done < <(printf '%s\n' "$links")
 
-    if [ "$bad" -eq 0 ]; then
-        doc_pass "リンク" "$total 件すべて正常"
-    else
+    if [ "$fails" -gt 0 ]; then
         doc_info "リンク" "$total 件中 $ok 件が正常"
+    elif [ "$skill_conflicts" -gt 0 ]; then
+        doc_pass "リンク" "$total 件中 $ok 件が正常"
+    else
+        doc_pass "リンク" "$total 件すべて正常"
     fi
 }
 

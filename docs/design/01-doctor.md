@@ -511,12 +511,14 @@ DOT-03 の判定を示す。
 | `missing` | FAIL | FAIL | `make deploy` |
 | `broken` | FAIL | FAIL | `make deploy`（リンクを張り直します） |
 | `foreign` | FAIL。DETAIL に現在のリンク先 | FAIL | 「別の場所を指しています。意図したものでなければ `make deploy`」 |
-| `conflict` | FAIL | SKIP（理由「同名のグローバル skill と共存」） | `make deploy`（既存のファイルは `.bak.<timestamp>` に退避されます） |
+| `conflict` | FAIL | WARN（LABEL は「リポジトリの skill が使われていません」） | `file`：`make deploy`（既存のファイルは `.bak.<timestamp>` に退避されます）。`skill`：「同名の実ディレクトリがあります。不要なら削除して `make deploy`」 |
 | `src_missing` | FAIL | FAIL | 「リポジトリ側のファイルがありません」 |
 
-- 正常なリンクは 1 件ずつ PASS にせず、「リンク: N 件すべて正常」または「リンク: N 件中 M 件が正常」という 1 件にまとめる。前者は PASS、後者は INFO とし、異常は 1 件ずつ発行する。
+- 正常なリンクは 1 件ずつ PASS にせず、1 件の集計行にまとめる。異常は 1 件ずつ発行する。
+  - FAIL が 1 件も無い場合：PASS で「リンク: N 件中 M 件が正常」を発行する。N と M が等しければ「リンク: N 件すべて正常」とする。
+  - FAIL が 1 件以上ある場合：INFO で「リンク: N 件中 M 件が正常」を発行する（`--verbose` のときだけ表示される）。
 - `--verbose` では、正常なリンクも 1 件ずつ INFO で表示する。
-- KIND が `skill` で `conflict` の扱いは、`Makefile` 62–63 行目の仕様（実ディレクトリがあればリンクしない）に合わせたものである。
+- `make deploy` は同名の実ディレクトリがあればリンクしない。doctor はその状態を WARN で知らせる。
 - `get_os` が `win` のときは、DOT-02 から DOT-04 を 1 件の SKIP にまとめる（理由「Windows ネイティブの deploy は未対応」）。
 - `.git` が無い場合（tarball での導入）、DOT-05 と DOT-06 は SKIP とする。
 
@@ -776,6 +778,8 @@ Intel Mac と Apple Silicon の違いは OSX-02 だけで扱う。
 | T-30 | 実行中の bash と `/bin/bash` で `doc_capture` を呼ぶ。子プロセスを持つコマンド、TERM を無視するコマンド、親だけが TERM で終わり TERM を無視する子が残るコマンド、すぐ終わるコマンド、失敗するコマンド | 順に 2 秒以内に時間切れ（143）、3 秒以内に時間切れ（137）、2 秒以内に時間切れ（143）、出力と終了コード 0、出力と終了コード 7。ジョブの通知が出力に混ざらない |
 | T-31 | `settings.json` を `{}`、空、`{} {}`、`[]`、`{` にして、jq と python3 の両方の経路で検査 | `{}` は PASS、ほかは FAIL |
 | T-32 | WARN が 1 件の場合と 2 件の場合の集計行 | `1 warning`、`2 warnings` |
+| T-33 | `~/.claude/skills/commit` だけを実ディレクトリに置き換える | 終了コード 0。skill の WARN と対処方法。「リンク: N 件中 M 件が正常」が既定の出力に PASS で出る |
+| T-34 | `~/.gitconfig` を実ファイルに置き換え、既定と `--verbose` で実行 | 終了コード 1。リンクの集計行は既定では出ず、`--verbose` では INFO で出る |
 
 T-09、T-10、T-23、T-27、T-28 以外のテストは、実行環境の OS で結果が変わらないよう、スタブの `uname` で OS を Linux に固定する。
 T-23 は、CI の macos-latest で bash 3.2 による実行を保証するためのものである。
