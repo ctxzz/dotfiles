@@ -4,6 +4,7 @@
 #
 
 . "$DOTPATH"/etc/lib/vital.sh
+. "$DOTPATH"/etc/test/test_lib.sh
 
 ERR=0
 export ERR
@@ -45,8 +46,8 @@ unit2() {
     e_header "ワークスペースセットアップスクリプトの構文チェック"
     
     if [ ! -f "$DOTPATH/etc/init/ws_setup.sh" ]; then
-        e_warning "ws_setup.sh が見つからないためスキップします"
-        return
+        test_skip "unit2" "ws_setup.sh がありません"
+        return 0
     fi
     
     if bash -n "$DOTPATH/etc/init/ws_setup.sh" 2>/dev/null; then
@@ -63,8 +64,8 @@ unit3() {
     e_header "ワークスペースディレクトリ構造のテスト（モック環境）"
     
     if [ ! -f "$DOTPATH/etc/init/ws_setup.sh" ]; then
-        e_warning "ws_setup.sh が見つからないためスキップします"
-        return
+        test_skip "unit3" "ws_setup.sh がありません"
+        return 0
     fi
     
     # テスト用の一時ディレクトリを作成
@@ -209,8 +210,8 @@ unit4() {
     e_header "Google Drive検出関数のテスト（モック環境）"
     
     if [ ! -f "$DOTPATH/etc/init/ws_setup.sh" ]; then
-        e_warning "ws_setup.sh が見つからないためスキップします"
-        return
+        test_skip "unit4" "ws_setup.sh がありません"
+        return 0
     fi
     
     # Google Drive detection pattern (matches the pattern in ws_setup.sh)
@@ -321,8 +322,8 @@ unit5() {
     e_header "冪等性のテスト（複数回実行）"
     
     if [ ! -f "$DOTPATH/etc/init/ws_setup.sh" ]; then
-        e_warning "ws_setup.sh が見つからないためスキップします"
-        return
+        test_skip "unit5" "ws_setup.sh がありません"
+        return 0
     fi
     
     # テスト用の一時ディレクトリを作成

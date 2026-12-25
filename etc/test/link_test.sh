@@ -5,6 +5,7 @@
 trap 'echo Error: $0: stopped; exit 1' ERR INT
 
 . "$DOTPATH"/etc/lib/vital.sh
+. "$DOTPATH"/etc/test/test_lib.sh
 . "$DOTPATH"/etc/lib/link.sh
 
 ERR=0
@@ -219,7 +220,7 @@ unit11() {
     local id state content want before after msg rc
     while read -r id state content want; do
         if [ "$content" = "unreadable" ] && [ "$(id -u)" -eq 0 ]; then
-            e_warning "$id: SKIP（root は権限を無視して読み取れるため確認できない）"
+            test_skip "$id" "root は権限を無視して読み取れるため確認できない"
             continue
         fi
         setup_claude home

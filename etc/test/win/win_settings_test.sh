@@ -5,6 +5,7 @@
 trap 'echo Error: $0: stopped; exit 1' ERR INT
 
 . "$DOTPATH"/etc/lib/vital.sh
+. "$DOTPATH"/etc/test/test_lib.sh
 
 ERR=0
 export ERR
@@ -51,7 +52,7 @@ unit3() {
     e_header "Windowsレジストリ設定の確認"
 
     if ! has "reg"; then
-        e_warning "reg コマンドが見つかりません — レジストリチェックをスキップします"
+        test_skip "レジストリチェック" "reg コマンドがありません"
         return
     fi
 

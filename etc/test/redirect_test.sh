@@ -5,6 +5,7 @@
 trap 'echo Error: $0: stopped; exit 1' ERR INT
 
 . "$DOTPATH"/etc/lib/vital.sh
+. "$DOTPATH"/etc/test/test_lib.sh
 
 ERR=0
 export ERR
@@ -13,8 +14,13 @@ export ERR
 
 # 外部ネットワークに出られない環境（オフラインCI・コンテナ）ではスキップ可能
 if [ "${SKIP_NETWORK_TESTS:-0}" = 1 ]; then
-    e_warning "SKIP_NETWORK_TESTS=1 のためリダイレクトテストをスキップします"
-    exit 0
+    test_skip "リダイレクト" "SKIP_NETWORK_TESTS=1"
+    exit "$ERR"
+fi
+# CI ではネットワークのテスト自体を飛ばすため、test_require にはしない
+if ! has wget; then
+    test_skip "リダイレクト" "wget がありません"
+    exit "$ERR"
 fi
 
 # リダイレクトテスト
