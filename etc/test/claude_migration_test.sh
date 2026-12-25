@@ -57,11 +57,6 @@ check() {
     fi
 }
 
-is_real_dir() { [ -d "$1" ] && [ ! -L "$1" ]; }
-is_absent() { [ ! -e "$1" ] && [ ! -L "$1" ]; }
-links_to() { [ -L "$1" ] && [ "$(readlink "$1")" = "$2" ]; }
-has_mode_700() { [ -n "$(find "$1" -prune -perm 700)" ]; }
-
 # README に書いた 1 つのブロック（bash の起動からヒアドキュメントの終わりまで）を取り出す
 extract_script() {
     awk '/^BASH_ENV= bash --noprofile --norc <</ { on = 1 }
@@ -93,13 +88,17 @@ run_migration() {
     OUT="$(env -i HOME="$MIG_HOME" PATH="$MIG_BIN:$PATH" "$MIG_SHELL" "$SCRIPT" 2>&1)" || RC=$?
 }
 
-# has_state DIR: Claude Code の状態に見立てたものがすべて DIR にあるか
-has_state() {
-    is_real_dir "$1" \
-        && [ "$(cat "$1/history.jsonl")" = "history" ] \
-        && [ "$(cat "$1/.credentials")" = "hidden" ] \
-        && [ "$(cat "$1/projects/a/log")" = "log" ] \
-        && links_to "$1/latest" "projects/a"
+# check_state DESCRIPTION DIR: Claude Code の状態に見立てたものがすべて DIR にあること
+check_state() {
+    if is_real_dir "$2" \
+        && has_content "$2/history.jsonl" "history" \
+        && has_content "$2/.credentials" "hidden" \
+        && has_content "$2/projects/a/log" "log" \
+        && links_to "$2/latest" "projects/a"; then
+        ok "$1"
+    else
+        ng "$1: 満たされていない"
+    fi
 }
 
 # snapshot: HOME 全体の一覧と、移行に関係するリンクの値
@@ -118,11 +117,11 @@ test_success() {
     run_migration
     check "終了コード 0" [ "$RC" -eq 0 ]
     check "完了のメッセージが出る" contains "$OUT" "移行完了: ~/.claude"
-    check "~/.claude に状態がすべてある" has_state "$MIG_HOME/.claude"
+    check_state "~/.claude に状態がすべてある" "$MIG_HOME/.claude"
     check "リポジトリの .claude が無い" is_absent "$MIG_REPO/.claude"
     backup="$(find "$MIG_HOME" -maxdepth 1 -name 'claude-home-backup.*')"
-    check "バックアップに状態がすべてある" has_state "$backup/claude"
-    check "バックアップの親ディレクトリの権限が 700" has_mode_700 "$backup"
+    check_state "バックアップに状態がすべてある" "$backup/claude"
+    check "バックアップの親ディレクトリの権限が 700" [ -n "$(find "$backup" -prune -perm 700)" ]
     check "バックアップのパスが表示される" contains "$OUT" "バックアップ作成完了: $backup/claude"
     check "移行後は uninstall の保護に当たらない" uninstall_guard "$MIG_HOME" "$MIG_REPO"
 }
@@ -135,7 +134,7 @@ test_deploy_after() {
     RC=0
     OUT="$(run_make "$MIG_REPO" "$MIG_HOME" deploy 2>&1)" || RC=$?
     check "deploy の終了コード 0" [ "$RC" -eq 0 ]
-    check "~/.claude に状態が残っている" has_state "$MIG_HOME/.claude"
+    check_state "~/.claude に状態が残っている" "$MIG_HOME/.claude"
     check "項目ごとのリンクが張られる" links_to "$MIG_HOME/.claude/settings.json" "$MIG_REPO/claude/settings.json"
 }
 
@@ -207,14 +206,14 @@ test_failures() {
     check "コピーの失敗で終了コード 1" [ "$RC" -eq 1 ]
     check "コピーの失敗と表示される" contains "$OUT" "バックアップのコピーに失敗しました"
     check "~/.claude のリンクが変わらない" links_to "$MIG_HOME/.claude" "$MIG_REPO/.claude"
-    check "移行元の状態が残っている" has_state "$MIG_REPO/.claude"
+    check_state "移行元の状態が残っている" "$MIG_REPO/.claude"
 
     setup_migration
     set_failing mv
     run_migration
     check "移動の失敗で終了コード 1" [ "$RC" -eq 1 ]
     check "リンクを削除済みと表示される" contains "$OUT" "~/.claude のリンクの削除"
-    check "移行元の状態が残っている" has_state "$MIG_REPO/.claude"
+    check_state "移行元の状態が残っている" "$MIG_REPO/.claude"
 }
 
 main() {
@@ -247,4 +246,5 @@ main() {
 }
 
 main
+cleanup_migration_test
 exit "$ERR"

@@ -401,17 +401,6 @@ check() {
     fi
 }
 
-is_real_dir() { [ -d "$1" ] && [ ! -L "$1" ]; }
-is_real_file() { [ -f "$1" ] && [ ! -L "$1" ]; }
-is_absent() { [ ! -e "$1" ] && [ ! -L "$1" ]; }
-links_to() { [ -L "$1" ] && [ "$(readlink "$1")" = "$2" ]; }
-has_content() { is_real_file "$1" && [ "$(cat "$1")" = "$2" ]; }
-# no_backup DIR [find のオプション]: 名前に .bak. を含むものが無い
-no_backup() {
-    local dir="$1"; shift
-    [ -z "$(find "$dir" "$@" -name '*.bak.*')" ]
-}
-
 # fixture の直下に、追跡されていないドットファイルを作る
 add_untracked() {
     mkdir "$FIXTURE/.claude" "$FIXTURE/.venv" "$FIXTURE/.vscode"
@@ -676,4 +665,5 @@ main() {
 
 # メイン処理の実行
 main
+cleanup_deploy_test
 exit "$ERR"
