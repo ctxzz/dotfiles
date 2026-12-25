@@ -5,6 +5,7 @@
 trap 'echo Error: $0: stopped; exit 1' ERR INT
 
 . "$DOTPATH"/etc/lib/vital.sh
+. "$DOTPATH"/etc/test/deploy_helpers.sh
 
 ERR=0
 export ERR
@@ -228,6 +229,86 @@ unit6() {
     [ "$ng" -eq 0 ] || ERR=1
 }
 
+ok() {
+    e_success "$1"
+}
+
+ng() {
+    e_failure "$1"
+    ERR=1
+}
+
+# 以下の番号（D-NN、U-NN、X-NN）は docs/design/03a-deploy-targets.md 4 章に対応する。
+
+unit7() {
+    e_header "D-01: list-links の対象"
+    local dsts name bad=0
+    dsts="$(run_make "$DOTPATH" /home-dir list-links | cut -f 3)" || dsts=""
+    for name in .claude .gitignore .github .dockerignore .gitmodules .config .git; do
+        if printf '%s\n' "$dsts" | grep -qxF "/home-dir/$name"; then
+            ng "リンク対象に $name が含まれている"
+            bad=1
+        fi
+    done
+    for name in .zshrc bin .claude/settings.json .config/nvim; do
+        if ! printf '%s\n' "$dsts" | grep -qxF "/home-dir/$name"; then
+            ng "リンク対象に $name が無い"
+            bad=1
+        fi
+    done
+    [ "$bad" -ne 0 ] || ok "必要なものだけがリンク対象になっている"
+}
+
+unit8() {
+    e_header "D-02: 直下のドットファイルがすべて分類されている"
+    local files tracked declared
+    if [ ! -e "$DOTPATH/.git" ] || ! has git; then
+        e_warning "SKIP: .git または git が無いため、追跡対象を確認できない"
+        return
+    fi
+    if ! files="$(git -C "$DOTPATH" ls-files)"; then
+        ng "git ls-files に失敗しました"
+        return
+    fi
+    tracked="$(printf '%s\n' "$files" | cut -d / -f 1 | grep '^\.' | LC_ALL=C sort -u)"
+    declared="$({ list_dotfiles "$DOTPATH" | grep -vxF bin
+        run_make "$DOTPATH" /home-dir list-not-deployed; } | LC_ALL=C sort -u)"
+    if [ -n "$tracked" ] && [ "$tracked" = "$declared" ]; then
+        ok "追跡対象と、DOTFILES と NOT_DEPLOYED の和集合が一致する"
+    else
+        ng "Makefile の DOTFILES か NOT_DEPLOYED に、直下のドットファイルを追加または削除してください"
+        diff <(printf '%s\n' "$tracked") <(printf '%s\n' "$declared") | e_indent
+    fi
+}
+
+unit9() {
+    e_header "D-03: DOTFILES と NOT_DEPLOYED が重複しない"
+    local dup
+    dup="$({ list_dotfiles "$DOTPATH"; run_make "$DOTPATH" /home-dir list-not-deployed; } | LC_ALL=C sort | uniq -d)"
+    if [ -z "$dup" ]; then
+        ok "重複なし"
+    else
+        ng "重複している名前: $dup"
+    fi
+}
+
+unit10() {
+    e_header "D-04: DOTFILES がすべて存在する"
+    local name count=0 bad=0
+    while IFS= read -r name; do
+        count=$((count + 1))
+        if [ ! -e "$DOTPATH/$name" ]; then
+            ng "リポジトリに $name が無い"
+            bad=1
+        fi
+    done < <(list_dotfiles "$DOTPATH")
+    if [ "$count" -eq 0 ]; then
+        ng "DOTFILES を取得できない"
+    elif [ "$bad" -eq 0 ]; then
+        ok "$count 件すべて存在する"
+    fi
+}
+
 # テストの実行
 main() {
     unit1
@@ -236,6 +317,10 @@ main() {
     unit4
     unit5
     unit6
+    unit7
+    unit8
+    unit9
+    unit10
 
     if [ "$ERR" -eq 0 ]; then
         e_success "すべてのデプロイテストが成功しました"

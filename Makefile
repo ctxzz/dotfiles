@@ -1,7 +1,16 @@
 DOTPATH    := $(realpath $(dir $(lastword $(MAKEFILE_LIST))))
-CANDIDATES := $(wildcard .??*) bin
-EXCLUSIONS := .DS_Store .git .gitmodules .travis.yml .cursor .config
-DOTFILES   := $(filter-out $(EXCLUSIONS), $(CANDIDATES))
+
+# $HOME へリンクするもの。作業ツリーのワイルドカードでは決めない。
+# 追跡されていないもの（.claude/ や .env など）が $HOME にリンクされるのを防ぐためである。
+# 直下にドットで始まるファイルを追加したら、ここか NOT_DEPLOYED のどちらかに書く
+# （etc/test/deploy_test.sh が食い違いを検出する）。
+DOTFILES := .bash_profile .bashrc .gitconfig \
+            .tmux .tmux.conf \
+            .zsh .zshenv .zshrc \
+            bin
+
+# 直下にあるが $HOME へはリンクしないもの。
+NOT_DEPLOYED := .config .dockerignore .github .gitignore .gitmodules
 
 # claude/ (dot-less so Claude Code ignores it while editing this repo) is
 # linked item-by-item into ~/.claude so Claude Code's runtime state there
@@ -34,7 +43,7 @@ UNLINK = unlink_own() { \
 all: install
 
 help:
-	@echo "make list			#=> Show dot files in this repo"
+	@echo "make list			#=> Show dot files linked into your home directory"
 	@echo "make deploy			#=> Create symlink to home directory"
 	@echo "make init			#=> Setup environment settings"
 	@echo "make test			#=> Test dotfils and init scripts"
@@ -91,6 +100,14 @@ list-links:
 	@$(foreach f, $(CLAUDE_FILES), printf 'file\t%s\t%s\n' '$(abspath claude/$(f))' '$(HOME)/.claude/$(f)';)
 	@$(foreach d, $(CLAUDE_SKILLS), printf 'skill\t%s\t%s\n' '$(abspath $(d))' '$(HOME)/.claude/skills/$(notdir $(patsubst %/,%,$(d)))';)
 	@printf 'file\t%s\t%s\n' '$(abspath nvim)' '$(HOME)/.config/nvim'
+
+# テスト用。$HOME へリンクしない直下の名前を 1 行 1 件で出力する。
+list-not-deployed:
+	@$(foreach val, $(NOT_DEPLOYED), printf '%s\n' '$(val)';)
+
+# テスト用。uninstall が削除の対象にする DOTPATH を出力する。
+print-dotpath:
+	@printf '%s\n' '$(DOTPATH)'
 
 lint-fix:
 	@DOTPATH=$(DOTPATH) bash $(DOTPATH)/etc/test/shellcheck_fix.sh
