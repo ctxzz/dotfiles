@@ -99,14 +99,20 @@ case "$OS" in
         failed=""
         for i in "$DOTPATH"/etc/init/osx/[0-9][0-9]_*.sh; do
             [ -f "$i" ] || continue
+            name="$(basename "$i")"
             if run_script "$i"; then
                 # 10_brew.sh が入れた直後の Homebrew は、このプロセスの PATH にまだ無い
                 # （各スクリプトは別プロセス）。後続の 20_bundle.sh / 40_mise.sh などが
-                # brew とそのパッケージを使えるよう、PATH に通す。
-                if ! has "brew"; then use_brew || true; fi
+                # brew とそのパッケージを使えるよう、PATH に通す。使えなければ止める。
+                # DEBUG=1 では 10_brew.sh を実行していないため、無くても続ける。
+                if [ "$name" = "10_brew.sh" ] && [ "${DEBUG:-}" != 1 ]; then
+                    if ! use_brew || ! has "brew"; then
+                        e_failure "Homebrew を使えるようにできないため、残りのスクリプトを実行せずに中止します"
+                        exit 1
+                    fi
+                fi
                 continue
             fi
-            name="$(basename "$i")"
             # 土台が使えないまま続けると、後続が中途半端な設定を行うため、ここで止める
             if [ "$name" = "10_brew.sh" ]; then
                 e_failure "$name が失敗したため、残りのスクリプトを実行せずに中止します"
