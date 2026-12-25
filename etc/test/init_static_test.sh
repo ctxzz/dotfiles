@@ -24,6 +24,21 @@ LINUX_SCRIPTS=(
     "$INIT/linux/30_zsh.sh"
     "$INIT/linux/40_settings.sh"
 )
+OSX_SCRIPTS=(
+    "$INIT/osx/10_brew.sh"
+    "$INIT/osx/20_bundle.sh"
+    "$INIT/osx/30_workspace.sh"
+    "$INIT/osx/40_mise.sh"
+    "$INIT/osx/50_aerospace.sh"
+    "$INIT/osx/60_sketchybar.sh"
+    "$INIT/osx/70_zsh.sh"
+    "$INIT/osx/macos_defaults.sh"
+)
+COMMON_SCRIPTS=(
+    "$INIT/init.sh"
+    "$INIT/login_shell.sh"
+    "$INIT/ws_setup.sh"
+)
 WIN_SCRIPTS=(
     "$INIT/win/10_install.ps1"
     "$INIT/win/20_mise.ps1"
@@ -35,7 +50,7 @@ BREWFILE="$INIT/osx/Brewfile"
 unit1() {
     e_header "初期化に使うファイルの存在確認"
     local file
-    for file in "$INIT/ws_setup.sh" "$INIT/osx/20_bundle.sh" "$INIT/osx/30_workspace.sh" "$BREWFILE" \
+    for file in "${COMMON_SCRIPTS[@]}" "${OSX_SCRIPTS[@]}" "$BREWFILE" \
         "${LINUX_SCRIPTS[@]}" "${WIN_SCRIPTS[@]}"; do
         if [ -f "$file" ]; then
             e_success "存在します: ${file#"$INIT"/}"
@@ -50,7 +65,7 @@ unit1() {
 unit2() {
     e_header "bash スクリプトの構文チェック"
     local file output
-    for file in "$INIT/ws_setup.sh" "$INIT/osx/30_workspace.sh" "${LINUX_SCRIPTS[@]}"; do
+    for file in "${COMMON_SCRIPTS[@]}" "${OSX_SCRIPTS[@]}" "${LINUX_SCRIPTS[@]}"; do
         if output="$(bash -n "$file" 2>&1)"; then
             e_success "構文OK: ${file#"$INIT"/}"
         else
@@ -146,6 +161,64 @@ unit5() {
     done
 }
 
+# find_stdin_reads FILE: 標準入力から読む read の行を「行番号: 内容」で出力する。
+# 行の中、または対応する done に「<」がある read は、ファイルから読むものとして除く。
+# ループは、行のはじめにある for / while / until / select と done で対応付ける。
+find_stdin_reads() {
+    awk '
+        /^[[:space:]]*#/ { next }
+        {
+            is_read = ($0 ~ /(^|[;&|({]|then|do|else|if|while|until|!|=[^ ]*)[[:space:]]*read([[:space:]]|;|$)/)
+            opens = ($0 ~ /^[[:space:]]*(for|while|until|select)[[:space:]]/)
+            closes = ($0 ~ /(^|;)[[:space:]]*done([^[:alnum:]_]|$)/)
+        }
+        is_read && !/</ {
+            if (opens && !closes) { loop[++depth] = NR ": " $0; next }
+            print NR ": " $0
+        }
+        opens && !closes { loop[++depth] = "" }
+        closes && !opens && depth > 0 {
+            if (loop[depth] != "" && !/</) print loop[depth]
+            depth--
+        }
+        END { while (depth > 0) { if (loop[depth] != "") print loop[depth]; depth-- } }
+    ' "$1"
+}
+
+# IN-20（docs/design/05a-init-upgrade.md 4.2 節）: 初期化は入力を求めない
+unit6() {
+    e_header "IN-20: 標準入力から読む read が無いこと"
+    local file found expected
+    # はじめに、検査そのものが検出できることを確かめる
+    # shellcheck disable=SC2016
+    found="$(find_stdin_reads <(printf '%s\n' \
+        'read -p "ok? " -n 1 -r' \
+        '# read -r comment' \
+        'while IFS= read -r a; do' '    for b in c; do' '        echo' '    done' 'done < "$file"' \
+        'while read -r d; do' '    echo' 'done' \
+        'echo "already read"') | cut -d : -f 1 | tr '\n' ' ')"
+    expected="1 8 "
+    if [ "$found" = "$expected" ]; then
+        e_success "検査の例を正しく判定します"
+    else
+        e_failure "検査の例の判定が違います: 期待 ${expected}/ 実際 $found"
+        ERR=1
+    fi
+
+    for file in "$INIT"/*.sh "$INIT"/osx/*.sh "$INIT"/linux/*.sh; do
+        if ! found="$(find_stdin_reads "$file")"; then
+            e_failure "検査できません: $file"
+            ERR=1
+        elif [ -z "$found" ]; then
+            e_success "入力を求めません: ${file#"$INIT"/}"
+        else
+            e_failure "標準入力から読む read があります: $file"
+            printf '%s\n' "$found" | e_indent
+            ERR=1
+        fi
+    done
+}
+
 # メイン処理
 main() {
     unit1
@@ -153,6 +226,7 @@ main() {
     unit3
     unit4
     unit5
+    unit6
 
     if [ "$ERR" -eq 0 ]; then
         e_success "失敗した静的テストはありません"
