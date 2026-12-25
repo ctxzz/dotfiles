@@ -85,6 +85,7 @@ T-1 は、この PR の検証で実装担当と利用者が `make test` を実�
 ### 2.2 スコープ
 
 - `Makefile` の `DOTFILES` の定義、`deploy` `clean` `uninstall` の保護
+- `deploy` `clean` `uninstall` のパスの引用（3.9 節）
 - `etc/lib/link.sh` への関数の追加
 - doctor の診断 1 件の追加
 - `etc/test/deploy_test.sh` の一時 `HOME` への隔離
@@ -95,7 +96,6 @@ T-1 は、この PR の検証で実装担当と利用者が `make test` を実�
 
 - 移行の自動化（`make migrate-claude` のようなターゲット）。移行は利用者が手順に従って手で行う
 - `git clean` に対する保護。Makefile では制御できないため、文書での注意にとどめる
-- `$HOME` に空白を含む場合の `make deploy` の修正（課題 D-4）
 - Claude Code の権限設定の変更（Phase 2a）
 - デプロイ専用ディレクトリへの構成変更や、外部のマニフェストファイルの導入
 
@@ -328,7 +328,7 @@ FAIL ではなく WARN とするのは、既存マシンで診断を続けられ
 ```bash
 # 実 HOME に触れない。このファイルのテストはすべて一時 HOME に対して実行する。
 # 削除の対象は、あとから変わらない専用の変数で持つ（$HOME を直接消さない）。
-TEST_HOME="$(mktemp -d)" || exit 1
+TEST_HOME="$(make_test_home)" || exit 1
 readonly TEST_HOME
 export HOME="$TEST_HOME"
 
@@ -341,7 +341,8 @@ trap cleanup_deploy_test EXIT
 ```
 
 - 既存の `unit1` から `unit5` は、実リポジトリを対象に、差し替え後の `HOME` に対して `make deploy` とリンクの確認を行う。テストの内容は変えない。
-- 既存の `unit6` は自前の一時 `HOME` を使っている。make の呼び出しだけを 4.1 節の `run_make` に置き換える。
+- `make_test_home` は、一時ディレクトリを作り、扱えない文字を含むパスを拒否する（3.9 節）。
+- 既存の `unit6` は自前の一時 `HOME` を使っている。一時ディレクトリの作成を `new_tmp_dir` に、make の呼び出しを 4.1 節の `run_make` に置き換える。
 - 既存の `ERR` と `INT` の `trap` は別のイベントであり、そのまま残す。
 - make の呼び出しは、すべて 4.1 節の `run_make` を通す。`make HOME=/some/path test` のように起動された場合、コマンドラインの変数が子の make に伝わり、シェルで設定した `HOME` より優先されるためである。
 - `README.md` の「`make test` は read-only」という説明が、この変更で事実になる。
@@ -355,6 +356,38 @@ trap cleanup_deploy_test EXIT
 doctor とそのテストに、件数を決め打ちしている箇所があれば修正する。
 
 `make list` は、ワイルドカードの結果ではなく `DOTFILES` を表示するようになる。
+
+### 3.9 パスの引用
+
+`HOME` を一時ディレクトリに差し替えても、Makefile がパスを引用符なしで展開していると、隔離は `TMPDIR` の値によって破られる。
+たとえば `TMPDIR` が `<base>/tmp dir` のとき、`link <SRC> $(HOME)/.zshrc` の 2 つ目の引数は `<base>/tmp` になる。
+`<base>/tmp` が実在すれば `.bak` に退避され、リンクに置き換わる。
+`mkdir -p $(HOME)/.config` は、作業ディレクトリ（リポジトリの直下）に `dir/` を作る。
+この問題を 2 段階で防ぐ。
+
+**Makefile のパスを引用符で囲む。**
+`deploy` `clean` `uninstall` のレシピと、その補助の定義（`LINK` `UNLINK` `CLAUDE_UNSAFE`）で、`$(HOME)` `$(DOTPATH)` `$(abspath ...)` を含むパスを引用符で囲む。
+
+```make
+@$(LINK); $(foreach val, $(DOTFILES), link "$(abspath $(val))" "$(HOME)/$(val)";)
+@mkdir -p "$(HOME)/.config"
+case "$$(readlink "$$1")" in "$(DOTPATH)"/*) rm -v "$$1" ;;
+```
+
+`$(abspath)` と `$(realpath)` は、作業ディレクトリのパスに空白が含まれていても 1 つのパスを返す。
+`init` `test` `doctor` などのほかのレシピは変更しない。
+リポジトリの場所に空白を含む場合、これらは未対応のままである（課題 D-4 の残り）。
+
+**扱えない文字を含むパスを、テストの冒頭で拒否する。**
+二重引用符で囲んでも、`"`、`$`、バッククォート、バックスラッシュは make かシェルが解釈する。単一引用符で囲んだ箇所では `'` が同じ問題を起こす。
+そこで `deploy_test.sh` と `claude_migration_test.sh` は、一時ディレクトリの物理パスが次の文字だけでできていることを、make を実行する前に確かめる。
+
+- 英数字、`/`、`.`、`_`、`-`、空白
+
+それ以外の文字を含む場合は、理由を表示して終了コード 1 で終わる。
+隔離を保証できない環境で成功と報告しないよう、SKIP ではなく失敗にする。
+判定は `deploy_helpers.sh` の `path_is_supported` に置き、テスト全体の一時ディレクトリ（`make_test_home`）と、個々のテストが作る一時ディレクトリ（`new_tmp_dir`）の両方に適用する。
+`make_test_home` は、指定された `TMPDIR` を確実に使うよう、`mktemp` に雛形のパスを明示する。
 
 ---
 
@@ -372,6 +405,8 @@ doctor とそのテストに、件数を決め打ちしている箇所があれ�
 | D-05 から D-11（`deploy` と `clean`） | fixture | 一時 `HOME` |
 | U-01 から U-11（`uninstall`） | fixture | 一時 `HOME` |
 | R-01 から R-05（doctor） | 実リポジトリ（読み取りだけ） | 一時 `HOME` |
+| X-01 から X-03（隔離） | `deploy_test.sh` 全体を入れ子で実行する | 一時 `HOME` |
+| X-04（扱えない文字の判定） | 使わない（make を実行しない） | 使わない |
 
 - **fixture** は、一時ディレクトリに作る最小構成のリポジトリである。実リポジトリの `Makefile` と `etc/lib/` をコピーし、`DOTFILES` の各名前、`claude/CLAUDE.md`、`claude/settings.json`、`claude/ai.env`、`claude/skills/sample/SKILL.md`、`nvim/` を空のファイルまたはディレクトリとして作る。実リポジトリの追跡外のファイル、submodule、`.git` は含めない。
 - リポジトリ直下にファイルを作るテストと、`clean` `uninstall` を実行する新規のテストは、fixture だけを対象にする。
@@ -491,6 +526,11 @@ CI でも、上の安全条件は省略しない。
 |---|---|---|
 | X-01 | 目印のファイルとリンクを置いた一時ディレクトリを `HOME` にして `deploy_test.sh` を実行する | 終了コード 0。その `HOME` の `find` による一覧、目印のファイルの内容、リンクの `readlink` の値が、実行の前後で変わっていない |
 | X-02 | `run_make` を使わずに `make HOME=<別の一時ディレクトリ> test` に相当する条件（`MAKEFLAGS` に `HOME=` を入れた状態）で `deploy_test.sh` を実行する | `MAKEFLAGS` で指定した側のディレクトリに何も作られていない |
+| X-03 | 空白を含む `TMPDIR`（`<base>/tmp dir`）で `deploy_test.sh` を実行する。隣に、目印のファイルを入れた `<base>/tmp` `<base>/dir` `<base>/tmp dir.keep` を置く | 終了コード 0。指定した `TMPDIR` が使われている。隣のディレクトリの一覧と目印の内容が変わっていない。`<base>` の直下に `.bak.` を含む名前が無い。実リポジトリの `git status --porcelain` と直下の一覧が変わっていない |
+| X-04 | `path_is_supported` に、受け入れるパスと拒否するパスを表形式で渡す。さらに、`'` を含む `TMPDIR` で `deploy_test.sh` と `claude_migration_test.sh` を実行する | 判定が期待どおりである。どちらのテストも、理由を表示して終了コード 1 で終わり、make を 1 度も呼ばず、`TMPDIR` に何も残さない |
+
+X-01 から X-04 は、入れ子の実行では行わない。
+`doctor_test.sh` の T-19（空白を含む `HOME`）は、`run_make` による `make deploy` でリンクを作る。
 
 ---
 
@@ -653,7 +693,7 @@ done
 | `make deploy` | `~/.claude` の状態を確認しない | リポジトリ内を指すリンク、または壊れたリンクなら、警告を表示して Claude 関連のリンクを張らない |
 | `make clean` | `~/.gitignore` `~/.github` `~/.dockerignore` と、あれば `~/.claude` のリンクを削除する | 削除しない |
 | `make clean` | `~/.claude` の状態を確認しない | リポジトリ内を指すリンク、または壊れたリンクなら、Claude 関連のリンクを削除しない |
-| `make uninstall` | `clean` のあと、無条件で `rm -rf $(DOTPATH)` | 最初に保護の確認を行い、3.5 節の条件に当たれば何も変更せずに中止する。リポジトリ直下の `.claude/` が空でない場合も中止する |
+| `make uninstall` | `clean` のあと、無条件で `rm -rf $(DOTPATH)` | 最初に保護の確認を行い、3.5 節の条件に当たれば何も変更せずに中止する。リポジトリ直下の `.claude/` が空でない場合も中止する。`make -i`（エラーを無視する指定）で起動した場合は、`clean` までは実行され、`~/.zshrc` などのリンクは削除される。リポジトリ、Claude Code の状態、`~/.claude` のリンクは残る。リンクは `make deploy` で戻せる |
 | `make list` | ワイルドカードの結果を表示する | `DOTFILES` を表示する |
 | `make test` | `deploy_test.sh` が実 `$HOME` に `make deploy` を実行する | 一時 `HOME` に対して実行する |
 | `make doctor` | `~/.claude` のリンクを「正常」と数える | DOT-07 で状態を診断する |
@@ -666,7 +706,7 @@ done
 2. `make test` の実行後、作業ツリーに変更が無い。
 3. `deploy_test.sh` が、起動時の `HOME` にも、`MAKEFLAGS` で指定された `HOME` にも触れない（X-01、X-02）。
 4. リポジトリ直下に追跡外のドットファイルを置いても、`make -s list-links` の出力が変わらない。
-5. `make uninstall` が保護の確認で中止された場合、リポジトリ、`$HOME` のリンク、`~/.claude` 配下のいずれも変更されていない（U-09）。
+5. `make uninstall` が保護の確認で中止された場合、リポジトリ、`$HOME` のリンク、`~/.claude` 配下のいずれも変更されていない（U-09）。ただし、`make -i`（エラーを無視する指定）で起動した場合は、`clean` までは実行され、`~/.zshrc` などのリンクは削除される。リポジトリ、Claude Code の状態、`~/.claude` のリンクは残る。リンクは `make deploy` で戻せる（U-11）。
 6. `make uninstall` を実行するテストが、4.2 節の安全条件をすべて確認してから実行している。U-10 は `CI` が `true` のときだけ実行される。
 7. 5.3 節の移行スクリプトが、fixture と一時 `HOME` を使ったテストで、正常系と中止の経路の両方について macOS の CI で成功している。
 8. `README.md`、`STRUCTURE.md`、`docs/design/00-roadmap.md`（D-1、T-1、判断事項 2 を解消済みとして更新）、`docs/design/01-doctor.md`（DOT-07 の追加）が更新されている。
@@ -732,3 +772,14 @@ done
 | 移行スクリプトの `find` が失敗したときも `stop` を通す。バックアップの完了時にパスを表示する | 5.3 節 |
 | 移動のときに入れ子になった場合と、その他の想定外の状態の対応 | 5.4 節 |
 | リポジトリの `.claude/` の空判定に隠しファイルと壊れたリンクを含め、読み取れない場合は中止する | 3.5 節 |
+
+### 9.3 実装のレビューでの指摘
+
+実装（PR #66）に対する、設計担当とレビュー担当の指摘である。
+
+| 指摘 | 対応 |
+|---|---|
+| 設計担当：`make -i uninstall` では、保護の確認が失敗しても `rm -rf` まで進む | 採用。削除の行にも同じ確認を置いた（3.5 節、U-11） |
+| P1-1 空白を含む `TMPDIR` で、テストが一時 `HOME` の外のディレクトリを退避し、リンクに置き換える | 採用。`deploy` `clean` `uninstall` のパスを引用符で囲み、扱えない文字を含むパスをテストの冒頭で拒否する（3.9 節、X-03、X-04） |
+| P2-1 「何も変更せずに中止する」という説明が、`make -i uninstall` では成り立たない | 採用。例外を書いた（6 章、7 章の条件 5、`README.md`） |
+| P3-1 PR の説明にある設計書 5 章へのリンクが働かない | 採用。PR の説明を直した |

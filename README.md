@@ -64,7 +64,10 @@ On macOS, `init` runs `brew update` / `brew upgrade` and installs the Brewfile.
   backups and links owned by anything else are left alone.
 - `make uninstall` runs `make clean` and then deletes the repo itself. It refuses
   to start, changing nothing, if `~/.claude` points into the repo or is broken, or
-  if the repo's `.claude/` is not empty.
+  if the repo's `.claude/` is not empty. Exception: with `make -i` (ignore errors)
+  the `make clean` step still runs, so links such as `~/.zshrc` are removed; the
+  repo, the Claude Code state and the `~/.claude` link are kept, and `make deploy`
+  restores the links.
 - If `~/.claude` points into the repo or is broken, `deploy` and `clean` print a
   warning and leave the Claude Code links alone. See
   [`~/.claude` の移行](#claude-の移行).
