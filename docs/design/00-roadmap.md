@@ -107,7 +107,7 @@ Actions は SHA 固定、権限は `contents: read`、Dependabot が Actions と
 
 | ID | 重要度 | 課題 | 根拠 |
 |---|---|---|---|
-| T-1 | 高 | `make test` が実 `$HOME` に `make deploy` を実行する。README は「read-only」と説明している | `etc/test/deploy_test.sh` の `unit1`（19 行目）。一時 `HOME` での実行でリンクが作られることを確認 |
+| T-1 | 高 | 【解消済み：`03a-deploy-targets.md`】`make test` が実 `$HOME` に `make deploy` を実行する。README は「read-only」と説明している | `etc/test/deploy_test.sh` の `unit1`（19 行目）。一時 `HOME` での実行でリンクが作られることを確認 |
 | T-2 | 高 | 実行権限のないテストが無言でスキップされ、全体は成功になる。`ob_test.sh`（244 行）と `etc/test/win/*_test.sh` は mode 100644 のため一度も実行されていない | `etc/test/test.sh` 47–51 行目、`git ls-files -s`、実行ログの「スキップ (実行権限がありません)」 |
 | T-3 | 中 | ShellCheck や zsh が無い環境では静的解析が丸ごと省略され、成功として報告される | `etc/test/shellcheck_test.sh` の `unit1` `unit2`。実行ログで確認 |
 | T-4 | 中 | ShellCheck の出力に `warning` という文字列があると、error が同時に出ていても失敗にならない | `etc/test/shellcheck_test.sh` 53–60 行目 |
@@ -132,10 +132,10 @@ Actions は SHA 固定、権限は `contents: read`、Dependabot が Actions と
 
 | ID | 重要度 | 課題 | 根拠 |
 |---|---|---|---|
-| D-1 | 中 | `.dockerignore` `.github` `.gitignore` が `$HOME` にリンクされる。`EXCLUSIONS` には存在しない `.travis.yml` `.cursor` が残っている | `Makefile` 2–4 行目。一時 `HOME` での `make deploy` で確認 |
+| D-1 | 中 | 【解消済み：`03a-deploy-targets.md`】`.dockerignore` `.github` `.gitignore` が `$HOME` にリンクされる。`EXCLUSIONS` には存在しない `.travis.yml` `.cursor` が残っている | `Makefile` 2–4 行目。一時 `HOME` での `make deploy` で確認 |
 | D-2 | 低 | `make uninstall` が確認なしで `rm -rf $(DOTPATH)` を実行する | `Makefile` 104–105 行目 |
 | D-3 | 低 | リンク一覧の定義が Makefile とテストに重複している | `Makefile` 10–11 行目、`etc/test/deploy_test.sh` 121 行目 |
-| D-4 | 中 | `$HOME` に空白を含むと `make deploy` が失敗し、リンクが作業ディレクトリ側に作られる | `Makefile` の `LINK` と `deploy` のレシピで `$(HOME)` が引用符なしで展開される。一時ディレクトリで確認 |
+| D-4 | 中 | 【一部解消：`deploy` `clean` `uninstall` については PR #66 で解消（`03a-deploy-targets.md` 3.9 節）。リポジトリの場所に空白を含む場合の `init` `test` `doctor` などは未対応】`$HOME` に空白を含むと `make deploy` が失敗し、リンクが作業ディレクトリ側に作られる | `Makefile` の `LINK` と `deploy` のレシピで `$(HOME)` が引用符なしで展開される。一時ディレクトリで確認 |
 
 ### 2.4 セキュリティ
 
@@ -248,8 +248,12 @@ Phase 1 の doctor は、WSL を Linux として診断し、Git Bash では共�
 ### 判断事項 2：`.gitignore` `.github` `.dockerignore` の `$HOME` へのリンク
 
 `core.excludesFile` は設定されておらず、Git の既定のグローバル ignore は `~/.config/git/ignore` であるため、`~/.gitignore` は参照されていない。
-推奨は `EXCLUSIONS` への追加（Phase 3a）である。
+推奨は、リンクの対象から外すことである。
 既存マシンに残るリンクは `make clean` の対象から外れるため、移行手順として削除コマンドを文書に書く。
+
+**解消済み**：推奨案のとおり対象から外した。
+デプロイ対象をワイルドカードではなく明示的な一覧で決めるようにし、`EXCLUSIONS` は廃止した（`03a-deploy-targets.md`）。
+残ったリンクの削除コマンドは README の「`~/.claude` の移行」にある。
 
 ### 判断事項 3：Phase 3a と 5a の前倒し
 
@@ -300,8 +304,9 @@ flowchart TD
 |---|---|---|---|
 | PR-0 | `docs/design/` に設計書を追加。リポジトリ直下に `AGENTS.md` の最小版（テストコマンド、禁止操作、bash 3.2 互換、PR 規約） | 小 | X-2 |
 | PR-1 | Phase 1。`make doctor`（`01-doctor.md`） | 中 | なし（基盤） |
-| PR-2 | Phase 3a-1。`deploy_test.sh` を一時 `HOME` に限定。README の記述と一致させる | 小 | T-1、T-6 |
-| PR-3 | Phase 3a-2。スキップの可視化（スキップ数の集計、CI では必須ツール不足を失敗にする）、実行権限の修正、ShellCheck 判定の修正、`EXCLUSIONS` の整理 | 小 | T-2、T-3、T-4、T-8、D-1 |
+| PR-1b | Phase 3a-0。デプロイ対象の明示化、`~/.claude` の保護、`deploy_test.sh` の一時 `HOME` への隔離（`03a-deploy-targets.md`） | 中 | T-1、D-1、判断事項 2 |
+| PR-2 | Phase 3a-1。テストがリポジトリのファイルを変更しないようにする（`deploy_test.sh` の隔離は PR-1b で実施済み） | 小 | T-6 |
+| PR-3 | Phase 3a-2。スキップの可視化（スキップ数の集計、CI では必須ツール不足を失敗にする）、実行権限の修正、ShellCheck 判定の修正 | 小 | T-2、T-3、T-4、T-8 |
 | PR-4 | Phase 3a-3。OS 別テストから環境診断を削除（doctor が引き受け済み）。`.dockerignore` の修正 | 小 | T-5、T-7 |
 | PR-5 | Phase 2a-1。hook の引数渡しを修正（パスを `sh -c` の位置引数で渡す）。空白と特殊文字のテストを追加 | 小 | S-1 |
 | PR-6 | Phase 2a-2。`permissions` の整理（`make` と `git` の許可を列挙型にし、破壊的な操作を ask へ）。sandbox との役割分担を文書化 | 中 | S-2、S-5 |
@@ -398,7 +403,7 @@ flowchart TD
 
 ### Phase 3a テスト基盤の安全化
 
-- `deploy_test.sh` の `unit1` から `unit5` を一時 `HOME` で実行する。
+- `deploy_test.sh` の `unit1` から `unit5` を一時 `HOME` で実行する（`03a-deploy-targets.md` で実施済み）。
 - テストランナーに「スキップ」を成功と別に数える仕組みを入れる。`CI=true` のときは、ShellCheck と zsh の不足を失敗にする。
 - 実行権限の有無でテストを飛ばす仕様をやめ、`*_test.sh` はすべて `bash` で実行する。
 

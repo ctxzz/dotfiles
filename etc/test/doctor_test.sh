@@ -7,6 +7,7 @@ trap 'echo Error: $0: stopped; exit 1' ERR INT
 . "$DOTPATH"/etc/lib/vital.sh
 . "$DOTPATH"/etc/lib/mise.sh
 . "$DOTPATH"/etc/doctor/lib.sh
+. "$DOTPATH"/etc/test/deploy_helpers.sh
 
 ERR=0
 export ERR
@@ -140,8 +141,9 @@ STUB
 # setup [HOME_NAME]: 空の一時 HOME とスタブを用意する。
 # 実行環境の OS で結果が変わらないよう、uname は Linux に固定する。
 # OS 固有の診断は、テストの中で stub_uname を呼んで切り替える。
+# 一時ディレクトリのパスに扱えない文字があれば、make を実行する前にテスト全体を失敗させる。
 setup() {
-    TMP="$(mktemp -d)"
+    TMP="$(make_test_home)" || exit 1
     T_HOME="$TMP/${1:-home}"
     mkdir "$T_HOME"
     : > "$TMP/calls.log"
@@ -550,15 +552,10 @@ unit18() {
 
 unit19() {
     e_header "T-19: 空白を含む HOME"
-    local kind src dst
     setup "ho me"
-    # make deploy は空白を含む HOME に対応していないため、list-links の一覧から
-    # 同じリンクを作る
-    while IFS=$'\t' read -r kind src dst; do
-        [ -n "$kind" ] || continue
-        mkdir -p "$(dirname "$dst")"
-        ln -s "$src" "$dst"
-    done < <(HOME="$T_HOME" make -s --no-print-directory -C "$DOTPATH" list-links)
+    if ! run_make "$DOTPATH" "$T_HOME" deploy >/dev/null 2>&1; then
+        ng "空白を含む HOME への make deploy に失敗しました"
+    fi
     run_doctor
     expect_rc 0 "空白を含む HOME"
     expect_out "✓ リンク: [0-9]* 件すべて正常" "リンクがすべて正常"
@@ -794,7 +791,7 @@ capture_case() {
 unit30() {
     e_header "T-30: doc_timeout の時間切れ"
     local sh ver done_vers=" "
-    TMP="$(mktemp -d)"
+    TMP="$(make_test_home)" || exit 1
     cat > "$TMP/capture.sh" <<'CASE'
 set -u
 . "$DOTPATH/etc/lib/vital.sh"
@@ -910,6 +907,74 @@ unit34() {
     teardown
 }
 
+# R-NN は docs/design/03a-deploy-targets.md 4.7 節に対応する。
+
+unit35() {
+    e_header "R-01: ~/.claude が実ディレクトリ"
+    setup_deployed
+    run_doctor -- --only dotfiles
+    expect_rc 0 "dir"
+    expect_out "✓ ~/.claude: 実ディレクトリ" "DOT-07 が PASS"
+    teardown
+}
+
+unit36() {
+    e_header "R-02: ~/.claude が存在しない"
+    setup
+    run_doctor -- --only dotfiles
+    expect_out "- ~/.claude: Claude Code が未使用" "DOT-07 が SKIP"
+    teardown
+}
+
+unit37() {
+    e_header "R-03: ~/.claude がリポジトリ内を指す"
+    setup_deployed
+    rm -rf "$T_HOME/.claude"
+    # 実リポジトリの直下には何も作らないため、追跡対象の claude/ を指す
+    ln -s "$DOTPATH/claude" "$T_HOME/.claude"
+    run_doctor
+    expect_rc 0 "inside"
+    expect_out "! ~/.claude がリポジトリ内を指しています: .*/claude\$" "DOT-07 が WARN で、物理パスが出る"
+    expect_out "→ Claude Code の状態がリポジトリの中にあります。README の" "移行手順への案内が出る"
+    expect_out "- ~/.claude/ 配下のリンク: ~/.claude の状態を先に解消してください" "配下のリンクは SKIP"
+    expect_out "✓ リンク: [0-9]* 件すべて正常" "ほかのリンクは判定する"
+    reject_out "~/.claude/skills が実ディレクトリではありません" "DOT-04 は出ない"
+    reject_out "✗" "FAIL が無い"
+    if [ "$(printf '%s\n' "$OUT" | grep -c "状態を先に解消してください")" -eq 1 ]; then
+        ok "SKIP は 1 件にまとまる"
+    else
+        ng "SKIP が 1 件ではない"
+    fi
+    teardown
+}
+
+unit38() {
+    e_header "R-04: ~/.claude が壊れたリンク"
+    setup_deployed
+    rm -rf "$T_HOME/.claude"
+    ln -s "$TMP/none" "$T_HOME/.claude"
+    run_doctor -- --only dotfiles
+    expect_rc 0 "broken"
+    expect_out "! ~/.claude が壊れたリンク" "DOT-07 が WARN"
+    expect_out "→ ~/.claude のリンク先を確認してください" "対処方法が出る"
+    expect_out "- ~/.claude/ 配下のリンク: ~/.claude の状態を先に解消してください" "配下のリンクは SKIP"
+    teardown
+}
+
+unit39() {
+    e_header "R-05: ~/.claude がリポジトリ外を指す"
+    setup_deployed
+    mv "$T_HOME/.claude" "$T_HOME/claude-home"
+    ln -s "$T_HOME/claude-home" "$T_HOME/.claude"
+    run_doctor -- --only dotfiles
+    expect_rc 0 "outside"
+    expect_out "✓ ~/.claude: リポジトリ外へのリンク" "DOT-07 が PASS"
+    reject_out "~/.claude のリンク先" "既定ではリンク先が出ない"
+    run_doctor -- --only dotfiles --verbose
+    expect_out "~/.claude のリンク先: .*claude-home" "--verbose でリンク先が出る"
+    teardown
+}
+
 main() {
     unit1
     unit2
@@ -945,6 +1010,11 @@ main() {
     unit32
     unit33
     unit34
+    unit35
+    unit36
+    unit37
+    unit38
+    unit39
 
     if [ "$ERR" -eq 0 ]; then
         e_success "すべての doctor テストが成功しました"

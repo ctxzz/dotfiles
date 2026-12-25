@@ -1,9 +1,34 @@
 #!/bin/bash
 # dotfiles: make deploy が張るリンクとリポジトリの状態（01-doctor.md 12.2 節）
 
+# DOT-07: ~/.claude の状態。引数は claude_home_state の結果
+dotfiles_claude_home() {
+    local phys
+    phys="$(cd -P "$HOME/.claude" 2>/dev/null && pwd -P)" || phys=""
+    phys="$(doc_tilde "$phys")"
+    case "$1" in
+        dir) doc_pass "~/.claude" "実ディレクトリ" ;;
+        absent) doc_skip "~/.claude" "Claude Code が未使用" ;;
+        inside)
+            doc_warn "~/.claude がリポジトリ内を指しています" "$phys" \
+                "Claude Code の状態がリポジトリの中にあります。README の「~/.claude の移行」を参照してください"
+            ;;
+        outside)
+            doc_pass "~/.claude" "リポジトリ外へのリンク"
+            doc_info "~/.claude のリンク先" "$phys"
+            ;;
+        *)
+            doc_warn "~/.claude が壊れたリンク、またはディレクトリではありません" "" \
+                "~/.claude のリンク先を確認してください"
+            ;;
+    esac
+}
+
 # DOT-02, DOT-03
+# 引数は claude_home_state の結果。inside と broken では make deploy が ~/.claude/ 配下の
+# リンクを張らないため、その判定（と DOT-04）を 1 件の SKIP にまとめる。
 dotfiles_links() {
-    local links rc=0 kind src dst state shown total=0 ok=0 fails=0 skill_conflicts=0
+    local claude_state="$1" links rc=0 kind src dst state shown total=0 ok=0 fails=0 skill_conflicts=0
     links="$(make -s --no-print-directory -C "$DOTPATH" list-links 2>/dev/null)" || rc=$?
     if [ "$rc" -ne 0 ] || [ -z "$links" ]; then
         doc_fail "リンク対象の一覧を取得できません（make list-links）" "" "make が必要です"
@@ -12,6 +37,9 @@ dotfiles_links() {
     fi
 
     while IFS=$'\t' read -r kind src dst; do
+        case "$claude_state:$dst" in
+            "inside:$HOME/.claude/"*|"broken:$HOME/.claude/"*) continue ;;
+        esac
         total=$((total + 1))
         shown="$(doc_tilde "$dst")"
         state="$(link_state "$src" "$dst")"
@@ -110,11 +138,17 @@ dotfiles_repo_info() {
 }
 
 check_dotfiles() {
+    local claude_state
     if is_win; then
         doc_skip "リンク" "Windows ネイティブの deploy は未対応"
     else
-        dotfiles_links
-        dotfiles_skills_dir
+        claude_state="$(claude_home_state "$HOME/.claude" "$DOTPATH")"
+        dotfiles_claude_home "$claude_state"
+        dotfiles_links "$claude_state"
+        case "$claude_state" in
+            inside|broken) doc_skip "~/.claude/ 配下のリンク" "~/.claude の状態を先に解消してください" ;;
+            *) dotfiles_skills_dir ;;
+        esac
     fi
 
     if [ ! -e "$DOTPATH/.git" ]; then

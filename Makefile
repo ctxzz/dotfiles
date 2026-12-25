@@ -1,7 +1,16 @@
 DOTPATH    := $(realpath $(dir $(lastword $(MAKEFILE_LIST))))
-CANDIDATES := $(wildcard .??*) bin
-EXCLUSIONS := .DS_Store .git .gitmodules .travis.yml .cursor .config
-DOTFILES   := $(filter-out $(EXCLUSIONS), $(CANDIDATES))
+
+# $HOME へリンクするもの。作業ツリーのワイルドカードでは決めない。
+# 追跡されていないもの（.claude/ や .env など）が $HOME にリンクされるのを防ぐためである。
+# 直下にドットで始まるファイルを追加したら、ここか NOT_DEPLOYED のどちらかに書く
+# （etc/test/deploy_test.sh が食い違いを検出する）。
+DOTFILES := .bash_profile .bashrc .gitconfig \
+            .tmux .tmux.conf \
+            .zsh .zshenv .zshrc \
+            bin
+
+# 直下にあるが $HOME へはリンクしないもの。
+NOT_DEPLOYED := .config .dockerignore .github .gitignore .gitmodules
 
 # claude/ (dot-less so Claude Code ignores it while editing this repo) is
 # linked item-by-item into ~/.claude so Claude Code's runtime state there
@@ -25,16 +34,30 @@ LINK = link() { \
 UNLINK = unlink_own() { \
 	if [ -L "$$1" ]; then \
 		case "$$(readlink "$$1")" in \
-			$(DOTPATH)/*) rm -v "$$1" ;; \
+			"$(DOTPATH)"/*) rm -v "$$1" ;; \
 			*) echo "skip (not linked to $(DOTPATH)): $$1" ;; \
 		esac; \
 	fi; \
 }
 
+# claude_unsafe: ~/.claude がリポジトリ内を指すリンクか、壊れたリンクなら、理由を
+# 標準エラーに出して 0 を返す。このとき Claude 関連のリンクを張ると、追跡対象の
+# ファイルが自分自身へのリンクに置き換わることがあるため、deploy と clean は触れない。
+# レシピのシェルは /bin/sh なので、link.sh の関数は bash で読み込んで呼ぶ。
+CLAUDE_UNSAFE = claude_unsafe() { \
+	state="$$(bash -c '. "$$1/etc/lib/link.sh" && claude_home_state "$$2/.claude" "$$1"' _ '$(DOTPATH)' '$(HOME)')"; \
+	case "$$state" in \
+		dir|absent|outside) return 1 ;; \
+		inside) echo "warning: ~/.claude がリポジトリ内（$$(cd -P '$(HOME)/.claude' && pwd -P)）を指しています。" >&2 ;; \
+		broken) echo "warning: ~/.claude が壊れたリンク、またはディレクトリではありません。" >&2 ;; \
+		*) echo "error: ~/.claude の状態を確認できません。" >&2; exit 1 ;; \
+	esac; \
+}
+
 all: install
 
 help:
-	@echo "make list			#=> Show dot files in this repo"
+	@echo "make list			#=> Show dot files linked into your home directory"
 	@echo "make deploy			#=> Create symlink to home directory"
 	@echo "make init			#=> Setup environment settings"
 	@echo "make test			#=> Test dotfils and init scripts"
@@ -47,7 +70,7 @@ help:
 	@echo "make install			#=> Run make update, deploy, init"
 	@echo "make lint-fix			#=> Apply shellcheck auto-fixes to scripts (modifies files)"
 	@echo "make clean			#=> Remove symlinks created by deploy (only those pointing into this repo)"
-	@echo "make uninstall			#=> make clean, then delete this repo"
+	@echo "make uninstall			#=> make clean, then delete this repo (refuses if Claude Code state is inside it)"
 
 list:
 	@$(foreach val, $(DOTFILES), /bin/ls -dF $(val);)
@@ -55,22 +78,28 @@ list:
 deploy:
 	@echo '==> Start to deploy dotfiles to home directory.'
 	@echo ''
-	@$(LINK); $(foreach val, $(DOTFILES), link $(abspath $(val)) $(HOME)/$(val);)
+	@$(LINK); $(foreach val, $(DOTFILES), link "$(abspath $(val))" "$(HOME)/$(val)";)
 	@echo ''
-	@mkdir -p $(HOME)/.claude/skills
-	@$(LINK); $(foreach f, $(CLAUDE_FILES), link $(abspath claude/$(f)) $(HOME)/.claude/$(f);)
-	@$(foreach d, $(CLAUDE_SKILLS), \
-		name=$(notdir $(patsubst %/,%,$(d))); \
-		if [ -e "$(HOME)/.claude/skills/$$name" ] && [ ! -L "$(HOME)/.claude/skills/$$name" ]; then \
-			echo "skip (coexists with global skill): $$name"; \
-		else \
-			ln -sfnv $(abspath $(d)) $(HOME)/.claude/skills/$$name; \
-		fi;)
+	@$(LINK); $(CLAUDE_UNSAFE); \
+	if claude_unsafe; then \
+		echo '         Claude Code の設定と skill のリンクは更新しません。' >&2; \
+		echo '         README の「~/.claude の移行」を参照してください。' >&2; \
+	else \
+		mkdir -p "$(HOME)/.claude/skills" || exit 1; \
+		$(foreach f, $(CLAUDE_FILES), link "$(abspath claude/$(f))" "$(HOME)/.claude/$(f)";) \
+		$(foreach d, $(CLAUDE_SKILLS), \
+			name=$(notdir $(patsubst %/,%,$(d))); \
+			if [ -e "$(HOME)/.claude/skills/$$name" ] && [ ! -L "$(HOME)/.claude/skills/$$name" ]; then \
+				echo "skip (coexists with global skill): $$name"; \
+			else \
+				ln -sfnv "$(abspath $(d))" "$(HOME)/.claude/skills/$$name"; \
+			fi;) \
+	fi
 	@echo ''
 	@# nvim config lives under ~/.config, which is excluded from DOTFILES
 	@# (manual management). Link it explicitly so ~/.config/nvim -> repo nvim/.
-	@mkdir -p $(HOME)/.config
-	@$(LINK); link $(abspath nvim) $(HOME)/.config/nvim
+	@mkdir -p "$(HOME)/.config"
+	@$(LINK); link "$(abspath nvim)" "$(HOME)/.config/nvim"
 
 init:
 	@DOTPATH=$(DOTPATH) bash $(DOTPATH)/etc/init/init.sh
@@ -92,6 +121,14 @@ list-links:
 	@$(foreach d, $(CLAUDE_SKILLS), printf 'skill\t%s\t%s\n' '$(abspath $(d))' '$(HOME)/.claude/skills/$(notdir $(patsubst %/,%,$(d)))';)
 	@printf 'file\t%s\t%s\n' '$(abspath nvim)' '$(HOME)/.config/nvim'
 
+# テスト用。$HOME へリンクしない直下の名前を 1 行 1 件で出力する。
+list-not-deployed:
+	@$(foreach val, $(NOT_DEPLOYED), printf '%s\n' '$(val)';)
+
+# テスト用。uninstall が削除の対象にする DOTPATH を出力する。
+print-dotpath:
+	@printf '%s\n' '$(DOTPATH)'
+
 lint-fix:
 	@DOTPATH=$(DOTPATH) bash $(DOTPATH)/etc/test/shellcheck_fix.sh
 
@@ -112,10 +149,21 @@ install: update deploy init
 
 clean:
 	@echo 'Remove symlinks created by deploy from your home directory...'
-	@$(UNLINK); $(foreach val, $(DOTFILES), unlink_own $(HOME)/$(val);)
-	@$(UNLINK); $(foreach f, $(CLAUDE_FILES), unlink_own $(HOME)/.claude/$(f);)
-	@$(UNLINK); $(foreach d, $(CLAUDE_SKILLS), unlink_own $(HOME)/.claude/skills/$(notdir $(patsubst %/,%,$(d)));)
-	@$(UNLINK); unlink_own $(HOME)/.config/nvim
+	@$(UNLINK); $(foreach val, $(DOTFILES), unlink_own "$(HOME)/$(val)";)
+	@$(UNLINK); $(CLAUDE_UNSAFE); \
+	if claude_unsafe; then \
+		echo '         Claude Code の設定と skill のリンクは削除しません。' >&2; \
+	else \
+		$(foreach f, $(CLAUDE_FILES), unlink_own "$(HOME)/.claude/$(f)";) \
+		$(foreach d, $(CLAUDE_SKILLS), unlink_own "$(HOME)/.claude/skills/$(notdir $(patsubst %/,%,$(d)))";) \
+	fi
+	@$(UNLINK); unlink_own "$(HOME)/.config/nvim"
 
-uninstall: clean
-	rm -rf $(DOTPATH)
+# 保護の確認が失敗したら、make の規則により clean も削除も実行されない。
+# $(MAKE) を含む行は make -n でも実行されるため、他のコマンドを同居させない。
+# 3 行目にも確認を置くのは、エラーを無視する make -i で起動されても削除しないため。
+# その場合も clean までは実行される（リンクは make deploy で戻せる）。
+uninstall:
+	@bash -c '. "$$1/etc/lib/link.sh" && uninstall_guard "$$2" "$$1"' _ '$(DOTPATH)' '$(HOME)'
+	@$(MAKE) clean
+	@bash -c '. "$$1/etc/lib/link.sh" && uninstall_guard "$$2" "$$1"' _ '$(DOTPATH)' '$(HOME)' && rm -rf "$(DOTPATH)"
