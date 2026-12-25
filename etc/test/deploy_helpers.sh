@@ -134,12 +134,22 @@ uninstall_is_safe() {
     return 0
 }
 
-# run_uninstall REPO HOME_DIR: 安全条件をすべて満たすときだけ make uninstall を実行する。
+# run_uninstall REPO HOME_DIR [-i]: 安全条件をすべて満たすときだけ make uninstall を実行する。
 # 満たさなければ実行せずに 99 を返す。テストから make uninstall を呼ぶ唯一の経路。
+# 3 つ目の引数は -i だけを受け付ける。DOTPATH=... などを渡すと、確認した内容と
+# 実行の対象が変わってしまうためである。
 run_uninstall() {
     local repo home
+    case "$#:${3:-}" in
+        2:|3:-i) ;;
+        *) echo "unsafe: 想定外の引数" >&2; return 99 ;;
+    esac
     uninstall_is_safe "$1" "$2" || return 99
     repo="$(unset CDPATH; cd -P "$1" && pwd -P)" || return 99
     home="$(unset CDPATH; cd -P "$2" && pwd -P)" || return 99
-    run_make "$repo" "$home" uninstall
+    if [ "$#" -eq 3 ]; then
+        run_make "$repo" "$home" -i uninstall
+    else
+        run_make "$repo" "$home" uninstall
+    fi
 }

@@ -627,6 +627,23 @@ unit21() {
     done
 }
 
+unit22() {
+    e_header "U-11: ~/.claude がリポジトリ内を指す場合の make -i uninstall"
+    local rc=0
+    setup_fixture
+    add_untracked
+    ln -s "$FIXTURE/.claude" "$FHOME/.claude"
+    make_target deploy
+    check "deploy の終了コード 0" [ "$RC" -eq 0 ]
+    # make -i の終了コードは 0 になりうるため、99（安全条件による拒否）でないことだけを見る
+    OUT="$(run_uninstall "$FIXTURE" "$FHOME" -i 2>&1)" || rc=$?
+    check "安全条件を満たして実行された" [ "$rc" -ne 99 ]
+    check "理由のメッセージが出る" contains "$OUT" "error: ~/.claude がリポジトリ内"
+    check "fixture が削除されていない" [ -f "$FIXTURE/Makefile" ]
+    check "目印のファイルが変わらない" has_content "$FIXTURE/.claude/history" "state"
+    check "~/.claude のリンクが残っている" links_to "$FHOME/.claude" "$FIXTURE/.claude"
+}
+
 # テストの実行
 main() {
     unit1
@@ -648,6 +665,7 @@ main() {
     unit19
     unit20
     unit21
+    unit22
 
     # 自分自身を実行するテストは、入れ子の実行では行わない
     if [ -z "${DEPLOY_TEST_NESTED:-}" ]; then

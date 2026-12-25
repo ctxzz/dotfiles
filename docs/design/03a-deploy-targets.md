@@ -289,6 +289,11 @@ error: <DOTPATH>/.claude にデータがあります。
 前の行が失敗したら後の行は実行されない、という make の通常の動作に任せる。
 削除の対象は引用符で囲む（`rm -rf "$(DOTPATH)"`）。
 
+削除の行にも同じ確認を置く。
+`make -i`（エラーを無視する指定）で起動された場合、1 行目の確認が失敗しても後の行が実行されるためである。
+この場合、`clean` は実行されて `$HOME` のリンクは外れるが、リポジトリは削除されない。
+リンクは `make deploy` で戻せる。
+
 保護の判定は、`make uninstall` を実行しなくてもテストできるよう、`etc/lib/link.sh` の関数にする。
 
 ```text
@@ -365,7 +370,7 @@ doctor とそのテストに、件数を決め打ちしている箇所があれ�
 | D-01 から D-04（対象の定義） | 実リポジトリ（読み取りだけ） | 使わない |
 | S-01 から S-16（`claude_home_state`） | 一時ディレクトリ | 一時 `HOME` |
 | D-05 から D-11（`deploy` と `clean`） | fixture | 一時 `HOME` |
-| U-01 から U-10（`uninstall`） | fixture | 一時 `HOME` |
+| U-01 から U-11（`uninstall`） | fixture | 一時 `HOME` |
 | R-01 から R-05（doctor） | 実リポジトリ（読み取りだけ） | 一時 `HOME` |
 
 - **fixture** は、一時ディレクトリに作る最小構成のリポジトリである。実リポジトリの `Makefile` と `etc/lib/` をコピーし、`DOTFILES` の各名前、`claude/CLAUDE.md`、`claude/settings.json`、`claude/ai.env`、`claude/skills/sample/SKILL.md`、`nvim/` を空のファイルまたはディレクトリとして作る。実リポジトリの追跡外のファイル、submodule、`.git` は含めない。
@@ -462,12 +467,13 @@ CI でも、上の安全条件は省略しない。
 | U-07 | `absent`。fixture に空でない `.claude/` あり | 1 |
 | U-08 | `outside`。fixture に `.claude/` なし | 0 |
 
-`make uninstall` を実行するテストは、4.2 節の安全条件を確認したうえで、次の 2 件だけとする。
+`make uninstall` を実行するテストは、4.2 節の安全条件を確認したうえで、次の 3 件だけとする。
 
 | ID | 内容 | 期待 |
 |---|---|---|
 | U-09 | D-07 の状態（`inside`）で、`make deploy` 済みの一時 `HOME` に対して `make uninstall` を実行する | 終了コードが 0 でない。次のすべてが実行の前後で変わっていない：`~/.zshrc` と `~/.claude` の `readlink` の値、fixture の `.claude/` に置いた目印のファイルの内容、fixture と一時 `HOME` それぞれの `find` による一覧 |
 | U-10 | `dir` の状態で `make uninstall` を実行する。`CI` が `true` のときだけ実行する | 終了コード 0。fixture が削除されている。`~/.claude` の実ディレクトリと目印のファイルが残っている。`~/.zshrc` などのリンクは削除されている |
+| U-11 | D-07 の状態（`inside`）で、`make deploy` 済みの一時 `HOME` に対して `make -i uninstall` を実行する | fixture が削除されていない。fixture の `.claude/` に置いた目印のファイルの内容が変わっていない。`~/.claude` のリンクが残っている。終了コードは 0 になりうるため確かめない。`~/.zshrc` などのリンクは `clean` によって削除される |
 
 ### 4.7 doctor
 
