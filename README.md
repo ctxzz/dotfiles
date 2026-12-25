@@ -77,6 +77,8 @@ On macOS, `init` runs `brew update` / `brew upgrade` and installs the Brewfile.
 - `make test` is read-only: ShellCheck (bash/sh scripts incl. `etc/install`,
   `etc/lib`, `bin/`), `zsh -n` (`.zshrc`, `.zshenv`, `.zsh/`), and deploy tests,
   which run against a temporary `$HOME`.
+- Checks whose prerequisites are missing are counted and listed as skipped, not
+  as passed. With `CI=true`, a missing ShellCheck, zsh or python3 is a failure.
 - `make lint-fix` applies ShellCheck's auto-fixes (modifies files).
 
 ### Doctor

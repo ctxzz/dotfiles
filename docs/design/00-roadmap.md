@@ -108,14 +108,15 @@ Actions は SHA 固定、権限は `contents: read`、Dependabot が Actions と
 | ID | 重要度 | 課題 | 根拠 |
 |---|---|---|---|
 | T-1 | 高 | 【解消済み：`03a-deploy-targets.md`】`make test` が実 `$HOME` に `make deploy` を実行する。README は「read-only」と説明している | `etc/test/deploy_test.sh` の `unit1`（19 行目）。一時 `HOME` での実行でリンクが作られることを確認 |
-| T-2 | 高 | 実行権限のないテストが無言でスキップされ、全体は成功になる。`ob_test.sh`（244 行）と `etc/test/win/*_test.sh` は mode 100644 のため一度も実行されていない | `etc/test/test.sh` 47–51 行目、`git ls-files -s`、実行ログの「スキップ (実行権限がありません)」 |
-| T-3 | 中 | ShellCheck や zsh が無い環境では静的解析が丸ごと省略され、成功として報告される | `etc/test/shellcheck_test.sh` の `unit1` `unit2`。実行ログで確認 |
-| T-4 | 中 | ShellCheck の出力に `warning` という文字列があると、error が同時に出ていても失敗にならない | `etc/test/shellcheck_test.sh` 53–60 行目 |
+| T-2 | 高 | 【解消済み：`03b-test-runner.md`】実行権限のないテストが無言でスキップされ、全体は成功になる。`ob_test.sh`（244 行）と `etc/test/win/*_test.sh` は mode 100644 のため一度も実行されていない | `etc/test/test.sh` 47–51 行目、`git ls-files -s`、実行ログの「スキップ (実行権限がありません)」 |
+| T-3 | 中 | 【解消済み：`03b-test-runner.md`】ShellCheck や zsh が無い環境では静的解析が丸ごと省略され、成功として報告される | `etc/test/shellcheck_test.sh` の `unit1` `unit2`。実行ログで確認 |
+| T-4 | 中 | 【解消済み：`03b-test-runner.md`】ShellCheck の出力に `warning` という文字列があると、error が同時に出ていても失敗にならない | `etc/test/shellcheck_test.sh` 53–60 行目 |
 | T-5 | 中 | OS 別テストの多くは実行環境の診断であり、リポジトリのテストではない。`brew doctor` や `brew list` を実行するものもある | `etc/test/osx/init_brew_test.sh`、`etc/test/linux/linux_install_test.sh` の `unit4` 以降、`etc/test/win/win_mise_test.sh` |
 | T-6 | 低 | テストがリポジトリのファイルを変更しうる | `etc/test/osx/init_bundle_test.sh` の `chmod +x` |
 | T-7 | 低 | `.dockerignore` の `*.env` が `claude/ai.env` を除外するため、コンテナ内の `deploy_test.sh` `unit4` はリンク元なしで失敗すると推定される（未検証） | `.dockerignore`、`etc/test/deploy_test.sh` 104–107 行目 |
-| T-8 | 低 | 集計の「テストケース数」は `grep` による関数定義の数であり、実行数ではない | `etc/test/test.sh` 98 行目 |
+| T-8 | 低 | 【解消済み：`03b-test-runner.md`】集計の「テストケース数」は `grep` による関数定義の数であり、実行数ではない | `etc/test/test.sh` 98 行目 |
 | T-9 | 低 | doctor の CLD-02 は、検証コマンド自体の失敗（実行できない python3、読み取り権限なし、settings.json がディレクトリ）を JSON の構文エラーとして報告する | `etc/doctor/checks/80_claude.sh`。Codex の再レビューで確認 |
+| T-10 | 中 | 【解消済み：`03b-test-runner.md`】`make HOME=<パス> test` のように起動すると、`doctor_test.sh` の中の make が、一時 `HOME` ではなく指定されたパスにリンクを作る | `etc/test/doctor_test.sh` の `make deploy` と `make list-links` が `MAKEFLAGS` を引き継ぐ。PR #66 のレビュー対応中に確認 |
 
 ### 2.2 セットアップの冪等性と更新
 
@@ -234,7 +235,7 @@ Phase 1 の実装は、どの選択肢になっても手戻りが出ないよう
 
 ### 判断事項 1：Windows ネイティブのサポート水準
 
-現状、Windows 向けには `etc/init/win/*.ps1` があるが、`make deploy` 相当の処理はなく、テストは実行されていない（T-2）。
+現状、Windows 向けには `etc/init/win/*.ps1` があるが、`make deploy` 相当の処理はなく、`etc/test/win/` のテストは Windows でしか実行されない。
 
 | 選択肢 | 利点 | 欠点 |
 |---|---|---|
@@ -306,7 +307,7 @@ flowchart TD
 | PR-1 | Phase 1。`make doctor`（`01-doctor.md`） | 中 | なし（基盤） |
 | PR-1b | Phase 3a-0。デプロイ対象の明示化、`~/.claude` の保護、`deploy_test.sh` の一時 `HOME` への隔離（`03a-deploy-targets.md`） | 中 | T-1、D-1、判断事項 2 |
 | PR-2 | Phase 3a-1。テストがリポジトリのファイルを変更しないようにする（`deploy_test.sh` の隔離は PR-1b で実施済み） | 小 | T-6 |
-| PR-3 | Phase 3a-2。スキップの可視化（スキップ数の集計、CI では必須ツール不足を失敗にする）、実行権限の修正、ShellCheck 判定の修正 | 小 | T-2、T-3、T-4、T-8 |
+| PR-3 | Phase 3a-2。スキップの可視化（スキップ数の集計、CI では必須ツール不足を失敗にする）、実行権限を見ない実行、ShellCheck 判定の修正（`03b-test-runner.md` の PR-A） | 小 | T-2、T-3、T-4、T-8、T-10 |
 | PR-4 | Phase 3a-3。OS 別テストから環境診断を削除（doctor が引き受け済み）。`.dockerignore` の修正 | 小 | T-5、T-7 |
 | PR-5 | Phase 2a-1。hook の引数渡しを修正（パスを `sh -c` の位置引数で渡す）。空白と特殊文字のテストを追加 | 小 | S-1 |
 | PR-6 | Phase 2a-2。`permissions` の整理（`make` と `git` の許可を列挙型にし、破壊的な操作を ask へ）。sandbox との役割分担を文書化 | 中 | S-2、S-5 |
@@ -362,8 +363,8 @@ flowchart TD
 
 | 層 | 対象 | 実行場所 | 現状 | 追加するもの |
 |---|---|---|---|---|
-| 静的解析 | ShellCheck、`zsh -n`、`bash -n`、PowerShell の構文 | PR ごと | あり（T-3、T-4 の問題あり） | スキップの可視化、判定の修正 |
-| Unit | `etc/lib/*.sh` の関数、zsh 関数 | PR ごと | `mise_config_test.sh` `mosh_test.sh`（`ob_test.sh` は未実行） | `link_state`、doctor の結果集計 |
+| 静的解析 | ShellCheck、`zsh -n`、`bash -n`、PowerShell の構文 | PR ごと | あり（T-3、T-4 は解消済み） | PowerShell の構文検査の CI での実行 |
+| Unit | `etc/lib/*.sh` の関数、zsh 関数 | PR ごと | `mise_config_test.sh` `mosh_test.sh` `ob_test.sh` | `link_state`、doctor の結果集計 |
 | 擬似環境 | 一時 `HOME` とスタブでの deploy、doctor | PR ごと | `deploy_test.sh` `unit6` のみ | doctor の正常系、異常系、未対応 OS |
 | コンテナ | 初回セットアップ、2 回目の実行、起動確認 | 週次と手動 | 手元専用 | Ubuntu のみ CI で定期実行 |
 | 実環境 | 実マシンの状態 | 手元 | OS 別テストが代用している | `make doctor` に一本化 |
@@ -404,8 +405,8 @@ flowchart TD
 ### Phase 3a テスト基盤の安全化
 
 - `deploy_test.sh` の `unit1` から `unit5` を一時 `HOME` で実行する（`03a-deploy-targets.md` で実施済み）。
-- テストランナーに「スキップ」を成功と別に数える仕組みを入れる。`CI=true` のときは、ShellCheck と zsh の不足を失敗にする。
-- 実行権限の有無でテストを飛ばす仕様をやめ、`*_test.sh` はすべて `bash` で実行する。
+- テストランナーに「スキップ」を成功と別に数える仕組みを入れる。`CI=true` のときは、ShellCheck と zsh の不足を失敗にする（`03b-test-runner.md` で実施済み）。
+- 実行権限の有無でテストを飛ばす仕様をやめ、`*_test.sh` はすべて `bash` で実行する（`03b-test-runner.md` で実施済み）。
 
 ### Phase 5a 初期化と更新の分離
 
