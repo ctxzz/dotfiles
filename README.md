@@ -55,17 +55,25 @@ On macOS, `init` runs `brew update` / `brew upgrade` and installs the Brewfile.
 
 ### Deploy / uninstall
 
-- `make deploy` symlinks dotfiles into `$HOME`. If a real (non-symlink) file or
+- `make deploy` symlinks the files listed in `DOTFILES` (see the `Makefile`), plus
+  the Claude Code and Neovim config, into `$HOME`. Anything else in the repo root,
+  such as an untracked `.env`, is never linked. If a real (non-symlink) file or
   directory already exists at a target path, it is moved to
   `<path>.bak.<timestamp>` before linking — nothing is overwritten.
 - `make clean` removes only symlinks that point into this repo; real files,
   backups and links owned by anything else are left alone.
-- `make uninstall` runs `make clean` and then deletes the repo itself.
+- `make uninstall` runs `make clean` and then deletes the repo itself. It refuses
+  to start, changing nothing, if `~/.claude` points into the repo or is broken, or
+  if the repo's `.claude/` is not empty.
+- If `~/.claude` points into the repo or is broken, `deploy` and `clean` print a
+  warning and leave the Claude Code links alone. See
+  [`~/.claude` の移行](#claude-の移行).
 
 ### Tests
 
 - `make test` is read-only: ShellCheck (bash/sh scripts incl. `etc/install`,
-  `etc/lib`, `bin/`), `zsh -n` (`.zshrc`, `.zshenv`, `.zsh/`), and deploy tests.
+  `etc/lib`, `bin/`), `zsh -n` (`.zshrc`, `.zshenv`, `.zsh/`), and deploy tests,
+  which run against a temporary `$HOME`.
 - `make lint-fix` applies ShellCheck's auto-fixes (modifies files).
 
 ### Doctor

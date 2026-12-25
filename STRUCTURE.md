@@ -59,9 +59,11 @@ etc/init/
 ```
 etc/test/
 ├── test.sh                 # メインテストランナー
-├── deploy_test.sh          # デプロイ（シンボリンク）テスト
+├── claude_migration_test.sh # README の ~/.claude 移行スクリプトのテスト（一時 HOME と fixture を使用）
+├── deploy_helpers.sh       # deploy / clean / uninstall のテストの補助関数（run_make、fixture、安全確認）
+├── deploy_test.sh          # deploy / clean / uninstall のテスト（一時 HOME と fixture を使用）
 ├── doctor_test.sh          # make doctor / make list-links のテスト（一時 HOME とスタブを使用）
-├── link_test.sh            # リンク状態の判定（etc/lib/link.sh）のテスト
+├── link_test.sh            # リンクと ~/.claude の状態の判定（etc/lib/link.sh）のテスト
 ├── mise_config_test.sh     # mise 設定のリンク・旧設定からの移行テスト（etc/lib/mise.sh）
 ├── fixtures/               # テスト用の固定データ（mise の旧設定など）
 ├── skills_image_test.sh    # 画像スキルのスモークテスト（skills_image_check.py を実行）
@@ -104,7 +106,7 @@ etc/doctor/
 ```
 etc/lib/
 ├── vital.sh                # 共通関数（ログ出力、OS判別など）
-├── link.sh                 # リンクの状態を判定する link_state（読み取り専用）
+├── link.sh                 # リンクと ~/.claude の状態の判定、uninstall の保護（読み取り専用）
 └── mise.sh                 # mise 設定のリンクと旧設定からの移行（osx / linux 共通）
 ```
 
@@ -122,13 +124,18 @@ etc/lib/
 - `make install` - update, deploy, initを一括実行
 - `make lint-fix` - ShellCheck の自動修正を適用（ファイルを書き換える。`make test` は読み取り専用）
 - `make clean` - リポジトリを指すシンボリンクだけを削除（実ファイルや他のリンクは残す）
-- `make uninstall` - `make clean` の後にリポジトリ自体を削除
+- `make uninstall` - `make clean` の後にリポジトリ自体を削除（Claude Code の状態がリポジトリ内にあれば、何も変更せずに中止）
 
 `make deploy` はリンク先に実ファイル/実ディレクトリがある場合、上書きせず
 `<path>.bak.<timestamp>` に退避してからリンクする。
 
-**除外リスト（`EXCLUSIONS`）:**
-`.DS_Store`, `.git`, `.gitmodules`, `.travis.yml`, `.cursor`, `.config`
+**リンクの対象（`DOTFILES`）:**
+`.bash_profile`, `.bashrc`, `.gitconfig`, `.tmux`, `.tmux.conf`, `.zsh`, `.zshenv`, `.zshrc`, `bin`
+
+作業ツリーのワイルドカードでは決めないため、追跡されていない `.claude/` や `.env` が
+`$HOME` にリンクされることはない。直下にあってリンクしないもの（`.config`, `.dockerignore`,
+`.github`, `.gitignore`, `.gitmodules`）は `NOT_DEPLOYED` に書く。
+どちらにも書かれていないドットファイルは `deploy_test.sh` が検出する。
 
 `.config` はシンボリンクせず手動管理。Claude Code 設定はドットなしの `claude/` に
 置いてあるため自動リンク対象外だが、`make deploy` が Makefile 内で**個別に**
@@ -158,6 +165,10 @@ ln -sfn $(pwd)/nvim ~/.config/nvim
   に個別リンク（`session-start-hook` 等のランタイム/グローバルスキルと共存）
 
 `make clean` でこれらのリンク（と他の dotfile のリンク）が除去される。リポジトリ本体の削除は `make uninstall`。
+
+`~/.claude` がリポジトリ内を指すリンクか、壊れたリンクの場合、`make deploy` と `make clean` は
+警告を表示してこれらのリンクに触れない。実ディレクトリに戻す手順は README の「`~/.claude` の移行」、
+設計は [docs/design/03a-deploy-targets.md](docs/design/03a-deploy-targets.md) を参照。
 
 #### 画像スキルの秘密管理（ai.env / 1Password）
 
@@ -241,8 +252,8 @@ bash ~/.dotfiles/etc/init/ws_setup.sh
 ### ファイルの追加
 新しいdotfileを追加する場合：
 1. ルートディレクトリに配置
-2. `make deploy` で自動的にシンボリンク作成
-3. 除外したい場合は `Makefile` の `EXCLUSIONS` に追加
+2. `Makefile` の `DOTFILES`（`$HOME` へリンクする）か `NOT_DEPLOYED`（しない）に追加
+3. `make deploy` でシンボリンクを作成
 
 ### テストの追加
 新しいテストを追加する場合：
