@@ -1,0 +1,161 @@
+#!/bin/bash
+
+# -- START sh test
+#
+trap 'echo Error: $0: stopped; exit 1' ERR INT
+
+. "$DOTPATH"/etc/lib/vital.sh
+. "$DOTPATH"/etc/test/test_lib.sh
+
+ERR=0
+export ERR
+#
+# -- END
+
+# etc/init/ の静的テスト（docs/design/03b-test-runner.md 3.7 節）。
+# どの OS でも、全 OS 分のファイルを調べる。ファイルを読むだけで、初期化は実行しない。
+# 実行中のマシンに何が入っているかは調べない（それは make doctor の役割）。
+
+INIT="$DOTPATH/etc/init"
+
+LINUX_SCRIPTS=(
+    "$INIT/linux/10_install.sh"
+    "$INIT/linux/20_mise.sh"
+    "$INIT/linux/30_zsh.sh"
+    "$INIT/linux/40_settings.sh"
+)
+WIN_SCRIPTS=(
+    "$INIT/win/10_install.ps1"
+    "$INIT/win/20_mise.ps1"
+    "$INIT/win/30_settings.ps1"
+)
+BREWFILE="$INIT/osx/Brewfile"
+
+# 初期化スクリプトと Brewfile の存在確認
+unit1() {
+    e_header "初期化に使うファイルの存在確認"
+    local file
+    for file in "$INIT/ws_setup.sh" "$INIT/osx/20_bundle.sh" "$INIT/osx/30_workspace.sh" "$BREWFILE" \
+        "${LINUX_SCRIPTS[@]}" "${WIN_SCRIPTS[@]}"; do
+        if [ -f "$file" ]; then
+            e_success "存在します: ${file#"$INIT"/}"
+        else
+            e_failure "存在しません: $file"
+            ERR=1
+        fi
+    done
+}
+
+# bash スクリプトの構文チェック（ファイルが無い場合も失敗になる）
+unit2() {
+    e_header "bash スクリプトの構文チェック"
+    local file output
+    for file in "$INIT/ws_setup.sh" "$INIT/osx/30_workspace.sh" "${LINUX_SCRIPTS[@]}"; do
+        if output="$(bash -n "$file" 2>&1)"; then
+            e_success "構文OK: ${file#"$INIT"/}"
+        else
+            e_failure "構文エラー: $file"
+            printf '%s\n' "$output" | e_indent
+            ERR=1
+        fi
+    done
+}
+
+# Brewfile の書式
+unit3() {
+    e_header "Brewfile の書式"
+    if [ ! -f "$BREWFILE" ]; then
+        e_failure "存在しません: $BREWFILE"
+        ERR=1
+    elif [ ! -s "$BREWFILE" ]; then
+        e_warning "Brewfileが空です"
+    elif grep -q "^brew \|^cask \|^tap \|^mas " "$BREWFILE"; then
+        e_success "Brewfileの構文が正しいようです"
+    else
+        e_warning "Brewfileに有効なコマンドが見つかりません"
+    fi
+}
+
+# 外部コマンドの失敗を検出しているか。
+# PowerShell では外部コマンドが非ゼロで終了しても try/catch に入らないため、
+# 実行した次の行で $LASTEXITCODE を確認していることを検査する。
+unit4() {
+    e_header "PowerShell の外部コマンドの終了コード確認"
+    local script="$INIT/win/20_mise.ps1"
+    local unchecked
+    if ! unchecked=$(awk '
+        function is_cmd(line) {
+            return line ~ /^[[:space:]]*(mise (use|install|exec)|winget install)/
+        }
+        pending && !/^[[:space:]]*(#|--)/ && !/^[[:space:]]*$/ {
+            if ($0 !~ /LASTEXITCODE/) print cmd
+            pending = 0
+        }
+        is_cmd($0) { pending = 1; cmd = NR ": " $0 }
+        END { if (pending) print cmd }
+    ' "$script"); then
+        e_failure "検査できません: $script"
+        ERR=1
+    elif [ -z "$unchecked" ]; then
+        e_success "mise / winget の実行直後に \$LASTEXITCODE を確認しています"
+    else
+        e_failure "終了コードを確認していない外部コマンドがあります:"
+        echo "$unchecked"
+        ERR=1
+    fi
+}
+
+# PowerShell の構文チェック。CI の Linux では必ず実行し、ほかの環境では
+# PowerShell が無ければスキップする（test_require を使うと、macOS の CI でも必須になる）。
+unit5() {
+    e_header "PowerShell スクリプトの構文チェック"
+    local pwsh="" script label="PowerShell の構文チェック"
+    if has "pwsh"; then
+        pwsh="pwsh"
+    elif has "powershell.exe"; then
+        pwsh="powershell.exe"
+    elif [ "${CI:-}" = "true" ] && [ "$(get_os)" = "linux" ]; then
+        e_failure "$label: PowerShell がありません（Linux の CI では必須）"
+        ERR=1
+        return 0
+    else
+        test_skip "$label" "PowerShell がありません"
+        return 0
+    fi
+    echo "使用するコマンド: $pwsh"
+
+    for script in "${WIN_SCRIPTS[@]}"; do
+        if [ ! -f "$script" ]; then
+            e_failure "存在しません: $script"
+            ERR=1
+        elif "$pwsh" -NoProfile -NonInteractive -Command "
+            \$errors = \$null
+            \$null = [System.Management.Automation.Language.Parser]::ParseFile(
+                '$script', [ref]\$null, [ref]\$errors)
+            exit \$errors.Count
+        " 2>/dev/null; then
+            e_success "構文OK: ${script#"$INIT"/}"
+        else
+            e_failure "構文エラー: $script"
+            ERR=1
+        fi
+    done
+}
+
+# メイン処理
+main() {
+    unit1
+    unit2
+    unit3
+    unit4
+    unit5
+
+    if [ "$ERR" -eq 0 ]; then
+        e_success "失敗した静的テストはありません"
+    else
+        e_failure "一部の静的テストが失敗しました"
+    fi
+}
+
+main
+exit "$ERR"
