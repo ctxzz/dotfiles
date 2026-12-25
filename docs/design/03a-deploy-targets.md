@@ -388,7 +388,8 @@ case "$$(readlink "$$1")" in "$(DOTPATH)"/*) rm -v "$$1" ;;
 隔離を保証できない環境で成功と報告しないよう、SKIP ではなく失敗にする。
 判定は `deploy_helpers.sh` の `path_is_supported` に置き、テスト全体の一時ディレクトリ（`make_test_home`）と、個々のテストが作る一時ディレクトリ（`new_tmp_dir`）の両方に適用する。
 適用するテストファイルは次の 3 つである。
-`etc/test/` のほかのファイルは、これらのターゲットを実行しない。
+`etc/test/` のほかのテストは、これらのターゲットを実行しない。
+`run_container.sh`（`make test-container`）は、`Containerfile` を通してコンテナの中で `make deploy` を実行する。`HOME` もリポジトリもコンテナ内の固定のパスで、`TMPDIR` の影響を受けないため、対象に含めない。
 
 | ファイル | 実行するターゲット | 判定の位置 |
 |---|---|---|
