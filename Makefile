@@ -40,6 +40,20 @@ UNLINK = unlink_own() { \
 	fi; \
 }
 
+# claude_unsafe: ~/.claude がリポジトリ内を指すリンクか、壊れたリンクなら、理由を
+# 標準エラーに出して 0 を返す。このとき Claude 関連のリンクを張ると、追跡対象の
+# ファイルが自分自身へのリンクに置き換わることがあるため、deploy と clean は触れない。
+# レシピのシェルは /bin/sh なので、link.sh の関数は bash で読み込んで呼ぶ。
+CLAUDE_UNSAFE = claude_unsafe() { \
+	state="$$(bash -c '. "$$1/etc/lib/link.sh" && claude_home_state "$$2/.claude" "$$1"' _ '$(DOTPATH)' '$(HOME)')"; \
+	case "$$state" in \
+		dir|absent|outside) return 1 ;; \
+		inside) echo "warning: ~/.claude がリポジトリ内（$$(cd -P '$(HOME)/.claude' && pwd -P)）を指しています。" >&2 ;; \
+		broken) echo "warning: ~/.claude が壊れたリンク、またはディレクトリではありません。" >&2 ;; \
+		*) echo "error: ~/.claude の状態を確認できません。" >&2; exit 1 ;; \
+	esac; \
+}
+
 all: install
 
 help:
@@ -66,15 +80,21 @@ deploy:
 	@echo ''
 	@$(LINK); $(foreach val, $(DOTFILES), link $(abspath $(val)) $(HOME)/$(val);)
 	@echo ''
-	@mkdir -p $(HOME)/.claude/skills
-	@$(LINK); $(foreach f, $(CLAUDE_FILES), link $(abspath claude/$(f)) $(HOME)/.claude/$(f);)
-	@$(foreach d, $(CLAUDE_SKILLS), \
-		name=$(notdir $(patsubst %/,%,$(d))); \
-		if [ -e "$(HOME)/.claude/skills/$$name" ] && [ ! -L "$(HOME)/.claude/skills/$$name" ]; then \
-			echo "skip (coexists with global skill): $$name"; \
-		else \
-			ln -sfnv $(abspath $(d)) $(HOME)/.claude/skills/$$name; \
-		fi;)
+	@$(LINK); $(CLAUDE_UNSAFE); \
+	if claude_unsafe; then \
+		echo '         Claude Code の設定と skill のリンクは更新しません。' >&2; \
+		echo '         README の「~/.claude の移行」を参照してください。' >&2; \
+	else \
+		mkdir -p "$(HOME)/.claude/skills" || exit 1; \
+		$(foreach f, $(CLAUDE_FILES), link "$(abspath claude/$(f))" "$(HOME)/.claude/$(f)";) \
+		$(foreach d, $(CLAUDE_SKILLS), \
+			name=$(notdir $(patsubst %/,%,$(d))); \
+			if [ -e "$(HOME)/.claude/skills/$$name" ] && [ ! -L "$(HOME)/.claude/skills/$$name" ]; then \
+				echo "skip (coexists with global skill): $$name"; \
+			else \
+				ln -sfnv "$(abspath $(d))" "$(HOME)/.claude/skills/$$name"; \
+			fi;) \
+	fi
 	@echo ''
 	@# nvim config lives under ~/.config, which is excluded from DOTFILES
 	@# (manual management). Link it explicitly so ~/.config/nvim -> repo nvim/.
@@ -130,8 +150,13 @@ install: update deploy init
 clean:
 	@echo 'Remove symlinks created by deploy from your home directory...'
 	@$(UNLINK); $(foreach val, $(DOTFILES), unlink_own $(HOME)/$(val);)
-	@$(UNLINK); $(foreach f, $(CLAUDE_FILES), unlink_own $(HOME)/.claude/$(f);)
-	@$(UNLINK); $(foreach d, $(CLAUDE_SKILLS), unlink_own $(HOME)/.claude/skills/$(notdir $(patsubst %/,%,$(d)));)
+	@$(UNLINK); $(CLAUDE_UNSAFE); \
+	if claude_unsafe; then \
+		echo '         Claude Code の設定と skill のリンクは削除しません。' >&2; \
+	else \
+		$(foreach f, $(CLAUDE_FILES), unlink_own "$(HOME)/.claude/$(f)";) \
+		$(foreach d, $(CLAUDE_SKILLS), unlink_own "$(HOME)/.claude/skills/$(notdir $(patsubst %/,%,$(d)))";) \
+	fi
 	@$(UNLINK); unlink_own $(HOME)/.config/nvim
 
 uninstall: clean

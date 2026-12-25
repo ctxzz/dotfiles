@@ -372,6 +372,165 @@ unit12() {
     fi
 }
 
+FIXTURE=""
+FHOME=""
+
+# setup_fixture: 最小構成のリポジトリ FIXTURE と、空の一時 HOME FHOME を用意する
+setup_fixture() {
+    new_tmp_dir; FIXTURE="$NEW_DIR/repo"
+    new_tmp_dir; FHOME="$NEW_DIR"
+    make_fixture "$FIXTURE" || { ng "fixture を作れません"; exit 1; }
+}
+
+# make_target TARGET: fixture に対して make を実行し、出力を OUT、終了コードを RC に入れる
+OUT=""
+RC=0
+make_target() {
+    RC=0
+    OUT="$(run_make "$FIXTURE" "$FHOME" "$@" 2>&1)" || RC=$?
+}
+
+# check DESCRIPTION CMD...: CMD が成功すれば合格
+check() {
+    local desc="$1"; shift
+    if "$@"; then
+        ok "$desc"
+    else
+        ng "$desc: 満たされていない"
+        printf '%s\n' "$OUT" | e_indent
+    fi
+}
+
+is_real_dir() { [ -d "$1" ] && [ ! -L "$1" ]; }
+is_real_file() { [ -f "$1" ] && [ ! -L "$1" ]; }
+is_absent() { [ ! -e "$1" ] && [ ! -L "$1" ]; }
+links_to() { [ -L "$1" ] && [ "$(readlink "$1")" = "$2" ]; }
+has_content() { is_real_file "$1" && [ "$(cat "$1")" = "$2" ]; }
+# no_backup DIR [find のオプション]: 名前に .bak. を含むものが無い
+no_backup() {
+    local dir="$1"; shift
+    [ -z "$(find "$dir" "$@" -name '*.bak.*')" ]
+}
+
+# fixture の直下に、追跡されていないドットファイルを作る
+add_untracked() {
+    mkdir "$FIXTURE/.claude" "$FIXTURE/.venv" "$FIXTURE/.vscode"
+    echo "repo" > "$FIXTURE/.env"
+    echo "state" > "$FIXTURE/.claude/history"
+}
+
+unit13() {
+    e_header "D-05: 追跡されていないドットファイルをリンクしない"
+    local before after name
+    setup_fixture
+    before="$(run_make "$FIXTURE" "$FHOME" list-links)"
+    add_untracked
+    after="$(run_make "$FIXTURE" "$FHOME" list-links)"
+    check "list-links の出力が変わらない" [ "$before" = "$after" ]
+    make_target deploy
+    check "終了コード 0" [ "$RC" -eq 0 ]
+    for name in .env .venv .vscode; do
+        check "~/$name が無い" is_absent "$FHOME/$name"
+    done
+    check "~/.claude は実ディレクトリ" is_real_dir "$FHOME/.claude"
+    for name in CLAUDE.md settings.json skills/sample; do
+        check "~/.claude/$name のリンク" links_to "$FHOME/.claude/$name" "$FIXTURE/claude/$name"
+    done
+}
+
+unit14() {
+    e_header "D-06: HOME の同名の実体を退避しない"
+    local name
+    setup_fixture
+    add_untracked
+    echo "mine" > "$FHOME/.env"
+    for name in .venv .vscode .claude; do
+        mkdir "$FHOME/$name"
+        echo "mine" > "$FHOME/$name/mark"
+    done
+    make_target deploy
+    check "終了コード 0" [ "$RC" -eq 0 ]
+    check "~/.env が変わらない" has_content "$FHOME/.env" "mine"
+    for name in .venv .vscode .claude; do
+        check "~/$name は実ディレクトリ" is_real_dir "$FHOME/$name"
+        check "~/$name の中身が変わらない" has_content "$FHOME/$name/mark" "mine"
+    done
+    check "~ の直下に .bak. が無い" no_backup "$FHOME" -maxdepth 1
+}
+
+unit15() {
+    e_header "D-07: ~/.claude がリポジトリの .claude を指す場合の deploy"
+    local before
+    setup_fixture
+    add_untracked
+    ln -s "$FIXTURE/.claude" "$FHOME/.claude"
+    before="$(list_tree "$FIXTURE")"
+    make_target deploy
+    check "終了コード 0" [ "$RC" -eq 0 ]
+    check "警告が出る" contains "$OUT" "warning: ~/.claude がリポジトリ内（$FIXTURE/.claude）を指しています。"
+    check "~/.zshrc のリンク" links_to "$FHOME/.zshrc" "$FIXTURE/.zshrc"
+    check "~/bin のリンク" links_to "$FHOME/bin" "$FIXTURE/bin"
+    check "~/.config/nvim のリンク" links_to "$FHOME/.config/nvim" "$FIXTURE/nvim"
+    check "fixture に何も増えない" [ "$before" = "$(list_tree "$FIXTURE")" ]
+    check "目印のファイルが残っている" has_content "$FIXTURE/.claude/history" "state"
+
+    e_header "D-09: 同じ状態での clean"
+    make_target clean
+    check "終了コード 0" [ "$RC" -eq 0 ]
+    check "メッセージが出る" contains "$OUT" "リンクは削除しません"
+    check "~/.claude のリンクが残っている" links_to "$FHOME/.claude" "$FIXTURE/.claude"
+    check "fixture が変わらない" [ "$before" = "$(list_tree "$FIXTURE")" ]
+    check "目印のファイルが残っている" has_content "$FIXTURE/.claude/history" "state"
+    check "~/.zshrc のリンクは削除されている" is_absent "$FHOME/.zshrc"
+    check "~/.config/nvim のリンクは削除されている" is_absent "$FHOME/.config/nvim"
+}
+
+unit16() {
+    e_header "D-08: ~/.claude がリポジトリの claude を指す場合の deploy"
+    local name before
+    setup_fixture
+    ln -s "$FIXTURE/claude" "$FHOME/.claude"
+    before="$(list_tree "$FIXTURE")"
+    make_target deploy
+    check "終了コード 0" [ "$RC" -eq 0 ]
+    check "警告が出る" contains "$OUT" "warning: ~/.claude がリポジトリ内"
+    for name in settings.json CLAUDE.md ai.env; do
+        check "claude/$name が元の実ファイルのまま" has_content "$FIXTURE/claude/$name" "fixture $name"
+    done
+    check "fixture に .bak. が無い" no_backup "$FIXTURE"
+    check "fixture に何も増えない" [ "$before" = "$(list_tree "$FIXTURE")" ]
+}
+
+unit17() {
+    e_header "D-10: ~/.claude が壊れたリンクの場合の deploy と clean"
+    setup_fixture
+    ln -s "$FHOME/none" "$FHOME/.claude"
+    make_target deploy
+    check "終了コード 0" [ "$RC" -eq 0 ]
+    check "警告が出る" contains "$OUT" "warning: ~/.claude が壊れたリンク"
+    check "~/.claude のリンクが変わらない" links_to "$FHOME/.claude" "$FHOME/none"
+    check "リンク先を作らない" is_absent "$FHOME/none"
+    check "~/.zshrc のリンク" links_to "$FHOME/.zshrc" "$FIXTURE/.zshrc"
+    make_target clean
+    check "clean も終了コード 0" [ "$RC" -eq 0 ]
+    check "clean のあとも ~/.claude のリンクが変わらない" links_to "$FHOME/.claude" "$FHOME/none"
+    check "~/.zshrc のリンクは削除されている" is_absent "$FHOME/.zshrc"
+}
+
+unit18() {
+    e_header "D-11: ~/.claude がリポジトリ外を指す場合の deploy"
+    local outside name
+    setup_fixture
+    new_tmp_dir; outside="$NEW_DIR"
+    ln -s "$outside" "$FHOME/.claude"
+    make_target deploy
+    check "終了コード 0" [ "$RC" -eq 0 ]
+    check "~/.claude のリンクが変わらない" links_to "$FHOME/.claude" "$outside"
+    for name in CLAUDE.md settings.json ai.env skills/sample; do
+        check "リンク先に $name のリンクがある" links_to "$outside/$name" "$FIXTURE/claude/$name"
+    done
+}
+
 # テストの実行
 main() {
     unit1
@@ -384,6 +543,12 @@ main() {
     unit8
     unit9
     unit10
+    unit13
+    unit14
+    unit15
+    unit16
+    unit17
+    unit18
 
     # 自分自身を実行するテストは、入れ子の実行では行わない
     if [ -z "${DEPLOY_TEST_NESTED:-}" ]; then
