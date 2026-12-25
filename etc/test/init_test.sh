@@ -594,6 +594,7 @@ in33() {
     echo "mine" > "$plugin"
     chmod 711 "$plugin"
     before="$(snapshot "$SB_REPO")"
+    echo 'echo 20260101000000' | make_stub date
     run_target init FORCE=1
     expect_success
     expect_unchanged "リポジトリの写し" "$before" "$SB_REPO"
@@ -605,11 +606,15 @@ in33() {
     fi
     expect_no_temp_file
 
-    # 置き換えに失敗したら、元のファイルを残し、一時ファイルを片付ける
+    # 置き換えに失敗したら、元のファイルを残し、一時ファイルを片付ける。時刻を変えるのは、
+    # バックアップの名前が 1 回目と重なって、置き換えの前に止まるのを防ぐためである
     echo "mine" > "$toml"
+    echo 'echo 20260101000001' | make_stub date
     echo 'exit 1' | make_stub mv
     run_target init FORCE=1
     expect_failure
+    expect_calls 1 "mv "
+    expect_output "上書きに失敗しました"
     expect_file "aerospace.toml が変わらない" "$toml" "mine"
     expect_listed_as_failed 50_aerospace.sh
     expect_not_called "aerospace reload-config"
