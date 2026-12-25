@@ -19,6 +19,11 @@ else
     e_warning() { printf "! %s\n" "$*"; }
 fi
 
+# リポジトリの中に書き込まないための判定（is_inside_repo）。DOTPATH が無い単独の実行でも
+# 使えるよう、このスクリプトの場所から探す
+REPO="$(unset CDPATH; cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+. "$REPO/etc/lib/config_file.sh"
+
 # Set up error trap after e_failure is defined
 trap 'e_failure "An error occurred. Exiting."; exit 1' ERR INT
 
@@ -54,6 +59,10 @@ die() {
 
 ensure_dir() {
     if [ ! -d "$1" ]; then
+        if is_inside_repo "$1" "$REPO"; then
+            e_warning "$1 はリポジトリの中を指しているか、場所を確認できないため、作成しません"
+            return 0
+        fi
         mkdir -p "$1"
         e_success "Created directory: $1"
     fi
@@ -80,6 +89,11 @@ ensure_symlink() {
         die "Path exists but is not a symlink: $linkpath"
     fi
     
+    if is_inside_repo "${linkpath%/*}" "$REPO"; then
+        e_warning "${linkpath%/*} はリポジトリの中を指しているか、場所を確認できないため、リンクを作成しません: $linkpath"
+        return 0
+    fi
+
     # Check if target exists before creating symlink
     if [ ! -e "$target" ]; then
         e_warning "Target does not exist, skipping symlink creation: $target"
@@ -130,10 +144,11 @@ main() {
     ensure_dir "$CLOUD_DIR"
 
     # Setup local workspace links
-    ensure_symlink "$LOCAL_ASSETS_DIR" "$WS_DIR/assets"
-    ensure_symlink "$LOCAL_SANDBOX_DIR" "$WS_DIR/sandbox"
-    ensure_symlink "$LOCAL_WORK_HAMA_MED_DIR" "$WS_DIR/hama-med"
-    ensure_symlink "$LOCAL_WORK_SHIZUOKA_DIR" "$WS_DIR/shizuoka"
+    # （保護のためにリンク先を作らなかった場合は、リンクも作らずに続ける）
+    [ ! -d "$LOCAL_ASSETS_DIR" ] || ensure_symlink "$LOCAL_ASSETS_DIR" "$WS_DIR/assets"
+    [ ! -d "$LOCAL_SANDBOX_DIR" ] || ensure_symlink "$LOCAL_SANDBOX_DIR" "$WS_DIR/sandbox"
+    [ ! -d "$LOCAL_WORK_HAMA_MED_DIR" ] || ensure_symlink "$LOCAL_WORK_HAMA_MED_DIR" "$WS_DIR/hama-med"
+    [ ! -d "$LOCAL_WORK_SHIZUOKA_DIR" ] || ensure_symlink "$LOCAL_WORK_SHIZUOKA_DIR" "$WS_DIR/shizuoka"
     
     # Detect and link Google Drive
     local gd_root=""
