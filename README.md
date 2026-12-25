@@ -77,8 +77,11 @@ On macOS, `init` runs `brew update` / `brew upgrade` and installs the Brewfile.
 - `make test` is read-only: ShellCheck (bash/sh scripts incl. `etc/install`,
   `etc/lib`, `bin/`), `zsh -n` (`.zshrc`, `.zshenv`, `.zsh/`), and deploy tests,
   which run against a temporary `$HOME`.
-- It never inspects the machine it runs on. Init scripts for every OS are checked
-  statically on any OS; to diagnose the machine itself, use `make doctor`.
+- Tests focus on repository files and temporary environments. Init scripts for
+  every OS are checked statically on any OS. Use `make doctor` to diagnose the
+  machine configuration.
+- PowerShell syntax checks run when `pwsh` or `powershell.exe` is available.
+  PowerShell is required on Linux CI.
 - Checks whose prerequisites are missing are counted and listed as skipped, not
   as passed. With `CI=true`, a missing ShellCheck, zsh or python3 is a failure.
 - `make lint-fix` applies ShellCheck's auto-fixes (modifies files).
