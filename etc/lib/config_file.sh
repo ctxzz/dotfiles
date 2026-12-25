@@ -66,7 +66,7 @@ prepare_config_dir() {
 # リンクを最初に確かめるのは、リンク切れを「無い」と判定して、リンク先に書き込まないためである。
 # 戻り値: 0 = 書いた / 1 = 書かなかった / 2 = 失敗した
 place_config() {
-    local src="$1" dst="$2" backup
+    local src="$1" dst="$2" backup tmp
     if [ ! -f "$src" ]; then
         e_failure "コピー元がありません: $src"
         return 2
@@ -105,7 +105,15 @@ place_config() {
         e_failure "バックアップを作成できないため、上書きしません: $dst"
         return 2
     fi
-    if ! cp "$src" "$dst"; then
+    # 配置先に直接書くと、同じ実体を共有するファイル（ハードリンク）の内容まで変わる。
+    # 同じディレクトリの一時ファイルに用意し、名前だけを置き換える。先に配置先を写すのは、
+    # 権限を引き継ぐためである（既にあるファイルへの cp は、内容だけを変える）
+    if ! tmp="$(mktemp "$dst.tmp.XXXXXXXX")"; then
+        e_failure "一時ファイルを作成できないため、上書きしません: $dst"
+        return 2
+    fi
+    if ! cp -p "$dst" "$tmp" || ! cp "$src" "$tmp" || ! mv -f "$tmp" "$dst"; then
+        rm -f "$tmp"
         e_failure "上書きに失敗しました: ${dst}（元の内容は ${backup}）"
         return 2
     fi
