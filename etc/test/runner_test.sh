@@ -102,10 +102,12 @@ exit "$ERR"
 BODY
 }
 
-# run_runner [NAME=VALUE...]: DIR のテストを、入れ子のランナーで実行する
+# run_runner [NAME=VALUE...]: DIR のテストを、入れ子のランナーで実行する。
+# 深さは、親のランナーがあればその値を引き継ぐ。固定すると、DOTFILES_TEST_DIR を
+# 渡し忘れたときに深さが毎回戻り、繰り返しが止まらない。
 run_runner() {
     RC=0
-    OUT="$(env -u TEST_SKIP_LOG -u CI DOTFILES_TEST_DEPTH=1 DOTFILES_TEST_DIR="$DIR" \
+    OUT="$(env -u TEST_SKIP_LOG -u CI DOTFILES_TEST_DEPTH="${DOTFILES_TEST_DEPTH:-1}" DOTFILES_TEST_DIR="$DIR" \
         TMPDIR="$LOG_DIR" "$@" bash "$DOTPATH/etc/test/test.sh" 2>&1)" || RC=$?
     case "$OUT" in
         *テスト結果の集計*) SUMMARY="${OUT#*テスト結果の集計}" ;;
@@ -320,6 +322,27 @@ unit11() {
     check "記録が未設定でも表示する" contains "$OUT" "SKIP: ラベル: 理由"
 }
 
+unit12() {
+    e_header "N-15: 記録が途中で削除された場合"
+    local log
+    setup_dirs
+    log="$LOG_DIR/skip.log"
+    put a_test.sh <<'BODY'
+test_skip A first
+rm -f "$TEST_SKIP_LOG"
+test_skip B second
+exit "$ERR"
+BODY
+    : > "$log"
+    RC=0
+    OUT="$(TEST_SKIP_LOG="$log" bash "$DIR/a_test.sh" 2>&1)" || RC=$?
+    check "終了コード 1" [ "$RC" -eq 1 ]
+    check "理由が出る" contains "$OUT" "スキップを記録できません（記録のファイルがありません）: $log"
+    check "記録が作り直されない" is_absent "$log"
+    run_runner
+    check "ランナーの終了コードも 1" [ "$RC" -eq 1 ]
+}
+
 # テストの実行
 main() {
     unit1
@@ -333,6 +356,7 @@ main() {
     unit9
     unit10
     unit11
+    unit12
 
     if [ "$ERR" -eq 0 ]; then
         e_success "すべてのランナーのテストが成功しました"

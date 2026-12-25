@@ -111,12 +111,13 @@ Actions は SHA 固定、権限は `contents: read`、Dependabot が Actions と
 | T-2 | 高 | 【解消済み：`03b-test-runner.md`】実行権限のないテストが無言でスキップされ、全体は成功になる。`ob_test.sh`（244 行）と `etc/test/win/*_test.sh` は mode 100644 のため一度も実行されていない | `etc/test/test.sh` 47–51 行目、`git ls-files -s`、実行ログの「スキップ (実行権限がありません)」 |
 | T-3 | 中 | 【解消済み：`03b-test-runner.md`】ShellCheck や zsh が無い環境では静的解析が丸ごと省略され、成功として報告される | `etc/test/shellcheck_test.sh` の `unit1` `unit2`。実行ログで確認 |
 | T-4 | 中 | 【解消済み：`03b-test-runner.md`】ShellCheck の出力に `warning` という文字列があると、error が同時に出ていても失敗にならない | `etc/test/shellcheck_test.sh` 53–60 行目 |
-| T-5 | 中 | OS 別テストの多くは実行環境の診断であり、リポジトリのテストではない。`brew doctor` や `brew list` を実行するものもある | `etc/test/osx/init_brew_test.sh`、`etc/test/linux/linux_install_test.sh` の `unit4` 以降、`etc/test/win/win_mise_test.sh` |
-| T-6 | 低 | テストがリポジトリのファイルを変更しうる | `etc/test/osx/init_bundle_test.sh` の `chmod +x` |
+| T-5 | 中 | 【解消済み：`03b-test-runner.md`】OS 別テストの多くは実行環境の診断であり、リポジトリのテストではない。`brew doctor` や `brew list` を実行するものもある | `etc/test/osx/init_brew_test.sh`、`etc/test/linux/linux_install_test.sh` の `unit4` 以降、`etc/test/win/win_mise_test.sh` |
+| T-6 | 低 | 【解消済み：`03b-test-runner.md`】テストがリポジトリのファイルを変更しうる | `etc/test/osx/init_bundle_test.sh` の `chmod +x` |
 | T-7 | 低 | `.dockerignore` の `*.env` が `claude/ai.env` を除外するため、コンテナ内の `deploy_test.sh` `unit4` はリンク元なしで失敗すると推定される（未検証） | `.dockerignore`、`etc/test/deploy_test.sh` 104–107 行目 |
 | T-8 | 低 | 【解消済み：`03b-test-runner.md`】集計の「テストケース数」は `grep` による関数定義の数であり、実行数ではない | `etc/test/test.sh` 98 行目 |
 | T-9 | 低 | doctor の CLD-02 は、検証コマンド自体の失敗（実行できない python3、読み取り権限なし、settings.json がディレクトリ）を JSON の構文エラーとして報告する | `etc/doctor/checks/80_claude.sh`。Codex の再レビューで確認 |
 | T-10 | 中 | 【解消済み：`03b-test-runner.md`】`make HOME=<パス> test` のように起動すると、`doctor_test.sh` の中の make が、一時 `HOME` ではなく指定されたパスにリンクを作る | `etc/test/doctor_test.sh` の `make deploy` と `make list-links` が `MAKEFLAGS` を引き継ぐ。PR #66 のレビュー対応中に確認 |
+| T-11 | 中 | 【解消済み：`03b-test-runner.md`】`/tmp/ws_test_$$` のような決まった名前の一時ディレクトリを使い、終了時に `rm -rf` する。同じ名前のディレクトリが実行前からあると、それを使って削除してしまう | `etc/test/osx/init_workspace_test.sh` の `unit3` から `unit5` |
 
 ### 2.2 セットアップの冪等性と更新
 
@@ -128,6 +129,7 @@ Actions は SHA 固定、権限は `contents: read`、Dependabot が Actions と
 | I-4 | 中 | `make update` が `git pull origin master` 固定で、別ブランチでの作業中に master を取り込む | `Makefile` 89 行目 |
 | I-5 | 中 | 設定の配置方式が 3 種類ある（リンク、`conf.d` リンク、コピー）。コピー方式の AeroSpace と SketchyBar はリポジトリとの差分に気付けない。Windows の mise 設定は unix 側が廃止した「`config.toml` へのコピー」のままである | `etc/init/osx/50_aerospace.sh`、`60_sketchybar.sh`、`etc/init/win/20_mise.ps1` 51–62 行目 |
 | I-6 | 低 | `npm install -g @antfu/ni` を毎回実行する | `etc/init/osx/40_mise.sh` 60 行目、`etc/init/linux/20_mise.sh` 72 行目 |
+| I-7 | 低 | `ws_setup.sh` は、`HOME` に空白が含まれると Google Drive を検出できず、関連するリンクを作らない。影響は `HOME` に空白がある環境だけである。既存のテストは警告にとどめるため、失敗にならない。Phase 5a で修正し、テストを警告から失敗に変える | `etc/init/ws_setup.sh` 104 行目。パターンを引用符なしの変数から展開するため、空白で分割される。PR #68 で、空白を含む `TMPDIR` での `init_workspace_test.sh` の成功項目が 21 件から 18 件に減ったことで発見 |
 
 ### 2.3 デプロイ対象
 
@@ -206,7 +208,7 @@ Phase 1 の設計に影響するため、mise 2026.12.15 で確認した結果�
 - 初期化が全パッケージを更新する問題（I-1）
 - `$HOME` への意図しないリンク（D-1）
 - 設定の配置方式の不統一（I-5）
-- Windows ネイティブのサポート水準が未定義であること（5 章の判断事項 1）
+- Windows ネイティブのサポート水準が未定義であること（5 章の判断事項 1。確定済み）
 
 ---
 
@@ -235,7 +237,12 @@ Phase 1 の実装は、どの選択肢になっても手戻りが出ないよう
 
 ### 判断事項 1：Windows ネイティブのサポート水準
 
-現状、Windows 向けには `etc/init/win/*.ps1` があるが、`make deploy` 相当の処理はなく、`etc/test/win/` のテストは Windows でしか実行されない。
+**ベストエフォートで確定（2026-12-25）。**
+WSL は Linux として扱い、Windows ネイティブ向けの診断は作らない。
+PowerShell スクリプトの構文検査と静的検査は `make test` に残す（`03b-test-runner.md` 9.1 節）。
+以下は、確定までの検討の記録である。
+
+現状、Windows 向けには `etc/init/win/*.ps1` があるが、`make deploy` 相当の処理はない。検証は `make test` の静的検査だけで行っている。
 
 | 選択肢 | 利点 | 欠点 |
 |---|---|---|
@@ -308,7 +315,7 @@ flowchart TD
 | PR-1b | Phase 3a-0。デプロイ対象の明示化、`~/.claude` の保護、`deploy_test.sh` の一時 `HOME` への隔離（`03a-deploy-targets.md`） | 中 | T-1、D-1、判断事項 2 |
 | PR-2 | Phase 3a-1。テストがリポジトリのファイルを変更しないようにする（`deploy_test.sh` の隔離は PR-1b で実施済み） | 小 | T-6 |
 | PR-3 | Phase 3a-2。スキップの可視化（スキップ数の集計、CI では必須ツール不足を失敗にする）、実行権限を見ない実行、ShellCheck 判定の修正（`03b-test-runner.md` の PR-A） | 小 | T-2、T-3、T-4、T-8、T-10 |
-| PR-4 | Phase 3a-3。OS 別テストから環境診断を削除（doctor が引き受け済み）。`.dockerignore` の修正 | 小 | T-5、T-7 |
+| PR-4 | Phase 3a-3。OS 別テストから環境診断を削除し、静的検査を全 OS で実行（`03b-test-runner.md` の PR-B）。`.dockerignore` の修正（T-7）は Phase 3b で扱う | 小 | T-5、T-6、T-11 |
 | PR-5 | Phase 2a-1。hook の引数渡しを修正（パスを `sh -c` の位置引数で渡す）。空白と特殊文字のテストを追加 | 小 | S-1 |
 | PR-6 | Phase 2a-2。`permissions` の整理（`make` と `git` の許可を列挙型にし、破壊的な操作を ask へ）。sandbox との役割分担を文書化 | 中 | S-2、S-5 |
 | PR-7 | Phase 5a-1。`make init` から `brew update` `brew upgrade` を外し、明示的な更新ターゲットを新設。Brewfile のバックアップを廃止 | 中 | I-1、I-3、I-6 |
@@ -363,11 +370,11 @@ flowchart TD
 
 | 層 | 対象 | 実行場所 | 現状 | 追加するもの |
 |---|---|---|---|---|
-| 静的解析 | ShellCheck、`zsh -n`、`bash -n`、PowerShell の構文 | PR ごと | あり（T-3、T-4 は解消済み） | PowerShell の構文検査の CI での実行 |
+| 静的解析 | ShellCheck、`zsh -n`、`bash -n`、PowerShell の構文 | PR ごと | あり（T-3、T-4 は解消済み） | なし |
 | Unit | `etc/lib/*.sh` の関数、zsh 関数 | PR ごと | `mise_config_test.sh` `mosh_test.sh` `ob_test.sh` | `link_state`、doctor の結果集計 |
 | 擬似環境 | 一時 `HOME` とスタブでの deploy、doctor | PR ごと | `deploy_test.sh` `unit6` のみ | doctor の正常系、異常系、未対応 OS |
 | コンテナ | 初回セットアップ、2 回目の実行、起動確認 | 週次と手動 | 手元専用 | Ubuntu のみ CI で定期実行 |
-| 実環境 | 実マシンの状態 | 手元 | OS 別テストが代用している | `make doctor` に一本化 |
+| 実環境 | 実マシンの状態 | 手元 | `make doctor` に一本化した | なし |
 
 ネットワークに依存するテスト（`redirect_test.sh`）は PR ごとの実行から外したままにする。
 

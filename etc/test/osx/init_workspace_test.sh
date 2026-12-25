@@ -4,7 +4,7 @@
 #
 
 . "$DOTPATH"/etc/lib/vital.sh
-. "$DOTPATH"/etc/test/test_lib.sh
+. "$DOTPATH"/etc/test/deploy_helpers.sh
 
 ERR=0
 export ERR
@@ -14,6 +14,19 @@ trap 'echo Error: $0: stopped; exit 1' ERR INT
 #
 # -- END
 
+# ws_setup.sh を、一時 HOME に対して実行するテスト。
+# ws_setup.sh の存在と構文は etc/test/init_static_test.sh が確かめる。
+# 削除の対象は、あとから変わらない専用の変数で持つ（deploy_test.sh と同じ形）。
+TEST_HOME="$(make_test_home)" || exit 1
+readonly TEST_HOME
+
+cleanup_workspace_test() {
+    if [ -n "$TEST_HOME" ] && [ -d "$TEST_HOME" ]; then
+        rm -rf "$TEST_HOME"
+    fi
+}
+trap cleanup_workspace_test EXIT
+
 # Helper function to display script output on failure
 show_output_on_failure() {
     local output="$1"
@@ -21,56 +34,13 @@ show_output_on_failure() {
     echo "$output" >&2
 }
 
-# ワークスペースセットアップスクリプトの存在確認
-unit1() {
-    e_header "ワークスペースセットアップスクリプトの存在確認"
-    
-    if [ -f "$DOTPATH/etc/init/ws_setup.sh" ]; then
-        e_success "ws_setup.sh が存在します"
-    else
-        e_failure "ws_setup.sh が見つかりません"
-        ERR=1
-        return
-    fi
-    
-    # スクリプトの実行権限確認
-    if [ -x "$DOTPATH/etc/init/ws_setup.sh" ]; then
-        e_success "ws_setup.sh に実行権限があります"
-    else
-        e_warning "ws_setup.sh に実行権限がありません"
-    fi
-}
-
-# ワークスペースセットアップスクリプトの構文チェック
-unit2() {
-    e_header "ワークスペースセットアップスクリプトの構文チェック"
-    
-    if [ ! -f "$DOTPATH/etc/init/ws_setup.sh" ]; then
-        test_skip "unit2" "ws_setup.sh がありません"
-        return 0
-    fi
-    
-    if bash -n "$DOTPATH/etc/init/ws_setup.sh" 2>/dev/null; then
-        e_success "ws_setup.sh の構文チェックが成功しました"
-    else
-        e_failure "ws_setup.sh の構文エラーがあります"
-        bash -n "$DOTPATH/etc/init/ws_setup.sh"
-        ERR=1
-    fi
-}
-
 # ワークスペースディレクトリ構造のテスト（モック環境）
 unit3() {
     e_header "ワークスペースディレクトリ構造のテスト（モック環境）"
     
-    if [ ! -f "$DOTPATH/etc/init/ws_setup.sh" ]; then
-        test_skip "unit3" "ws_setup.sh がありません"
-        return 0
-    fi
-    
     # テスト用の一時ディレクトリを作成
-    local test_home="/tmp/ws_test_$$"
-    mkdir -p "$test_home"
+    local test_home
+    new_tmp_dir; test_home="$NEW_DIR"
     
     # モック環境でスクリプトを実行
     e_header "モック環境でスクリプトを実行中..."
@@ -199,27 +169,19 @@ unit3() {
         show_output_on_failure "$output"
         ERR=1
     fi
-    
-    # クリーンアップ
-    rm -rf "$test_home"
-    e_success "テスト環境をクリーンアップしました"
 }
 
 # Google Drive検出関数のテスト（モック環境）
 unit4() {
     e_header "Google Drive検出関数のテスト（モック環境）"
     
-    if [ ! -f "$DOTPATH/etc/init/ws_setup.sh" ]; then
-        test_skip "unit4" "ws_setup.sh がありません"
-        return 0
-    fi
-    
     # Google Drive detection pattern (matches the pattern in ws_setup.sh)
     local gd_pattern="GoogleDrive-omata"
     local test_email="${gd_pattern}@example.com"
     
     # テスト用の一時ディレクトリを作成
-    local test_home="/tmp/ws_test_gd_$$"
+    local test_home
+    new_tmp_dir; test_home="$NEW_DIR"
     mkdir -p "$test_home/Library/CloudStorage/${test_email}/My Drive/01document"
     mkdir -p "$test_home/Library/CloudStorage/${test_email}/My Drive/03slide"
     mkdir -p "$test_home/Library/CloudStorage/${test_email}/My Drive/02thesis"
@@ -311,31 +273,21 @@ unit4() {
         show_output_on_failure "$output"
         ERR=1
     fi
-    
-    # クリーンアップ
-    rm -rf "$test_home"
-    e_success "テスト環境をクリーンアップしました"
 }
 
 # 冪等性のテスト（複数回実行）
 unit5() {
     e_header "冪等性のテスト（複数回実行）"
     
-    if [ ! -f "$DOTPATH/etc/init/ws_setup.sh" ]; then
-        test_skip "unit5" "ws_setup.sh がありません"
-        return 0
-    fi
-    
     # テスト用の一時ディレクトリを作成
-    local test_home="/tmp/ws_test_idem_$$"
-    mkdir -p "$test_home"
+    local test_home
+    new_tmp_dir; test_home="$NEW_DIR"
     
     # 1回目の実行
     if HOME="$test_home" bash "$DOTPATH/etc/init/ws_setup.sh" >/dev/null 2>&1; then
         e_success "1回目の実行が成功しました"
     else
         e_failure "1回目の実行に失敗しました"
-        rm -rf "$test_home"
         ERR=1
         return
     fi
@@ -347,49 +299,22 @@ unit5() {
         e_failure "2回目の実行に失敗しました（冪等性がありません）"
         ERR=1
     fi
-    
-    # クリーンアップ
-    rm -rf "$test_home"
-    e_success "テスト環境をクリーンアップしました"
-}
-
-# 30_workspace.shの存在確認
-unit6() {
-    e_header "30_workspace.sh の存在確認"
-    
-    if [ -f "$DOTPATH/etc/init/osx/30_workspace.sh" ]; then
-        e_success "30_workspace.sh が存在します"
-        
-        # 構文チェック
-        if bash -n "$DOTPATH/etc/init/osx/30_workspace.sh" 2>/dev/null; then
-            e_success "30_workspace.sh の構文チェックが成功しました"
-        else
-            e_failure "30_workspace.sh の構文エラーがあります"
-            ERR=1
-        fi
-    else
-        e_failure "30_workspace.sh が見つかりません"
-        ERR=1
-    fi
 }
 
 # メイン処理
 main() {
-    unit1
-    unit2
     unit3
     unit4
     unit5
-    unit6
     
     if [ "$ERR" -eq 0 ]; then
         e_success "すべてのワークスペーステストが成功しました"
     else
         e_failure "一部のワークスペーステストが失敗しました"
     fi
-    
-    return "$ERR"
 }
 
 # メイン処理の実行
 main
+cleanup_workspace_test
+exit "$ERR"
