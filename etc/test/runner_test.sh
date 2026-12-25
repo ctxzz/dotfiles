@@ -1,0 +1,346 @@
+#!/bin/bash
+
+# -- START sh test
+#
+trap 'echo Error: $0: stopped; exit 1' ERR INT
+
+. "$DOTPATH"/etc/lib/vital.sh
+. "$DOTPATH"/etc/test/test_lib.sh
+. "$DOTPATH"/etc/test/deploy_helpers.sh
+
+ERR=0
+export ERR
+#
+# -- END
+
+# ランナー（test.sh）と test_lib.sh のテスト。
+# 番号（N-NN）は docs/design/03b-test-runner.md 4.1 節に対応する。
+# 一時ディレクトリに小さなテストを置き、DOTFILES_TEST_DIR をそこへ向けて起動する。
+# DOTFILES_TEST_DIR を渡し忘れると、ランナーがこのファイル自身を実行してしまう。
+
+TEST_HOME="$(make_test_home)" || exit 1
+readonly TEST_HOME
+
+cleanup_runner_test() {
+    if [ -n "$TEST_HOME" ] && [ -d "$TEST_HOME" ]; then
+        rm -rf "$TEST_HOME"
+    fi
+}
+trap cleanup_runner_test EXIT
+
+DIR=""      # 小さなテストを置く場所
+LOG_DIR=""  # ランナーが記録を作る場所（TMPDIR）
+OUT=""      # ランナーの出力の全体
+SUMMARY=""  # そのうち集計の部分
+RC=0
+
+ok() {
+    e_success "$1"
+}
+
+ng() {
+    e_failure "$1"
+    printf '%s\n' "$OUT" | e_indent
+    ERR=1
+}
+
+# check DESCRIPTION CMD...: CMD が成功すれば合格
+check() {
+    local desc="$1"; shift
+    if "$@"; then
+        ok "$desc"
+    else
+        ng "$desc: 満たされていない"
+    fi
+}
+
+setup_dirs() {
+    new_tmp_dir; DIR="$NEW_DIR"
+    new_tmp_dir; LOG_DIR="$NEW_DIR"
+}
+
+# put NAME: 標準入力の内容で、実行権限の無いファイルを DIR に作る。
+# 先頭に、既存のテストと同じ準備と、実行された目印（NAME.ran）を残す処理を加える。
+put() {
+    {
+        cat <<'HEAD'
+trap 'echo Error: $0: stopped; exit 1' ERR INT
+. "$DOTPATH"/etc/lib/vital.sh
+. "$DOTPATH"/etc/test/test_lib.sh
+ERR=0
+export ERR
+: > "$0.ran"
+HEAD
+        cat
+    } > "$DIR/$1"
+    chmod 644 "$DIR/$1"
+}
+
+put_pass() { put "$1" < /dev/null; }
+put_fail() { echo "exit 1" | put "$1"; }
+put_skip() {
+    put "$1" <<'BODY'
+printf '%s\n' "$TEST_SKIP_LOG" > "$0.log"
+test_skip "ラベル" "理由"
+exit "$ERR"
+BODY
+}
+# 既存のテストと同じく、main から呼ぶ unit の最後で、前提のコマンドが無い
+put_require() {
+    put "$1" <<'BODY'
+unit1() { e_success "unit1"; }
+unit2() {
+    test_require no-such-command-for-test "検査" || return 0
+    e_success "unit2"
+}
+main() {
+    unit1
+    unit2
+}
+main
+exit "$ERR"
+BODY
+}
+
+# run_runner [NAME=VALUE...]: DIR のテストを、入れ子のランナーで実行する
+run_runner() {
+    RC=0
+    OUT="$(env -u TEST_SKIP_LOG -u CI DOTFILES_TEST_DEPTH=1 DOTFILES_TEST_DIR="$DIR" \
+        TMPDIR="$LOG_DIR" "$@" bash "$DOTPATH/etc/test/test.sh" 2>&1)" || RC=$?
+    case "$OUT" in
+        *テスト結果の集計*) SUMMARY="${OUT#*テスト結果の集計}" ;;
+        *) SUMMARY="" ;;
+    esac
+}
+
+unit1() {
+    e_header "N-01, N-02: 成功と失敗の集計"
+    setup_dirs
+    put_pass a_test.sh
+    put_pass b_test.sh
+    run_runner
+    check "N-01: 終了コード 0" [ "$RC" -eq 0 ]
+    check "N-01: 実行したファイルは 2" contains "$SUMMARY" "実行したファイル: 2"
+    check "N-01: 失敗したファイルは 0" contains "$SUMMARY" "失敗したファイル: 0"
+    check "N-01: 成功と表示する" contains "$SUMMARY" "すべてのテストが成功しました"
+    check "N-10: 成功のあと、記録が残らない" [ "$(list_tree "$LOG_DIR")" = "." ]
+
+    put_fail b_test.sh
+    run_runner
+    check "N-02: 終了コード 1" [ "$RC" -eq 1 ]
+    check "N-02: 実行したファイルは 2" contains "$SUMMARY" "実行したファイル: 2"
+    check "N-02: 失敗したファイルは 1" contains "$SUMMARY" "失敗したファイル: 1"
+    check "N-02: 失敗したファイルの名前が出る" contains "$SUMMARY" "- b_test.sh"
+    check "N-10: 失敗のあと、記録が残らない" [ "$(list_tree "$LOG_DIR")" = "." ]
+}
+
+unit2() {
+    e_header "N-03, N-04: 実行権限の無いファイル"
+    setup_dirs
+    put_pass a_test.sh
+    check "N-03: 前提: 実行権限が無い" [ ! -x "$DIR/a_test.sh" ]
+    run_runner
+    check "N-03: 終了コード 0" [ "$RC" -eq 0 ]
+    check "N-03: 実行される" [ -f "$DIR/a_test.sh.ran" ]
+    put_fail a_test.sh
+    run_runner
+    check "N-04: 終了コード 1" [ "$RC" -eq 1 ]
+}
+
+unit3() {
+    e_header "N-05: スキップの記録"
+    local log
+    setup_dirs
+    put_skip a_test.sh
+    run_runner
+    check "終了コード 0" [ "$RC" -eq 0 ]
+    check "1 件と数える" contains "$SUMMARY" "スキップした検査: 1 件"
+    check "ファイル名、ラベル、理由が出る" contains "$SUMMARY" "- a_test.sh: ラベル: 理由"
+    check "失敗なしと、スキップの件数を表示する" \
+        contains "$SUMMARY" "失敗したテストはありません（スキップ: 1 件）"
+    check "すべて成功とは表示しない" [ "${SUMMARY#*すべてのテストが成功}" = "$SUMMARY" ]
+    log="$(cat "$DIR/a_test.sh.log")"
+    check "N-10: 記録は TMPDIR に作られていた" contains "$log" "$LOG_DIR/"
+    check "N-10: 記録が残らない" is_absent "$log"
+
+    put a_test.sh <<'BODY'
+test_skip $'ラ\tベ\nル' $'理\t由\nあり'
+exit "$ERR"
+BODY
+    run_runner
+    check "タブと改行があっても 1 件と数える" contains "$SUMMARY" "スキップした検査: 1 件"
+    check "タブと改行は空白になる" contains "$SUMMARY" "- a_test.sh: ラ ベ ル: 理 由 あり"
+}
+
+unit4() {
+    e_header "N-06, N-07: test_require"
+    setup_dirs
+    put_require a_test.sh
+    run_runner
+    check "N-06: 手元では終了コード 0" [ "$RC" -eq 0 ]
+    check "N-06: スキップと数える" contains "$SUMMARY" "スキップした検査: 1 件"
+    run_runner CI=true
+    check "N-07: CI では終了コード 1" [ "$RC" -eq 1 ]
+    check "N-07: 失敗したファイルは 1" contains "$SUMMARY" "失敗したファイル: 1"
+    check "N-07: スキップと数えない" contains "$SUMMARY" "スキップした検査: 0 件"
+
+    put a_test.sh <<'BODY'
+test_require no-such-command-for-test "全体" || exit "$ERR"
+: > "$0.after"
+BODY
+    run_runner
+    check "ファイル全体: 手元では終了コード 0" [ "$RC" -eq 0 ]
+    run_runner CI=true
+    check "ファイル全体: CI では終了コード 1" [ "$RC" -eq 1 ]
+    check "ファイル全体: 以降を実行しない" is_absent "$DIR/a_test.sh.after"
+}
+
+unit5() {
+    e_header "N-08: MAKEFLAGS を引き継がない"
+    setup_dirs
+    put a_test.sh <<'BODY'
+echo "MAKEFLAGS=[${MAKEFLAGS:-}]"
+BODY
+    run_runner MAKEFLAGS="HOME=/nonexistent"
+    check "終了コード 0" [ "$RC" -eq 0 ]
+    check "値が空" contains "$OUT" "MAKEFLAGS=[]"
+}
+
+unit6() {
+    e_header "N-09: 対象の確認"
+    local os
+    os="$(get_os)"
+    setup_dirs
+    put_pass a_test.sh
+    run_runner
+    check "N-09a: OS 別のディレクトリが無くても終了コード 0" [ "$RC" -eq 0 ]
+    check "N-09a: 展開されないパターンを表示しない" [ "${OUT#*\*_test.sh}" = "$OUT" ]
+    mkdir "$DIR/$os" "$DIR/other"
+    put_pass "$os/b_test.sh"
+    put_fail "other/c_test.sh"
+    run_runner
+    check "OS 別のテストも実行する" contains "$SUMMARY" "実行したファイル: 2"
+    check "ほかの OS のテストは実行しない" is_absent "$DIR/other/c_test.sh.ran"
+
+    setup_dirs
+    run_runner
+    check "N-09c: テストが 1 つも無ければ終了コード 1" [ "$RC" -eq 1 ]
+    check "N-09c: 理由が出る" contains "$OUT" "テストファイルが 1 つもありません"
+    DIR="$DIR/none"
+    run_runner
+    check "N-09b: 置き場所が無ければ終了コード 1" [ "$RC" -eq 1 ]
+    check "N-09b: 理由が出る" contains "$OUT" "テストの置き場所がありません"
+    check "N-10: 記録が残らない" [ "$(list_tree "$LOG_DIR")" = "." ]
+}
+
+unit7() {
+    e_header "記録を扱えない場合"
+    setup_dirs
+    put_pass a_test.sh
+    run_runner TMPDIR="$LOG_DIR/none"
+    check "記録を作れなければ終了コード 1" [ "$RC" -eq 1 ]
+    check "記録を作れなければ、テストを実行しない" is_absent "$DIR/a_test.sh.ran"
+
+    put a_test.sh <<'BODY'
+rm -f "$TEST_SKIP_LOG"
+BODY
+    run_runner
+    check "記録を読めなければ終了コード 1" [ "$RC" -eq 1 ]
+    check "記録を読めなければ理由が出る" contains "$OUT" "スキップの記録を読めません"
+}
+
+unit8() {
+    e_header "N-11: 記録から切り離した再実行"
+    setup_dirs
+    # ランナーに集められないよう、*_test.sh ではない名前にする
+    put again.sh <<'BODY'
+test_skip "再実行" "子の理由"
+BODY
+    put a_test.sh <<'BODY'
+env -u TEST_SKIP_LOG bash "${0%/*}/again.sh"
+BODY
+    run_runner
+    check "終了コード 0" [ "$RC" -eq 0 ]
+    check "前提: 再実行した側がスキップを表示した" contains "$OUT" "SKIP: 再実行: 子の理由"
+    check "集計に入らない" contains "$SUMMARY" "スキップした検査: 0 件"
+}
+
+unit9() {
+    e_header "N-12: 入れ子のランナーの記録"
+    local parent child tab=$'\t'
+    setup_dirs
+    # 使用中の本物の記録は使わず、検証用の親の記録を用意する
+    parent="$TEST_HOME/parent.log"
+    : > "$parent"
+    put parent.sh <<'BODY'
+test_skip "親" "親の理由"
+BODY
+    put_skip a_test.sh
+    OUT="$(TEST_SKIP_LOG="$parent" bash "$DIR/parent.sh" 2>&1)" || ng "親の記録を作れない"
+    run_runner TEST_SKIP_LOG="$parent"
+    child="$(cat "$DIR/a_test.sh.log")"
+    check "終了コード 0" [ "$RC" -eq 0 ]
+    check "子は別の記録を使う" [ "$child" != "$parent" ]
+    check "子の集計には子のスキップだけが出る" contains "$SUMMARY" "スキップした検査: 1 件"
+    check "子の集計に子のスキップが出る" contains "$SUMMARY" "- a_test.sh: ラベル: 理由"
+    check "親の記録は残り、親のスキップだけがある" \
+        has_content "$parent" "parent.sh${tab}親${tab}親の理由"
+    check "子の記録は残らない" is_absent "$child"
+}
+
+unit10() {
+    e_header "N-13: 入れ子の深さの制限"
+    local depth parent="$TEST_HOME/depth.log"
+    setup_dirs
+    put_skip a_test.sh
+    echo "keep" > "$parent"
+    for depth in 2 3 -1 1x; do
+        run_runner DOTFILES_TEST_DEPTH="$depth" TEST_SKIP_LOG="$parent"
+        check "$depth: 終了コード 1" [ "$RC" -eq 1 ]
+        check "$depth: 理由が出る" contains "$OUT" "DOTFILES_TEST_DEPTH"
+        check "$depth: テストを実行しない" is_absent "$DIR/a_test.sh.ran"
+        check "$depth: 親の記録が変わらない" has_content "$parent" "keep"
+        check "$depth: 記録を作らない" [ "$(list_tree "$LOG_DIR")" = "." ]
+    done
+    run_runner DOTFILES_TEST_DEPTH=0
+    check "0: 終了コード 0" [ "$RC" -eq 0 ]
+}
+
+unit11() {
+    e_header "N-14: スキップを記録できない場合"
+    setup_dirs
+    put_skip a_test.sh
+    RC=0
+    OUT="$(TEST_SKIP_LOG="$DIR/none/skip.log" bash "$DIR/a_test.sh" 2>&1)" || RC=$?
+    check "終了コード 1" [ "$RC" -eq 1 ]
+    check "理由が出る" contains "$OUT" "スキップを記録できません"
+    RC=0
+    OUT="$(env -u TEST_SKIP_LOG bash "$DIR/a_test.sh" 2>&1)" || RC=$?
+    check "記録が未設定なら、表示だけして終了コード 0" [ "$RC" -eq 0 ]
+    check "記録が未設定でも表示する" contains "$OUT" "SKIP: ラベル: 理由"
+}
+
+# テストの実行
+main() {
+    unit1
+    unit2
+    unit3
+    unit4
+    unit5
+    unit6
+    unit7
+    unit8
+    unit9
+    unit10
+    unit11
+
+    if [ "$ERR" -eq 0 ]; then
+        e_success "すべてのランナーのテストが成功しました"
+    else
+        e_failure "一部のランナーのテストが失敗しました"
+    fi
+}
+
+main
+cleanup_runner_test
+exit "$ERR"

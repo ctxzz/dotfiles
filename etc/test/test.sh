@@ -1,5 +1,12 @@
 #!/bin/bash
 
+# make test のランナー。設計: docs/design/03b-test-runner.md 3.3 節
+#
+# 環境変数:
+#   DOTFILES_TEST_DIR    テストを集める場所（既定は etc/test。ランナー自身のテストで使う）
+#   DOTFILES_TEST_DEPTH  ランナーの入れ子の深さ（ランナーが設定する）
+#   TEST_SKIP_LOG        スキップの記録（ランナーが作り、テストへ渡す）
+
 # -- START sh test
 #
 trap 'echo Error: $0: stopped; exit 1' ERR INT
@@ -17,100 +24,120 @@ export ERR
 #
 # -- END
 
-# テスト結果のレポート
-report_test() {
-    local test_name="$1"
-    local status="$2"
-    local message="$3"
-    
-    case "$status" in
-        "success")
-            e_success "$test_name: $message"
-            ;;
-        "failure")
-            e_failure "$test_name: $message"
-            ERR=1
-            ;;
-        "skip")
-            e_warning "$test_name: $message"
-            ;;
-    esac
-}
+# ランナーのテスト（runner_test.sh）がランナーを起動するため、2 段までは認める。
+# それより深い実行は、テストが自分自身を呼び続けているとみなして止める。
+case "${DOTFILES_TEST_DEPTH:-0}" in
+    0) export DOTFILES_TEST_DEPTH=1 ;;
+    1) export DOTFILES_TEST_DEPTH=2 ;;
+    *)
+        e_failure "ランナーの入れ子が深すぎるか、DOTFILES_TEST_DEPTH が不正です: $DOTFILES_TEST_DEPTH"
+        exit 1
+        ;;
+esac
 
-# テストの実行
+# 「make HOME=<パス> test」の HOME が、テストの中の make にコマンドライン変数として
+# 伝わらないようにする（シェルで設定した一時 HOME より優先されてしまうため）
+unset MAKEFLAGS MFLAGS MAKEOVERRIDES MAKELEVEL
+
+TEST_DIR="${DOTFILES_TEST_DIR:-$DOTPATH/etc/test}"
+N_FILES=0
+FAILED=()
+
+# run_test FILE: 実行権限の有無によらず bash で実行する。出力は解釈せずそのまま流す
 run_test() {
-    local test_file="$1"
-    local test_name="$(basename "$test_file")"
-    
-    echo -n "テスト実行中: $test_name... "
-    
-    if [ ! -x "$test_file" ]; then
-        echo "スキップ (実行権限がありません)"
-        report_test "$test_name" "skip" "実行権限がありません"
-        return
-    fi
-    
-    if bash "$test_file"; then
-        echo "成功"
-        report_test "$test_name" "success" "テストが成功しました"
+    local name="${1##*/}"
+
+    e_header "テスト実行中: $name"
+    N_FILES=$((N_FILES + 1))
+    if bash "$1"; then
+        e_success "$name: 失敗なし"
     else
-        echo "失敗"
-        report_test "$test_name" "failure" "テストが失敗しました"
+        e_failure "$name: テストが失敗しました"
+        FAILED+=("$name")
+        ERR=1
     fi
 }
 
-# メインのテスト実行
-main() {
-    local test_files=()
-    local os_specific_tests=()
-    
-    # 共通テストの収集
-    echo "共通テストを収集中..."
-    for i in "$DOTPATH"/etc/test/*_test.sh; do
-        test_files+=("$i")
-        echo "  - $(basename "$i")"
-    done
-    
-    # OS固有のテストの収集
-    if [ -n "$(get_os)" ]; then
-        echo "$(get_os)固有のテストを収集中..."
-        for i in "$DOTPATH"/etc/test/"$(get_os)"/*_test.sh; do
-            [ -f "$i" ] && os_specific_tests+=("$i")
-            echo "  - $(basename "$i")"
-        done
+# 自分が作った記録だけを消す
+cleanup_skip_log() {
+    rm -f "$SKIP_LOG_FILE"
+}
+
+# テスト結果の集計
+report() {
+    local n_skip=0 skips="" file label reason name
+
+    if [ -f "$SKIP_LOG_FILE" ] && [ -r "$SKIP_LOG_FILE" ]; then
+        while IFS=$'\t' read -r file label reason; do
+            n_skip=$((n_skip + 1))
+            skips="${skips}    - ${file}: ${label}: ${reason}"$'\n'
+        done < "$SKIP_LOG_FILE"
+    else
+        e_failure "スキップの記録を読めません: $SKIP_LOG_FILE"
+        ERR=1
     fi
-    
-    # テストの実行
-    e_header "共通テストの実行"
-    for test_file in "${test_files[@]}"; do
-        run_test "$test_file"
-    done
-    
-    if [ ${#os_specific_tests[@]} -gt 0 ]; then
-        e_header "$(get_os)固有のテストの実行"
-        for test_file in "${os_specific_tests[@]}"; do
-            run_test "$test_file"
-        done
-    fi
-    
-    # テスト結果の集計
-    local n_unit
-    n_unit=$(find "$DOTPATH"/etc/test -name "*_test.sh" -print0 | xargs -0 grep -E "^unit[0-9]+\(\)" | wc -l | sed "s/ //g")
-    local n_file
-    n_file=$(find "$DOTPATH"/etc/test -name "*_test.sh" | wc -l | sed "s/ //g")
-    
+
     e_header "テスト結果の集計"
-    echo "テストファイル数: $n_file"
-    echo "テストケース数: $n_unit"
-    echo "エラー数: $ERR"
-    
-    if [ "$ERR" = 0 ]; then
-        e_success "すべてのテストが成功しました"
-    else
+    echo "  実行したファイル: $N_FILES"
+    echo "  失敗したファイル: ${#FAILED[@]}"
+    for name in "${FAILED[@]}"; do
+        echo "    - $name"
+    done
+    echo "  スキップした検査: $n_skip 件"
+    printf '%s' "$skips"
+
+    if [ "$ERR" -ne 0 ]; then
         e_failure "一部のテストが失敗しました"
+    elif [ "$n_skip" -gt 0 ]; then
+        e_warning "失敗したテストはありません（スキップ: $n_skip 件）"
+    else
+        e_success "すべてのテストが成功しました"
     fi
 }
 
-# メイン処理の実行
+main() {
+    local os file files=()
+    os="$(get_os)"
+
+    if [ ! -d "$TEST_DIR" ]; then
+        e_failure "テストの置き場所がありません: $TEST_DIR"
+        exit 1
+    fi
+
+    # 共通のテストと、OS 固有のテストを集める（OS 固有のものは無くてもよい）
+    for file in "$TEST_DIR"/*_test.sh "$TEST_DIR/$os"/*_test.sh; do
+        if [ -f "$file" ]; then
+            files+=("$file")
+        fi
+    done
+    if [ "${#files[@]}" -eq 0 ]; then
+        e_failure "テストファイルが 1 つもありません: $TEST_DIR"
+        exit 1
+    fi
+
+    echo "実行するテスト（OS: ${os}）:"
+    for file in "${files[@]}"; do
+        echo "  - ${file#"$TEST_DIR"/}"
+    done
+    for file in "${files[@]}"; do
+        run_test "$file"
+    done
+    report
+}
+
+# スキップの記録。親から渡されたものは使わず、必ず自分専用に作る
+if ! SKIP_LOG_FILE="$(mktemp "${TMPDIR:-/tmp}/dotfiles-skip.XXXXXXXX")"; then
+    e_failure "スキップの記録を作れません"
+    exit 1
+fi
+case "$SKIP_LOG_FILE" in
+    /*) ;;
+    *) SKIP_LOG_FILE="$PWD/$SKIP_LOG_FILE" ;;
+esac
+readonly SKIP_LOG_FILE
+trap cleanup_skip_log EXIT
+export TEST_SKIP_LOG="$SKIP_LOG_FILE"
+
 main
+cleanup_skip_log
 exit "$ERR"
