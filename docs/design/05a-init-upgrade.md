@@ -488,7 +488,7 @@ Gatekeeper 全体の有効と無効を切り替える設定ではない。
 実際のリポジトリと、その submodule には触れない。
 
 - git は、利用者の設定を読まない状態で実行する（`GIT_CONFIG_GLOBAL=/dev/null`、`GIT_CONFIG_NOSYSTEM=1`、`GIT_DIR` と `GIT_WORK_TREE` を引き継がない）。フックと署名は使わない。
-- ローカルのパスからの submodule の取得を許す設定（`protocol.file.allow=always`）は、テストの中の、使い捨てのリポジトリに対するコマンドにだけ、`-c` で渡す。設定ファイルには書かない。
+- ローカルのパスからの submodule の取得を許す設定（`protocol.file.allow=always`）は、テストの中の、使い捨てのリポジトリに対するコマンドにだけ渡す。`make` のレシピから起動される git にも届くよう、`-c` ではなく、環境変数 `GIT_CONFIG_COUNT`、`GIT_CONFIG_KEY_n`、`GIT_CONFIG_VALUE_n` を使う。設定ファイルには書かない。
 - `make update` を、テスト用のリポジトリに置いた `Makefile` の写しで実行する。
 
 | ID | 条件 | 期待 |
