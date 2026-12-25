@@ -1,0 +1,439 @@
+# Dotfiles 改善 全体設計
+
+| 項目 | 内容 |
+|---|---|
+| 対象リポジトリ | https://github.com/ctxzz/dotfiles |
+| 調査対象ブランチ | `master` |
+| 調査対象コミット | `ac6d49f2e9175af578a42d3d2a1b9cb2024b8d5a`（2026-12-22 20:37 JST） |
+| PR #63 の状態 | マージ済み。上記コミットが PR #63 のマージコミットである |
+| 文書の位置づけ | ロードマップに対する設計担当の調査結果と全体設計。Phase 1 の詳細は `01-doctor.md` に置く |
+
+本書の事実記述は、上記コミットのコードを読んだ結果と、隔離環境（Ubuntu コンテナ、一時 `HOME`）で `make test` を実行した結果にもとづく。
+コードから推定しただけで実行確認していない項目には「未検証」と明記する。
+
+---
+
+## 1. 現状調査結果
+
+### 1.1 リポジトリ構成
+
+追跡ファイルは 143 個である。
+役割ごとに整理すると次のようになる。
+
+| 領域 | 場所 | 配置方式 |
+|---|---|---|
+| シェル | `.zshenv` `.zshrc` `.zsh/*.zsh` `.bashrc` `.bash_profile` | `make deploy` が `$HOME` へシンボリックリンク |
+| Git | `.gitconfig`（`~/.gitconfig.local` を include） | 同上 |
+| tmux | `.tmux.conf` `.tmux/`（TPM は submodule） | 同上 |
+| 個人用スクリプト | `bin/` | 同上（`~/bin`） |
+| Neovim | `nvim/`（`lazy-lock.json` あり） | `make deploy` が `~/.config/nvim` へ個別リンク |
+| Claude Code | `claude/`（`CLAUDE.md` `settings.json` `ai.env` `skills/*`） | `make deploy` が `~/.claude/` 配下へ項目単位でリンク |
+| mise | `.config/mise/config.toml` `etc/init/linux/mise-tools.toml` | `make init` が `~/.config/mise/conf.d/` へリンク（`etc/lib/mise.sh`） |
+| macOS デスクトップ | `.config/aerospace` `.config/sketchybar` `.config/raycast` | `make init` がコピー（リンクではない） |
+| セットアップ | `etc/install` `etc/init/init.sh` `etc/init/{osx,linux,win}/` | `make init` が OS 別に番号順で実行 |
+| 共通ライブラリ | `etc/lib/vital.sh` `etc/lib/mise.sh` | 各スクリプトが source |
+| テスト | `etc/test/*_test.sh` `etc/test/{osx,linux,win}/` `Containerfile` | `make test` `make test-container` |
+| CI | `.github/workflows/test.yml` `.github/dependabot.yml` | ubuntu-latest と macos-latest で `make test` |
+| 文書 | `README.md` `STRUCTURE.md` `WORKSPACE.md` `nvim/README.md` `.config/mise/README.md` | なし |
+
+リポジトリ直下に `CLAUDE.md` と `AGENTS.md` は存在しない。
+`claude/CLAUDE.md` は `~/.claude/CLAUDE.md` に配るグローバル設定であり、このリポジトリ自体の開発規約ではない。
+
+### 1.2 Makefile の全ターゲット
+
+| ターゲット | 動作 |
+|---|---|
+| `all` | `install` と同じ |
+| `help` | ターゲット一覧を表示 |
+| `list` | デプロイ対象（`DOTFILES`）を `ls -dF` で表示 |
+| `deploy` | `DOTFILES`、`claude/` の各項目、`nvim/` をリンク。実ファイルがあれば `.bak.<timestamp>` へ退避 |
+| `init` | `etc/init/init.sh` を実行 |
+| `test` | `etc/test/test.sh` を実行 |
+| `lint-fix` | ShellCheck の自動修正を適用 |
+| `test-container` `test-container-full` | Podman でコンテナテスト（後者は `make init` も実行） |
+| `update` | `git pull origin master`、submodule の init と update、`git submodule foreach git pull origin master` |
+| `install` | `update` → `deploy` → `init` → `exec $SHELL` |
+| `clean` | リポジトリを指すリンクだけを削除 |
+| `uninstall` | `clean` のあと `rm -rf $(DOTPATH)` |
+
+`DOTFILES` は `$(wildcard .??*) bin` から `EXCLUSIONS` を引いた集合である。
+
+### 1.3 セットアップ処理の流れ
+
+```mermaid
+flowchart TD
+    A["curl dot.omata.me | bash<br>(etc/install)"] --> B[git clone --recursive]
+    B --> C[make deploy]
+    C --> D{"引数 init あり?"}
+    D -- yes --> E[make init]
+    E --> F[etc/init/init.sh]
+    F --> G{OS}
+    G -- osx --> H["10_brew → 20_bundle → 30_workspace<br>→ 40_mise → 50_aerospace → 60_sketchybar"]
+    G -- linux --> I["10_install → 20_mise → 30_zsh → 40_settings"]
+    G -- win --> J["10_install.ps1 → 20_mise.ps1 → 30_settings.ps1"]
+```
+
+`etc/init/osx/` の `zsh.sh` と `macos_defaults.sh` も `*.sh` のグロブに一致するため、番号付きスクリプトのあとに実行される。
+`macos_defaults.sh` は `killall Finder` `killall Dock` を含む。
+
+### 1.4 テストと CI
+
+`make test` は `etc/test/*_test.sh` と `etc/test/<os>/*_test.sh` を順に `bash` で実行し、終了コードで成否を判定する。
+CI は `SKIP_NETWORK_TESTS=1 make test` を 2 つの OS で実行し、実行後に作業ツリーが汚れていないことを確認する。
+Actions は SHA 固定、権限は `contents: read`、Dependabot が Actions と submodule を月次で更新する。
+コンテナテスト（Ubuntu、Fedora、Arch、macOS 擬似、Windows 擬似）は手元専用で、CI では実行されない。
+
+### 1.5 PR #63 までに実施済みの改善
+
+ロードマップの項目のうち、次のものはすでにコードに入っている。
+
+- CI の最小権限化、Actions の SHA 固定、Dependabot（Phase 3.8、Phase 5.2 の一部）
+- `make deploy` の退避付きリンクと、`make clean` の自リポジトリ限定削除（設計方針 3.4）
+- mise 設定の `conf.d` 方式への移行と、旧設定からの安全な移行。`etc/lib/mise.sh` は操作の失敗を戻り値で区別し、15 個の unit テストがある（設計方針 3.3、3.5）
+- Git 設定の見直し。`fetch.pruneTags` を外し、`zdiff3` や `histogram` を採用済み（Phase 2.2 の大半）
+- Claude Code の `sandbox.filesystem.denyRead` と `permissions.deny` の二重化、`git push` の ask 化（Phase 2.1 の一部）
+- zsh の `compinit` を `.zshrc` で 1 回だけ実行する構成（Phase 4 の一部）
+- Neovim プラグインの lockfile（Phase 5.2 の一部）
+- `make test` から自動修正を分離（`make lint-fix`）
+
+---
+
+## 2. 現在の課題一覧
+
+根拠はファイル名と行番号、または実行結果で示す。
+重要度は、実環境を壊す可能性と発生頻度から設計担当が付けた。
+
+### 2.1 テスト基盤
+
+| ID | 重要度 | 課題 | 根拠 |
+|---|---|---|---|
+| T-1 | 高 | `make test` が実 `$HOME` に `make deploy` を実行する。README は「read-only」と説明している | `etc/test/deploy_test.sh` の `unit1`（19 行目）。一時 `HOME` での実行でリンクが作られることを確認 |
+| T-2 | 高 | 実行権限のないテストが無言でスキップされ、全体は成功になる。`ob_test.sh`（244 行）と `etc/test/win/*_test.sh` は mode 100644 のため一度も実行されていない | `etc/test/test.sh` 47–51 行目、`git ls-files -s`、実行ログの「スキップ (実行権限がありません)」 |
+| T-3 | 中 | ShellCheck や zsh が無い環境では静的解析が丸ごと省略され、成功として報告される | `etc/test/shellcheck_test.sh` の `unit1` `unit2`。実行ログで確認 |
+| T-4 | 中 | ShellCheck の出力に `warning` という文字列があると、error が同時に出ていても失敗にならない | `etc/test/shellcheck_test.sh` 53–60 行目 |
+| T-5 | 中 | OS 別テストの多くは実行環境の診断であり、リポジトリのテストではない。`brew doctor` や `brew list` を実行するものもある | `etc/test/osx/init_brew_test.sh`、`etc/test/linux/linux_install_test.sh` の `unit4` 以降、`etc/test/win/win_mise_test.sh` |
+| T-6 | 低 | テストがリポジトリのファイルを変更しうる | `etc/test/osx/init_bundle_test.sh` の `chmod +x` |
+| T-7 | 低 | `.dockerignore` の `*.env` が `claude/ai.env` を除外するため、コンテナ内の `deploy_test.sh` `unit4` はリンク元なしで失敗すると推定される（未検証） | `.dockerignore`、`etc/test/deploy_test.sh` 104–107 行目 |
+| T-8 | 低 | 集計の「テストケース数」は `grep` による関数定義の数であり、実行数ではない | `etc/test/test.sh` 98 行目 |
+| T-9 | 低 | doctor の CLD-02 は、検証コマンド自体の失敗（実行できない python3、読み取り権限なし、settings.json がディレクトリ）を JSON の構文エラーとして報告する | `etc/doctor/checks/80_claude.sh`。Codex の再レビューで確認 |
+
+### 2.2 セットアップの冪等性と更新
+
+| ID | 重要度 | 課題 | 根拠 |
+|---|---|---|---|
+| I-1 | 高 | `make init` を実行するたびに `brew update` と `brew upgrade` が走る。初期化と全パッケージ更新が分離されていない | `etc/init/osx/10_brew.sh` 24–40 行目 |
+| I-2 | 高 | `make update`（`make install` に含まれる）が `git submodule foreach git pull origin master` を実行し、固定された TPM のコミットを動かす。Dependabot による submodule 固定と矛盾し、作業ツリーが汚れる | `Makefile` 92 行目、`.github/dependabot.yml` |
+| I-3 | 中 | `make init` のたびに `Brewfile.backup.<timestamp>` がリポジトリ内に増える | `etc/init/osx/20_bundle.sh` 33–41 行目 |
+| I-4 | 中 | `make update` が `git pull origin master` 固定で、別ブランチでの作業中に master を取り込む | `Makefile` 89 行目 |
+| I-5 | 中 | 設定の配置方式が 3 種類ある（リンク、`conf.d` リンク、コピー）。コピー方式の AeroSpace と SketchyBar はリポジトリとの差分に気付けない。Windows の mise 設定は unix 側が廃止した「`config.toml` へのコピー」のままである | `etc/init/osx/50_aerospace.sh`、`60_sketchybar.sh`、`etc/init/win/20_mise.ps1` 51–62 行目 |
+| I-6 | 低 | `npm install -g @antfu/ni` を毎回実行する | `etc/init/osx/40_mise.sh` 60 行目、`etc/init/linux/20_mise.sh` 72 行目 |
+
+### 2.3 デプロイ対象
+
+| ID | 重要度 | 課題 | 根拠 |
+|---|---|---|---|
+| D-1 | 中 | `.dockerignore` `.github` `.gitignore` が `$HOME` にリンクされる。`EXCLUSIONS` には存在しない `.travis.yml` `.cursor` が残っている | `Makefile` 2–4 行目。一時 `HOME` での `make deploy` で確認 |
+| D-2 | 低 | `make uninstall` が確認なしで `rm -rf $(DOTPATH)` を実行する | `Makefile` 104–105 行目 |
+| D-3 | 低 | リンク一覧の定義が Makefile とテストに重複している | `Makefile` 10–11 行目、`etc/test/deploy_test.sh` 121 行目 |
+| D-4 | 中 | `$HOME` に空白を含むと `make deploy` が失敗し、リンクが作業ディレクトリ側に作られる | `Makefile` の `LINK` と `deploy` のレシピで `$(HOME)` が引用符なしで展開される。一時ディレクトリで確認 |
+
+### 2.4 セキュリティ
+
+| ID | 重要度 | 課題 | 根拠 |
+|---|---|---|---|
+| S-1 | 高 | Claude Code の hook がファイルパスを `sh -c` の文字列に埋め込む。空白を含むパスで誤動作し、細工されたファイル名でコマンドが実行されうる | `claude/settings.json` 105、109、113 行目の `xargs -I {} sh -c '... {}'` |
+| S-2 | 高 | `Bash(make *)` の自動許可により、Claude Code が確認なしで `make uninstall`（リポジトリ削除）や `make install` を実行できる。`Bash(git *)` は `git push` 以外の破壊的操作（`reset --hard`、`clean -fdx`、`push` を伴わない履歴改変）を含む | `claude/settings.json` 33–55 行目 |
+| S-3 | 中 | 外部スクリプトをバージョン固定も検証もなしで実行する箇所がある | Homebrew `install/HEAD`（`10_brew.sh` 50 行目）、`curl https://mise.run \| sh`（`linux/20_mise.sh` 29 行目）、Chocolatey（`win/10_install.ps1`）、mise の `latest` zip（`win/20_mise.ps1`） |
+| S-4 | 中 | 対話シェルの初回起動時に zinit が、Neovim の初回起動時に lazy.nvim が、それぞれ `git clone` を実行する。zinit のプラグインはコミット固定なし | `.zsh/60_zinit.zsh` 4–10 行目、`nvim/lua/core/lazy.lua` 5–20 行目 |
+| S-5 | 低 | `Bash(source *)` `Bash(find *)` `Bash(mv *)` `Bash(ln *)` `Bash(brew *)` は用途に対して範囲が広い。sandbox が有効なため実害は限定されるが、役割分担が文書化されていない | `claude/settings.json` |
+
+### 2.5 重複管理とデッドコード
+
+| ID | 重要度 | 課題 | 根拠 |
+|---|---|---|---|
+| R-1 | 中 | fzf が 3 経路で入る（Brewfile、zinit の `gh-r` が 2 回、Linux の mise）。zsh-completions も Brewfile と zinit の両方にある | `Brewfile`、`.zsh/60_zinit.zsh` 28–32 行目、`mise-tools.toml` |
+| R-2 | 低 | mise の shims を `.zshenv` で PATH に入れたうえで、`.zsh/00_base.zsh` で `mise activate` も実行する | `.zshenv` 4 行目、`.zsh/00_base.zsh` 15–17 行目 |
+| R-3 | 低 | `bin/path` が存在しない `etc/lib/standard.sh` を source しており、動作しない | `bin/path` 4 行目 |
+| R-4 | 低 | `etc/install` が `vital.sh` 相当の関数を別実装で持つ。`.zsh/Makefile` は使われていない | `etc/install`、`.zsh/Makefile` |
+
+### 2.6 文書
+
+| ID | 重要度 | 課題 | 根拠 |
+|---|---|---|---|
+| X-1 | 中 | `STRUCTURE.md` が実在しないファイルを列挙している（`mise_setup.sh`、`linux_install.sh`、`.tmp.gitconfig`、`windows_install.ps1` など） | `STRUCTURE.md` と `git ls-files` の比較 |
+| X-2 | 中 | このリポジトリを編集する AI エージェント向けの規約（`AGENTS.md`、リポジトリ直下の `CLAUDE.md`）がない | `git ls-files` |
+| X-3 | 低 | 複数のスクリプトが存在しない `etc/README.md` を参照している | `etc/init/init.sh` 9 行目ほか |
+
+### 2.7 調査中に判明した mise の挙動
+
+Phase 1 の設計に影響するため、mise 2026.12.15 で確認した結果を記録する。
+
+- リポジトリのディレクトリで mise を実行すると、`$DOTPATH/.config/mise/config.toml` がプロジェクト設定として読まれる。グローバル設定を診断するときは `$HOME` に移動してから実行する必要がある。
+- `MISE_OFFLINE=1 mise ls --current --missing` は、キャッシュのない `latest` 指定のツールを「バージョンを解決できない」という警告とともに結果から落とす。未導入ツールの判定には使えない。
+- `mise ls` のような読み取りコマンドでも、mise 自身が `~/.local/state/mise/tracked-configs/` に記録を書く。
+
+---
+
+## 3. ロードマップの妥当性レビュー
+
+### 3.1 評価の要約
+
+ロードマップの 6 Phase は方向として妥当である。
+ただし、個人用 dotfiles の保守コストを基準にすると、範囲を絞るべき項目と、順序を入れ替えるべき項目がある。
+
+| Phase | 評価 | 提案 |
+|---|---|---|
+| 1 環境診断 | 妥当。T-5 の診断まがいのテストを引き受ける場所にもなる | JSON 出力は見送る。`--deep` で遅い診断を分離する |
+| 2 セキュリティ | 2.1（Claude Code）は高優先。2.2（Git）は PR #63 でほぼ完了 | 2.2 は設定変更をせず、判断理由の文書化だけにする。2.3 は Phase 5 のバージョン固定と同じ作業なので統合する。2.4 はツール追加なしで済ませる |
+| 3 テストと CI | T-1 と T-2 は実害があり、Phase 2 より先に直す価値がある | 「テスト基盤の安全化」を 3a として前倒しする。tmux のキーバインドや補完の統合テストは上流ツールのテストに近く、費用対効果が低いので見送る |
+| 4 パフォーマンス | 計測前に優先度を決められない | 計測だけを先に行い、対話シェル起動が目標値を超える場合に限って最適化する |
+| 5 再現性 | I-1 と I-2 は冪等性の不具合であり、優先度は Medium より高い | 「初期化と更新の分離」を 5a として前倒しする。CLI ツールの `latest` は維持し、一律固定はしない |
+| 6 文書 | X-2 は設計担当、実装担当、レビュー担当の全員が今すぐ必要とする | `AGENTS.md` の最小版だけ前倒しする。残りは各 Phase で更新し、最後に全体を整える |
+
+### 3.2 重複している項目
+
+- Phase 2.3「インストールスクリプトの安全性」と Phase 5.2「バージョン固定方針」は、どちらも取得元の固定と検証を扱う。5b に統合する。
+- Phase 1 の mise 診断、Phase 3.6 の mise 統合テスト、既存の `mise_config_test.sh` は対象が重なる。Phase 3.6 は既存テストで足りており、追加しない。
+- Phase 3.2 の「壊れたシンボリックリンク」「既存設定が存在する環境」は、`deploy_test.sh` `unit6` と `mise_config_test.sh` がすでに一部を検証している。未検証の組み合わせだけを足す。
+
+### 3.3 不足している項目
+
+ロードマップにない課題のうち、対応を提案するものは次のとおりである。
+
+- テストが実環境を変更する問題（T-1）
+- テストの無言スキップ（T-2、T-3）
+- 初期化が全パッケージを更新する問題（I-1）
+- `$HOME` への意図しないリンク（D-1）
+- 設定の配置方式の不統一（I-5）
+- Windows ネイティブのサポート水準が未定義であること（5 章の判断事項 1）
+
+---
+
+## 4. 改善後の全体像
+
+改善後は、日常の操作が次の 4 系統に整理された状態を目指す。
+
+| 系統 | コマンド | 性質 |
+|---|---|---|
+| 配置 | `make deploy` `make clean` | リンクだけを扱う。冪等 |
+| 初期化 | `make init` | 不足しているものだけを入れる。冪等。既存パッケージを更新しない |
+| 更新 | `make update`（リポジトリ）と、新設する明示的な更新ターゲット | 利用者が意図したときだけ実行する |
+| 検証 | `make doctor`（実環境の診断、読み取り専用）と `make test`（リポジトリの検証、実環境に触れない） | 責務を分ける |
+
+`make doctor` と `make test` の責務は次のように分ける。
+
+- `make doctor`：「このマシンは期待どおりに構成されているか」を調べる。対象は実 `$HOME` と実際に入っているツール。何も変更しない。
+- `make test`：「このリポジトリのコードは正しいか」を調べる。対象はリポジトリのファイルと、一時ディレクトリ上の擬似環境。実 `$HOME` に触れない。
+
+---
+
+## 5. ユーザーの判断が必要な事項
+
+設計担当だけでは決められない事項を、推奨案とともに示す。
+Phase 1 の実装は、どの選択肢になっても手戻りが出ないように設計してある。
+
+### 判断事項 1：Windows ネイティブのサポート水準
+
+現状、Windows 向けには `etc/init/win/*.ps1` があるが、`make deploy` 相当の処理はなく、テストは実行されていない（T-2）。
+
+| 選択肢 | 利点 | 欠点 |
+|---|---|---|
+| A. ベストエフォート（推奨） | 保守コストが増えない。WSL は Linux として正式に扱える | Windows ネイティブでの不具合は検出されない |
+| B. 正式サポート | Windows でも同じ体験になる | PowerShell 版の deploy、doctor、`windows-latest` の CI が必要になり、作業量が大きい |
+| C. 廃止 | コードが減る | Windows で使いたくなったときに作り直しになる |
+
+推奨は A である。
+Phase 1 の doctor は、WSL を Linux として診断し、Git Bash では共通項目だけを診断する。
+
+### 判断事項 2：`.gitignore` `.github` `.dockerignore` の `$HOME` へのリンク
+
+`core.excludesFile` は設定されておらず、Git の既定のグローバル ignore は `~/.config/git/ignore` であるため、`~/.gitignore` は参照されていない。
+推奨は `EXCLUSIONS` への追加（Phase 3a）である。
+既存マシンに残るリンクは `make clean` の対象から外れるため、移行手順として削除コマンドを文書に書く。
+
+### 判断事項 3：Phase 3a と 5a の前倒し
+
+推奨は 6 章の順序である。
+ロードマップ記載の順序（1 → 2 → 3）のままでも Phase 1 は成立する。
+
+### 判断事項 4：コピー配置の設定に差分があるときの扱い
+
+AeroSpace と SketchyBar の設定は `~/.config` へコピーされる。
+doctor がリポジトリとの差分を見つけたときの扱いを決める必要がある。
+
+| 選択肢 | 利点 | 欠点 |
+|---|---|---|
+| A. WARN にする（推奨） | リポジトリ更新の反映漏れに気付ける | 手元で意図的に変更している場合、警告が出続ける |
+| B. `--verbose` のときだけ表示 | 通常の出力が静かになる | 反映漏れに気付きにくい |
+
+長期的には、これらもリンク方式に統一すれば差分は発生しなくなる（5a で検討）。
+
+---
+
+## 6. 優先順位、依存関係、PR 分割案
+
+### 6.1 推奨する実施順序
+
+```mermaid
+flowchart TD
+    P0["PR-0 設計書と AGENTS.md 最小版"] --> P1["Phase 1 make doctor"]
+    P1 --> P3a["Phase 3a テスト基盤の安全化"]
+    P3a --> P2a["Phase 2a Claude Code の権限と hook"]
+    P3a --> P5a["Phase 5a 初期化と更新の分離"]
+    P5a --> P3b["Phase 3b 冪等性と起動の統合テスト"]
+    P2a --> P5b["Phase 5b 取得元の固定と検証"]
+    P3b --> P5b
+    P3b --> P4["Phase 4 起動時間の計測と最適化"]
+    P5b --> P6["Phase 6 文書の仕上げ"]
+    P4 --> P6
+```
+
+依存の理由は次のとおりである。
+
+- Phase 1 を最初に置くのは、以降の変更の前後で実環境を比較する手段になるからである。
+- Phase 3a を Phase 2a より前に置くのは、実装担当が `make test` を実行するたびに実 `$HOME` へ deploy が走る状態（T-1）を先に解消するためである。
+- Phase 5a を Phase 3b より前に置くのは、`make init` が全パッケージを更新する状態（I-1）のままでは、冪等性テストの「2 回目は変更なし」が成立しないためである。
+
+### 6.2 PR 分割案
+
+| PR | 内容 | 規模 | 解消する課題 |
+|---|---|---|---|
+| PR-0 | `docs/design/` に設計書を追加。リポジトリ直下に `AGENTS.md` の最小版（テストコマンド、禁止操作、bash 3.2 互換、PR 規約） | 小 | X-2 |
+| PR-1 | Phase 1。`make doctor`（`01-doctor.md`） | 中 | なし（基盤） |
+| PR-2 | Phase 3a-1。`deploy_test.sh` を一時 `HOME` に限定。README の記述と一致させる | 小 | T-1、T-6 |
+| PR-3 | Phase 3a-2。スキップの可視化（スキップ数の集計、CI では必須ツール不足を失敗にする）、実行権限の修正、ShellCheck 判定の修正、`EXCLUSIONS` の整理 | 小 | T-2、T-3、T-4、T-8、D-1 |
+| PR-4 | Phase 3a-3。OS 別テストから環境診断を削除（doctor が引き受け済み）。`.dockerignore` の修正 | 小 | T-5、T-7 |
+| PR-5 | Phase 2a-1。hook の引数渡しを修正（パスを `sh -c` の位置引数で渡す）。空白と特殊文字のテストを追加 | 小 | S-1 |
+| PR-6 | Phase 2a-2。`permissions` の整理（`make` と `git` の許可を列挙型にし、破壊的な操作を ask へ）。sandbox との役割分担を文書化 | 中 | S-2、S-5 |
+| PR-7 | Phase 5a-1。`make init` から `brew update` `brew upgrade` を外し、明示的な更新ターゲットを新設。Brewfile のバックアップを廃止 | 中 | I-1、I-3、I-6 |
+| PR-8 | Phase 5a-2。`make update` の修正（現在のブランチを対象にし、submodule は記録済みコミットに合わせる） | 小 | I-2、I-4 |
+| PR-9 | Phase 3b。コンテナでの冪等性テスト（init を 2 回実行して差分なし）、Neovim のヘッドレス起動、zsh の起動スモークテスト。CI で Ubuntu コンテナだけを定期実行 | 中 | Phase 3.2、3.3、3.5 |
+| PR-10 | Phase 5b。外部スクリプトの取得元をバージョン固定し、可能なものはチェックサムを検証。ツールごとの管理主体の表を作成。fzf などの重複を解消 | 中 | S-3、S-4、R-1 |
+| PR-11 | Phase 4。計測スクリプトと計測結果。目標値を超える場合のみ最適化 | 小〜中 | R-2 |
+| PR-12 | Phase 6。README、`STRUCTURE.md` の全面更新、トラブルシューティング、デッドコードの削除 | 中 | X-1、X-3、R-3、R-4 |
+
+各 PR は、その変更に対応する文書の更新とテストの追加を含める。
+
+### 6.3 改善項目ごとの優先順位
+
+| 優先度 | 項目 |
+|---|---|
+| 高 | PR-1（doctor）、PR-2 と PR-3（テストの安全化）、PR-5（hook）、PR-6（権限）、PR-7（init と更新の分離） |
+| 中 | PR-0、PR-4、PR-8、PR-9、PR-10 |
+| 低 | PR-11、PR-12（ただし各 PR 内での文書更新は必須） |
+
+---
+
+## 7. 共通の設計方針
+
+ロードマップ 3 章の方針に、調査結果から次の規約を追加する。
+
+1. **bash 3.2 互換**：macOS 標準の `/bin/bash` で動くように書く。連想配列、`mapfile`、`${var,,}`、`local -n` を使わない。
+2. **`set -e` に依存しない**：失敗を検出したい操作は終了コードを明示的に調べる。`etc/lib/mise.sh` の書き方を手本にする。
+3. **リンク対象の唯一の定義は Makefile**：テストや doctor が対象一覧を必要とするときは、Makefile から機械可読な形で取得する。一覧を別の場所に書き写さない。
+4. **テストは実環境に触れない**：`$HOME` を使うテストは必ず一時ディレクトリに差し替える。外部コマンドはスタブで置き換える。
+5. **スキップは集計に出す**：前提不足で実行しなかったテストや診断は、成功とは別に数える。
+6. **新しい依存を増やさない**：doctor とテストは bash、make、git、POSIX の基本コマンドだけで動く。jq などがあれば使い、なければその項目をスキップする。
+7. **配置方式はリンクを基本とする**：コピー方式は、対象ツールがリンクを読めない場合に限る。
+8. **メッセージは日本語、コマンド名と識別子は原文**：`etc/lib/mise.sh` 以降の新しいコードに合わせる。
+9. **1 PR 1 目的**：挙動変更を含む PR は、PR の説明に「変更前」「変更後」「移行手順」を書く。
+
+---
+
+## 8. リスクと移行方針
+
+| リスク | 対応 |
+|---|---|
+| doctor が誤検知を出し、信頼されなくなる | FAIL は「リポジトリ管理下の中核が壊れている」場合に限定する。任意ツールの不足は WARN にとどめる（`01-doctor.md` 6 章） |
+| doctor が副作用を持つ | 実行してよいコマンドを許可リストで定義し、スタブによるテストで呼び出しを検証する |
+| `EXCLUSIONS` の変更で既存マシンにリンクが残る | 変更後は `make clean` の対象から外れる。PR の説明と README に削除コマンドを記載する |
+| `make init` から更新を外すことで、更新されない状態が続く | 更新ターゲットを同じ PR で追加し、README の日常操作に記載する |
+| 権限を絞りすぎて Claude Code の作業が頻繁に止まる | 読み取り系と `make test` `make doctor` `make deploy` は自動許可のまま残す。ask にするのは破壊的な操作に限る。1 週間使って ask の発生頻度を確認してから確定する |
+| 設計書とコードが乖離する | 各 Phase の開始時に、その時点の最新コミットで詳細設計を作り直す。本書の課題一覧には根拠の行番号を残してあるため、再調査の起点にできる |
+
+---
+
+## 9. テスト戦略
+
+| 層 | 対象 | 実行場所 | 現状 | 追加するもの |
+|---|---|---|---|---|
+| 静的解析 | ShellCheck、`zsh -n`、`bash -n`、PowerShell の構文 | PR ごと | あり（T-3、T-4 の問題あり） | スキップの可視化、判定の修正 |
+| Unit | `etc/lib/*.sh` の関数、zsh 関数 | PR ごと | `mise_config_test.sh` `mosh_test.sh`（`ob_test.sh` は未実行） | `link_state`、doctor の結果集計 |
+| 擬似環境 | 一時 `HOME` とスタブでの deploy、doctor | PR ごと | `deploy_test.sh` `unit6` のみ | doctor の正常系、異常系、未対応 OS |
+| コンテナ | 初回セットアップ、2 回目の実行、起動確認 | 週次と手動 | 手元専用 | Ubuntu のみ CI で定期実行 |
+| 実環境 | 実マシンの状態 | 手元 | OS 別テストが代用している | `make doctor` に一本化 |
+
+ネットワークに依存するテスト（`redirect_test.sh`）は PR ごとの実行から外したままにする。
+
+---
+
+## 10. 今回は実施しない項目とその理由
+
+| 項目 | 理由 |
+|---|---|
+| `make doctor-json` | 利用者が現時点でいない。結果を一箇所で整形する構造にしてあるため、必要になったときに出力形式を足せる |
+| doctor の自動修復（`--fix`） | 診断と修復の分離という方針に反する。修復は `make deploy` と `make init` が担う |
+| PowerShell 版の doctor | 判断事項 1 の推奨が A であるため |
+| Git 設定の変更（Phase 2.2） | PR #63 で見直し済みで、残る設定に変更すべきものが見当たらない。各設定の判断理由を `.gitconfig` のコメントと文書に残すだけにする |
+| シークレット検出ツールの導入（Phase 2.4） | 公開リポジトリでは GitHub の secret scanning と push protection が使える。ローカルの hook を増やすより、その有効化を確認するほうが保守コストが低い |
+| tmux のキーバインド、zsh の補完、mise の優先順位の統合テスト（Phase 3.3、3.4、3.6 の一部） | 検証対象の大半が上流ツールの挙動であり、設定の誤りは起動スモークテストと doctor で検出できる |
+| `windows-latest` での CI（Phase 3.7） | 判断事項 1 の推奨が A であるため。構文チェックはコンテナの `pwsh` で足りる |
+| 全ツールのバージョン固定、mise の lockfile（Phase 5.2） | グローバルな CLI ツールは最新を使う運用のほうが実態に合う。固定は外部スクリプトの取得元、Actions、submodule、Neovim プラグインに限る。mise の lockfile はグローバル設定での挙動を Phase 5b の開始時に確認してから判断する |
+| 完全なロールバック機構（Phase 5.4） | Homebrew は旧バージョンへの復帰を公式には支援しない。ツールごとの復旧手順を文書に書くにとどめる |
+| zsh の非同期初期化や遅延読み込み（Phase 4.3） | 計測結果が出るまで着手しない |
+
+---
+
+## 11. Phase 2 以降の概要設計
+
+各 Phase の詳細設計は、開始時点の最新コードを基準に作成する。
+ここでは方針だけを示す。
+
+### Phase 2a Claude Code の権限と hook
+
+- hook は、パスを標準入力から `jq` で取り出したあと、`sh -c '...' _ "$path"` の形で位置引数として渡す。hook の本体が長くなる場合は `claude/hooks/` にスクリプトとして置き、テストを書く。
+- `permissions` の評価順は deny、ask、allow の順で、先に一致した規則が結果を決める。この仕様に合わせて、`Bash(make *)` を残したまま `Bash(make uninstall*)` と `Bash(make install*)` を ask に、`Bash(git reset --hard*)` `Bash(git clean*)` などを ask に追加する方式を第一候補とする。
+- sandbox の `denyRead` は Bash とその子プロセスに効き、組み込みの Read ツールには効かない。現在の二重定義は正しいので維持し、その理由を文書に書く。
+- 設定値は、Phase 開始時に公式ドキュメントの最新仕様で検証する。
+
+### Phase 3a テスト基盤の安全化
+
+- `deploy_test.sh` の `unit1` から `unit5` を一時 `HOME` で実行する。
+- テストランナーに「スキップ」を成功と別に数える仕組みを入れる。`CI=true` のときは、ShellCheck と zsh の不足を失敗にする。
+- 実行権限の有無でテストを飛ばす仕様をやめ、`*_test.sh` はすべて `bash` で実行する。
+
+### Phase 5a 初期化と更新の分離
+
+- `make init` は「不足しているものを入れる」だけにする。
+- 更新は新しいターゲットに分ける。名前は既存の `make update`（リポジトリの更新）と衝突しないよう、`make upgrade`（ツールの更新）を候補とする。
+- 更新の前後に `make doctor` を実行する手順を README に書く。
+
+### Phase 3b 冪等性と起動の統合テスト
+
+- コンテナで `make deploy && make init` を 2 回実行し、2 回目の前後で `$HOME` とリポジトリに差分がないことを確認する。
+- Neovim は `nvim --headless` で起動し、エラーメッセージの有無を `v:errmsg` と終了コードで判定する。
+- zsh は `zsh -i -c exit` の標準エラーが空であることを確認する。
+
+### Phase 5b 取得元の固定と検証
+
+- 外部インストーラはコミットまたはバージョンを固定する。固定が難しいもの（Homebrew のインストーラ）は、その理由と残るリスクを文書に書く。
+- ツールごとに「どこから入るか、誰が管理するか、どう更新するか」の表を作り、重複を 1 経路に寄せる。
+
+### Phase 4 起動時間
+
+- `zsh -i -c exit` を `hyperfine`（なければ `time` の繰り返し）で計測するスクリプトを `etc/` に置く。
+- 対話シェルの起動が 300 ms を超える場合に限り、`zprof` で上位の要因を特定して対処する。300 ms は暫定値で、計測後に見直す。
+
+### Phase 6 文書
+
+- README は導入と日常操作、`STRUCTURE.md` は構成、`docs/` は設計と手順に役割を分ける。
+- `AGENTS.md` を正とし、リポジトリ直下の `CLAUDE.md` からはそれを参照する方式を候補とする。各ツールの読み込み仕様は Phase 開始時に確認する。
+
+---
+
+## 12. 追加の改善提案
+
+- `make help` を、ターゲット横のコメントから自動生成する形にする。現在は手書きで、ターゲットの追加時に更新漏れが起きる。
+- `etc/install` の関数群を `etc/lib/vital.sh` と共通化するか、インストーラに必要な最小限だけに削る。
+- `make uninstall` に確認を入れる。
+- macOS の `zsh.sh` と `macos_defaults.sh` が番号なしで自動実行される点を見直す。`macos_defaults.sh` は `killall` を含むため、明示的なターゲットに分ける。

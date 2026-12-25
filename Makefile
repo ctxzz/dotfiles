@@ -38,6 +38,8 @@ help:
 	@echo "make deploy			#=> Create symlink to home directory"
 	@echo "make init			#=> Setup environment settings"
 	@echo "make test			#=> Test dotfils and init scripts"
+	@echo "make doctor			#=> Diagnose this machine (read-only; DOCTOR_ARGS=\"--only mise --deep\")"
+	@echo "make doctor-verbose		#=> Same as doctor, with details"
 	@echo "make test-container              #=> Test in Podman container (default: OS=ubuntu)"
 	@echo "make test-container OS=ubuntu   #=> ubuntu / fedora / arch / macos / windows"
 	@echo "make test-container-full OS=... #=> Same + make init (package install)"
@@ -75,6 +77,20 @@ init:
 
 test:
 	@DOTPATH=$(DOTPATH) bash $(DOTPATH)/etc/test/test.sh
+
+doctor:
+	@DOTPATH=$(DOTPATH) bash $(DOTPATH)/etc/doctor/doctor.sh $(DOCTOR_ARGS)
+
+doctor-verbose:
+	@DOTPATH=$(DOTPATH) bash $(DOTPATH)/etc/doctor/doctor.sh --verbose $(DOCTOR_ARGS)
+
+# deploy が張るリンクの機械可読な一覧（doctor / テスト用）。
+# 1 行 1 件: KIND<TAB>SRC<TAB>DST。KIND は file または skill。
+list-links:
+	@$(foreach val, $(DOTFILES), printf 'file\t%s\t%s\n' '$(abspath $(val))' '$(HOME)/$(val)';)
+	@$(foreach f, $(CLAUDE_FILES), printf 'file\t%s\t%s\n' '$(abspath claude/$(f))' '$(HOME)/.claude/$(f)';)
+	@$(foreach d, $(CLAUDE_SKILLS), printf 'skill\t%s\t%s\n' '$(abspath $(d))' '$(HOME)/.claude/skills/$(notdir $(patsubst %/,%,$(d)))';)
+	@printf 'file\t%s\t%s\n' '$(abspath nvim)' '$(HOME)/.config/nvim'
 
 lint-fix:
 	@DOTPATH=$(DOTPATH) bash $(DOTPATH)/etc/test/shellcheck_fix.sh

@@ -8,6 +8,8 @@ list_shellcheck_targets() {
     for f in \
         "$DOTPATH"/etc/install \
         "$DOTPATH"/etc/lib/*.sh \
+        "$DOTPATH"/etc/doctor/*.sh \
+        "$DOTPATH"/etc/doctor/checks/*.sh \
         "$DOTPATH"/etc/init/*.sh \
         "$DOTPATH"/etc/init/osx/*.sh \
         "$DOTPATH"/etc/init/linux/*.sh \
