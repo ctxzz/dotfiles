@@ -1,0 +1,728 @@
+# Phase 3a-0 設計：デプロイ対象の明示化と `~/.claude` の保護
+
+| 項目 | 内容 |
+|---|---|
+| 版 | 第 3 版（Codex の設計レビューで承認済み。承認時の申し送り 4 点を反映） |
+| 基準 | `master` @ `6e0e520`（PR #65 マージ後） |
+| 調査時点のコード | `feat/doctor` @ `ac28ad2`。行番号はこの時点のもの |
+| 位置づけ | `00-roadmap.md` の Phase 3a に先行する修正。課題 D-1、T-1、判断事項 2 を同時に解消する |
+| 規模 | PR 1 本。Makefile、共通関数 1 つ、doctor の診断 1 件、テスト、文書 |
+
+第 2 版からの変更は、レビューで見つかった安全上の問題への対処に限っている。
+設計の骨格（対象の明示、5 つの状態、`uninstall` の順序）は変えていない。
+
+- `uninstall` の中止の条件を単純にした（3.5 節）。
+- テストから make を呼ぶ方法と、`uninstall` を実行するテストの安全条件を改めた（4.1 節、4.2 節）。
+- `deploy_test.sh` の隔離で、削除対象を固定の変数で持つようにした（3.7 節）。
+- 移行手順を、対話シェルの設定に依存しない 1 つのスクリプトにまとめた（5 章）。
+
+---
+
+## 1. 問題
+
+### 1.1 実機で確認した事実
+
+2026-12-24 に、セットアップ済みの Mac で次の状態を確認した。
+
+```text
+$ ls -ld ~/.claude
+lrwxr-xr-x  ...  /Users/<user>/.claude -> /Users/<user>/.dotfiles/.claude
+$ ls -A ~/.dotfiles/.claude | wc -l
+31
+```
+
+`~/.claude` はリポジトリ内の `.claude/` へのリンクであり、Claude Code の実行時の状態（会話履歴、プロジェクトごとの記録、ローカル設定など 31 項目）がリポジトリの作業ツリーの中にある。
+リポジトリは `.claude/` を追跡しておらず、`.gitignore` 13 行目で除外している。
+`make doctor` はこのリンクを「正常」と判定した（リンク 28 件のうちの 1 件）。
+
+### 1.2 原因
+
+`Makefile` 2–4 行目は、デプロイ対象を作業ツリーのワイルドカードで決めている。
+
+```make
+CANDIDATES := $(wildcard .??*) bin
+EXCLUSIONS := .DS_Store .git .gitmodules .travis.yml .cursor .config
+DOTFILES   := $(filter-out $(EXCLUSIONS), $(CANDIDATES))
+```
+
+このため、追跡されていないものを含め、リポジトリ直下にあるドットで始まる名前がすべて `$HOME` へのリンク対象になる。
+`Makefile` 6–9 行目のコメントは「`~/.claude` は実ディレクトリのまま、項目単位でリンクする」という設計を説明しているが、`.claude` が `EXCLUSIONS` に無いため、リポジトリ直下に `.claude/` があるマシンではこの設計が成立しない。
+
+### 1.3 起こりうる被害
+
+| 番号 | 状況 | 結果 | 確認の程度 |
+|---|---|---|---|
+| 1 | `~/.claude` がリポジトリ内へのリンクである状態で `make uninstall` を実行する | `rm -rf $(DOTPATH)` により Claude Code の状態がすべて消える | コードから確認 |
+| 2 | 同じ状態で `make clean` を実行する | `~/.claude` のリンクが削除され、Claude Code が状態を参照できなくなる | コードから確認 |
+| 3 | 同じ状態でリポジトリに対して `git clean -fdx` や `git clean -fdX` など、除外対象のディレクトリを削除する操作を実行する | `.claude/` の実行時の状態が失われる | レビュー担当が dry-run（`git clean -ndX`）で確認 |
+| 4 | `~/.claude` が実ディレクトリのマシンで、リポジトリ直下に `.claude/` ができたあとに `make deploy` を実行する | `~/.claude` が `~/.claude.bak.<timestamp>` に退避され、リポジトリの `.claude` へのリンクに置き換わる | レビュー担当が Linux の隔離環境で再現 |
+| 5 | リポジトリ直下に `.env` `.venv` `.vscode` があるときに `make deploy` を実行する | それらが `$HOME` にリンクされ、`$HOME` の同名の実体は退避される | レビュー担当が Linux の隔離環境で再現 |
+| 6 | `~/.claude` がリポジトリの `claude/`（ドットなし）へのリンクである状態で `make deploy` を実行する | 追跡対象の `claude/settings.json` が自分自身へのリンクに置き換わり、元のファイルは `.bak.<timestamp>` に退避される | レビュー担当が Linux の隔離環境で再現 |
+
+- 3 について、`claude/settings.json` は `Bash(git *)` を自動許可している。Claude Code がこの操作を確認なしで実行するかどうかは、Claude Code 側の安全判定にも依存するため断定しない。
+- 4 は、Claude Code をこのリポジトリで使うだけで条件が揃う。Claude Code はプロジェクト用の設定をリポジトリ直下の `.claude/` に書くことがあるためである。
+- macOS の実機では、4 から 6 を再現していない。
+
+### 1.4 関連する既知の課題
+
+- D-1：`.dockerignore` `.github` `.gitignore` が `$HOME` にリンクされる。`EXCLUSIONS` には存在しない `.travis.yml` `.cursor` が残っている。
+- 判断事項 2：上の 3 つを対象から外すかどうか（推奨は「外す」）。
+- T-1：`make test` が実 `$HOME` に `make deploy` を実行する。
+
+D-1 と判断事項 2 は原因が同じである。
+T-1 は、この PR の検証で実装担当と利用者が `make test` を実行するたびに実 `$HOME` へ deploy が走るため、同時に解消する。
+
+---
+
+## 2. 目的とスコープ
+
+### 2.1 目的
+
+- デプロイ対象を、作業ツリーの状態に左右されない明示的な一覧にする。
+- `~/.claude` がリポジトリ内を指している状態で、`deploy` `clean` `uninstall` がデータを壊さないようにし、`make doctor` がその状態を検出できるようにする。
+- 既存マシンを安全に移行する手順を用意する。
+
+### 2.2 スコープ
+
+- `Makefile` の `DOTFILES` の定義、`deploy` `clean` `uninstall` の保護
+- `etc/lib/link.sh` への関数の追加
+- doctor の診断 1 件の追加
+- `etc/test/deploy_test.sh` の一時 `HOME` への隔離
+- テストの追加
+- `README.md` への移行手順の追記
+
+### 2.3 スコープ外
+
+- 移行の自動化（`make migrate-claude` のようなターゲット）。移行は利用者が手順に従って手で行う
+- `git clean` に対する保護。Makefile では制御できないため、文書での注意にとどめる
+- `$HOME` に空白を含む場合の `make deploy` の修正（課題 D-4）
+- Claude Code の権限設定の変更（Phase 2a）
+- デプロイ専用ディレクトリへの構成変更や、外部のマニフェストファイルの導入
+
+---
+
+## 3. 設計
+
+### 3.1 デプロイ対象の決め方の比較
+
+| 案 | 内容 | 利点 | 欠点 |
+|---|---|---|---|
+| A | `EXCLUSIONS` に `.claude` などを追加する | 変更が 1 行 | 除外漏れが再発する。新しい名前（`.env` `.venv` `.idea` など）ができるたびに同じ問題が起きる |
+| B | `DOTFILES` を明示的な一覧にする。追跡対象との食い違いはテストで検出する | 作業ツリーに何ができても対象が変わらない。対象が Makefile を読めば分かる | ドットファイルを追加するたびに Makefile の編集が必要 |
+| C | `git ls-files` から直下の名前を求める | 追跡対象と自動で一致する | `.git` が無い導入方法（tarball）で動かない。対象外のものの除外一覧は結局必要 |
+| D | デプロイ専用のディレクトリ（`home/`）を設け、その中だけを対象にする | 構造が分かりやすい | ファイルの移動と参照先の変更が広範囲に及ぶ |
+| E | 対象を外部のマニフェストファイルに書く | 複数のツールから参照できる | `make list-links` がすでに同じ役割を果たしている |
+
+**B を採用する。**
+デプロイは `$HOME` の実体を退避しうる操作であり、対象は「置いてあるもの全部」ではなく「意図して選んだもの」であるべきだからである。
+対象は 9 個で、増減はまれである。
+
+### 3.2 Makefile の対象の定義
+
+```make
+# $HOME へリンクするもの。作業ツリーのワイルドカードでは決めない。
+# 追跡されていないもの（.claude/ や .env など）が $HOME にリンクされるのを防ぐためである。
+# 直下にドットで始まるファイルを追加したら、ここか NOT_DEPLOYED のどちらかに書く
+# （etc/test/deploy_test.sh が食い違いを検出する）。
+DOTFILES := .bash_profile .bashrc .gitconfig \
+            .tmux .tmux.conf \
+            .zsh .zshenv .zshrc \
+            bin
+
+# 直下にあるが $HOME へはリンクしないもの。
+NOT_DEPLOYED := .config .dockerignore .github .gitignore .gitmodules
+```
+
+- `CANDIDATES` と `EXCLUSIONS` は削除する。
+- `.config` は現在も対象外であり、扱いは変わらない（`nvim` と mise は個別にリンクしている）。
+- `NOT_DEPLOYED` は Makefile のレシピでは使わない。新しいドットファイルを追加したときに、分類を忘れていないかを CI で確認するための宣言である。テストから読めるよう、次のターゲットを追加する。
+
+```make
+# テスト用。$HOME へリンクしない直下の名前を 1 行 1 件で出力する。
+list-not-deployed:
+	@$(foreach val, $(NOT_DEPLOYED), printf '%s\n' '$(val)';)
+
+# テスト用。uninstall が削除の対象にする DOTPATH を出力する。
+print-dotpath:
+	@printf '%s\n' '$(DOTPATH)'
+```
+
+### 3.3 `~/.claude` の状態の分類
+
+`etc/lib/link.sh` に、次の関数を追加する。
+既存の `link_state` はリンク元と配置先の一致を調べる関数であり、「あるディレクトリの配下かどうか」は別の関数にする。
+
+```text
+claude_home_state PATH REPO
+```
+
+`PATH`（通常は `$HOME/.claude`）の状態を、標準出力に 1 語で返す。
+ファイルシステムを変更しない。
+戻り値は常に 0 である。
+
+| 出力 | 条件（上から順に判定） |
+|---|---|
+| `dir` | リンクではない実ディレクトリ |
+| `broken` | リンクではない実ファイル。または、リンクで、たどった先がディレクトリでない（存在しない場合を含む） |
+| `absent` | 存在しない |
+| `inside` | リンクで、たどった先の物理パスが `REPO` の物理パスと同じか、その配下 |
+| `outside` | リンクで、たどった先の物理パスが `REPO` の外 |
+
+物理パスは `cd -P` と `pwd -P` で求める。
+`readlink` の文字列を比較しないのは、相対リンク、`..` を含むリンク、多段のリンクを正しく扱うためである。
+配下かどうかは、両方の物理パスの末尾に `/` を付けたうえで前方一致を調べる。
+`/` を付けるのは、`~/.dotfiles-backup/.claude` を `~/.dotfiles` の配下と誤判定しないためである。
+
+参考実装を示す。
+設計担当とレビュー担当がそれぞれ bash 5.2 で、絶対リンク、相対リンク、`..` を含むリンク、多段リンク、循環リンク、類似名のディレクトリ、壊れたリンク、ファイルへのリンク、空白を含む `HOME` を試し、表のとおりに分類されることを確認した。
+macOS 標準の bash 3.2 では未確認であり、CI で確かめる。
+
+```bash
+claude_home_state() {
+    local path="$1" repo="$2" phys repo_phys
+    if [ ! -L "$path" ]; then
+        if [ -d "$path" ]; then echo dir
+        elif [ -e "$path" ]; then echo broken
+        else echo absent
+        fi
+        return 0
+    fi
+    if [ ! -d "$path" ]; then echo broken; return 0; fi
+    phys="$(unset CDPATH; cd -P "$path" 2>/dev/null && pwd -P)" || { echo broken; return 0; }
+    repo_phys="$(unset CDPATH; cd -P "$repo" 2>/dev/null && pwd -P)" || { echo broken; return 0; }
+    case "$phys/" in
+        "$repo_phys"/*) echo inside ;;
+        *) echo outside ;;
+    esac
+}
+```
+
+`inside` は、リポジトリの `.claude/` を指す場合と `claude/`（ドットなし）を指す場合を区別しない。
+どちらの場合も「Claude 関連のリンクを張らない、消さない」という同じ扱いで安全になるためである（3.4 節）。
+
+この関数が調べるのは `PATH` 自体の状態だけである。
+`~/.claude` が実ディレクトリで、その中の `skills` だけがリポジトリ内へのリンクになっている、といった配下の状態は調べない（`skills` は既存の DOT-04 が調べる）。
+
+Makefile からは、`bash` でこのファイルを読み込んで呼び出す。
+make の既定のシェルは `/bin/sh` であり、Ubuntu では bash ではないためである。
+
+### 3.4 状態ごとの動作
+
+| 状態 | `make deploy` | `make clean` | `make uninstall` | doctor（DOT-07） |
+|---|---|---|---|---|
+| `dir` | 通常どおり | 通常どおり | 続行 | PASS |
+| `absent` | `~/.claude/skills` を作って通常どおり | 通常どおり | 続行 | SKIP |
+| `inside` | 警告を表示し、Claude 関連の処理を飛ばして続行 | メッセージを表示し、Claude 関連の処理を飛ばして続行 | 中止 | WARN |
+| `outside` | 通常どおり（リンクの先に項目単位のリンクを張る） | 通常どおり | 続行 | PASS。INFO でリンク先を表示 |
+| `broken` | 警告を表示し、Claude 関連の処理を飛ばして続行 | メッセージを表示し、Claude 関連の処理を飛ばして続行 | 中止 | WARN |
+
+「Claude 関連の処理」とは、`~/.claude/skills` の作成と、`CLAUDE_FILES` と `CLAUDE_SKILLS` のリンクの作成または削除を指す。
+`DOTFILES` と `nvim` の処理は、どの状態でも通常どおり行う。
+`make uninstall` の列は `~/.claude` の状態だけによる判定であり、これに加えて、リポジトリの `.claude/` が空でなければ、どの状態でも中止する（3.5 節）。
+
+`inside` で Claude 関連の処理を飛ばす理由は次のとおりである。
+
+- リポジトリの `claude/` を指している場合、項目単位のリンクを張ると、追跡対象のファイルが自分自身へのリンクに置き換わる（1.3 節の 6）。
+- リポジトリの `.claude/` を指している場合、リンクを張っても壊れはしないが、状態を 2 つに分けると動作の説明とテストが増える。既存のリンクは残るため、移行までの間も Claude Code は動く。
+
+`deploy` を中止せずに続行するのは、既存マシンでシェルや Git の設定の更新まで止めないためである。
+
+`deploy` が `inside` のときに表示するメッセージを示す。
+
+```text
+warning: ~/.claude がリポジトリ内（<物理パス>）を指しています。
+         Claude Code の設定と skill のリンクは更新しません。
+         README の「~/.claude の移行」を参照してください。
+```
+
+`broken` のときは 1 行目を「~/.claude が壊れたリンク、またはディレクトリではありません。」に変える。
+
+### 3.5 `make uninstall` の保護
+
+現在の定義は `uninstall: clean` であり、make は依存先の `clean` を先に実行する。
+保護の確認をレシピに足すだけでは、リンクを削除したあとで中止することになる。
+そこで、`clean` を依存先から外し、次の順序にする。
+
+```text
+make uninstall
+    ↓
+保護の確認（何も変更しない）
+    ├── 中止の条件に当たる → メッセージを表示して終了コード 1
+    └── 当たらない
+          ↓
+       $(MAKE) clean
+          ↓
+       rm -rf $(DOTPATH)
+```
+
+中止の条件は次の 3 つである。
+
+| 条件 | 理由 |
+|---|---|
+| `claude_home_state` が `inside` | 削除すると Claude Code の状態が消える |
+| `claude_home_state` が `broken` | リンク先を確認できず、安全かどうか判断できない |
+| `$(DOTPATH)/.claude` が存在し、空でない（`~/.claude` の状態によらない） | Claude Code の状態がリポジトリ内に残っている可能性がある |
+
+3 つ目の条件を `~/.claude` の状態によらず適用するのは、次の経路を塞ぐためである。
+移行が途中で止まって状態がリポジトリ内に残り、そのあと Claude Code が起動して新しい `~/.claude/` を作ると、`~/.claude` は実ディレクトリになる。
+`~/.claude` の状態だけを見る判定では、この場合にリポジトリ内の古い状態を見逃す。
+
+「空でない」の判定には、ドットで始まる名前と、壊れたリンクも含める。
+`.claude/` を読み取れない場合は、安全かどうかを確認できないため中止する。
+
+この条件により、プロジェクト用の設定がリポジトリ直下の `.claude/` にあるだけのマシンでも、`make uninstall` は中止される。
+`uninstall` はまれにしか実行しない破壊的な操作であり、利用者が中身を確かめて移動または削除する手間は許容する。
+
+3 つ目の条件に当たった場合のメッセージを示す。
+
+```text
+error: <DOTPATH>/.claude にデータがあります。
+       Claude Code の状態である可能性があります。
+       必要なら ~/.claude へ移動し、不要なら削除してから、もう一度実行してください。
+```
+
+この条件を無視して続行するオプションは設けない。
+利用者が `.claude/` を自分で移動または削除すれば続行できるため、および強制のオプションは誤用の経路になるためである。
+
+レシピは、保護の確認、`$(MAKE) clean`、削除を、それぞれ独立した行にする。
+`$(MAKE)` を含む行は `make -n` でも実行されるため、その行に他のコマンドを同居させない。
+前の行が失敗したら後の行は実行されない、という make の通常の動作に任せる。
+削除の対象は引用符で囲む（`rm -rf "$(DOTPATH)"`）。
+
+保護の判定は、`make uninstall` を実行しなくてもテストできるよう、`etc/lib/link.sh` の関数にする。
+
+```text
+uninstall_guard HOME_DIR REPO
+```
+
+続行してよければ 0 を返し、中止すべきなら理由を標準エラーに出力して 1 を返す。
+`make uninstall` 全体の終了コードは、中止の場合は make の規則により 2 になる。
+ファイルシステムを変更しない。
+
+### 3.6 doctor の診断
+
+`etc/doctor/checks/20_dotfiles.sh` の DOT-04（`~/.claude/skills` が実ディレクトリである）の前に、次の診断を追加する。
+
+| ID | 診断 | 状態ごとの結果 | 対処方法の表示 |
+|---|---|---|---|
+| DOT-07 | `claude_home_state "$HOME/.claude" "$DOTPATH"` | `dir`：PASS。`absent`：SKIP（理由「Claude Code が未使用」）。`inside`：WARN（DETAIL に物理パス）。`broken`：WARN。`outside`：PASS とし、INFO でリンク先を表示 | `inside`：「Claude Code の状態がリポジトリの中にあります。README の「~/.claude の移行」を参照してください」。`broken`：「~/.claude のリンク先を確認してください」 |
+
+`inside` はデータを失うおそれがある状態であり、移行を勧める。
+FAIL ではなく WARN とするのは、既存マシンで診断を続けられるようにするためである。
+この状態では Claude 関連のリンク操作は `deploy` と `clean` が抑止する。
+
+`inside` と `broken` の場合、DOT-03 のうち `~/.claude/` 配下のリンクの判定と DOT-04 は、1 件の SKIP にまとめる（理由「~/.claude の状態を先に解消してください」）。
+`deploy` がこれらのリンクを張らないため、欠落を FAIL として報告しても `make deploy` では解消できないからである。
+
+`01-doctor.md` の 12.2 節にこの内容を追加する。
+
+### 3.7 `deploy_test.sh` の隔離
+
+`etc/test/deploy_test.sh` の冒頭で、`HOME` を一時ディレクトリに差し替える。
+
+```bash
+# 実 HOME に触れない。このファイルのテストはすべて一時 HOME に対して実行する。
+# 削除の対象は、あとから変わらない専用の変数で持つ（$HOME を直接消さない）。
+TEST_HOME="$(mktemp -d)" || exit 1
+readonly TEST_HOME
+export HOME="$TEST_HOME"
+
+cleanup_deploy_test() {
+    if [ -n "$TEST_HOME" ] && [ -d "$TEST_HOME" ]; then
+        rm -rf "$TEST_HOME"
+    fi
+}
+trap cleanup_deploy_test EXIT
+```
+
+- 既存の `unit1` から `unit5` は、実リポジトリを対象に、差し替え後の `HOME` に対して `make deploy` とリンクの確認を行う。テストの内容は変えない。
+- 既存の `unit6` は自前の一時 `HOME` を使っている。make の呼び出しだけを 4.1 節の `run_make` に置き換える。
+- 既存の `ERR` と `INT` の `trap` は別のイベントであり、そのまま残す。
+- make の呼び出しは、すべて 4.1 節の `run_make` を通す。`make HOME=/some/path test` のように起動された場合、コマンドラインの変数が子の make に伝わり、シェルで設定した `HOME` より優先されるためである。
+- `README.md` の「`make test` は read-only」という説明が、この変更で事実になる。
+
+この変更で課題 T-1 を解消する。
+
+### 3.8 `list-links` と `make list` への影響
+
+`list-links` は `DOTFILES` を参照しているため、定義の変更だけで出力が変わる。
+追跡ファイルだけのリポジトリでは 27 行から 24 行になる（`.dockerignore` `.github` `.gitignore` の 3 行が消える）。
+doctor とそのテストに、件数を決め打ちしている箇所があれば修正する。
+
+`make list` は、ワイルドカードの結果ではなく `DOTFILES` を表示するようになる。
+
+---
+
+## 4. テスト
+
+### 4.1 方針
+
+テストごとの対象を示す。
+
+| テスト | リポジトリ | `HOME` |
+|---|---|---|
+| 既存の `deploy_test.sh` `unit1` から `unit6` | 実リポジトリ | 一時 `HOME` |
+| D-01 から D-04（対象の定義） | 実リポジトリ（読み取りだけ） | 使わない |
+| S-01 から S-16（`claude_home_state`） | 一時ディレクトリ | 一時 `HOME` |
+| D-05 から D-11（`deploy` と `clean`） | fixture | 一時 `HOME` |
+| U-01 から U-10（`uninstall`） | fixture | 一時 `HOME` |
+| R-01 から R-05（doctor） | 実リポジトリ（読み取りだけ） | 一時 `HOME` |
+
+- **fixture** は、一時ディレクトリに作る最小構成のリポジトリである。実リポジトリの `Makefile` と `etc/lib/` をコピーし、`DOTFILES` の各名前、`claude/CLAUDE.md`、`claude/settings.json`、`claude/ai.env`、`claude/skills/sample/SKILL.md`、`nvim/` を空のファイルまたはディレクトリとして作る。実リポジトリの追跡外のファイル、submodule、`.git` は含めない。
+- リポジトリ直下にファイルを作るテストと、`clean` `uninstall` を実行する新規のテストは、fixture だけを対象にする。
+- テストから make を呼ぶときは、必ず次の関数を通す。環境変数を引き継がず、`HOME` を make のコマンドラインでも指定する。
+
+```bash
+# run_make REPO HOME_DIR ARGS...
+run_make() {
+    local repo="$1" home="$2"; shift 2
+    env -i PATH="$PATH" HOME="$home" make -s --no-print-directory -C "$repo" HOME="$home" "$@"
+}
+```
+
+- `claude_home_state` と `uninstall_guard` は、make を介さずに関数を直接呼ぶテストを主とする。状態の組み合わせは表形式（状態の作り方と期待値の一覧を 1 つのループで回す）で書く。
+- 「変化が無い」ことの確認に `ls -lR` を使わない。ドットで始まる名前を列挙しないためである。確認は、対象のリンクの `readlink` の値、目印のファイルの `cmp`、`find` による一覧（ドットで始まる名前を含む）の比較で行う。
+
+### 4.2 `uninstall` を実行するテストの安全条件
+
+`make uninstall` は `rm -rf "$(DOTPATH)"` を実行する。
+`make uninstall` を実行する前に、テストは次のすべてを確認する。
+1 つでも満たさなければ、`make uninstall` を実行せずにテストを失敗させる。
+
+1. fixture の物理パスが、テストが `mktemp -d` で作ったディレクトリの配下である。
+2. fixture の物理パスが、実リポジトリ（`$DOTPATH`）の物理パスと異なり、互いに配下でもない。
+3. `HOME` が、テストが `mktemp -d` で作った別のディレクトリである。
+4. `run_make <fixture> <HOME> print-dotpath` の出力が、fixture の物理パスと一致する。これにより、削除の対象になる `DOTPATH` を直接確かめる。
+5. `run_make <fixture> <HOME> list-links` の出力の全行で、SRC（2 列目）が fixture の物理パスの配下であり、DST（3 列目）が一時 `HOME` の配下である。これにより、リンク元と配置先を確かめる（`list-links` は `DOTPATH` を参照しないため、4 の代わりにはならない）。
+6. `make uninstall` は `run_make` を通して実行する。
+
+`make -n`（実行せずにコマンドを表示する）は、安全性の確認に使わない。
+`$(MAKE)` を含むレシピ行は `-n` でも実行されるためである。
+
+これらの条件は、保護の実装に誤りがあっても削除の対象が fixture に限られるようにするためのものである。
+ただし、Makefile の `DOTPATH` の求め方そのものが壊れる、といった実装の誤りまでは防げない。
+そこで、削除が実際に成功することを確かめるテスト（U-10）は、使い捨ての環境である CI でだけ実行する（環境変数 `CI` が `true` のとき）。
+それ以外の環境では、SKIP と表示して成功とする。
+CI でも、上の安全条件は省略しない。
+
+### 4.3 対象の定義
+
+| ID | 内容 | 期待 |
+|---|---|---|
+| D-01 | 実リポジトリの `make -s list-links` の出力 | `.claude` `.gitignore` `.github` `.dockerignore` `.gitmodules` `.config` `.git` を DST の末尾に持つ行が無い。`.zshrc` `bin` `claude/settings.json` `nvim` の行がある |
+| D-02 | `git ls-files` から求めた直下のドットで始まる名前の集合と、`DOTFILES`（`bin` を除く）と `make -s list-not-deployed` の和集合 | 一致する。`.git` が無い環境では SKIP と表示して成功 |
+| D-03 | `DOTFILES` と `NOT_DEPLOYED` の共通部分 | 空である |
+| D-04 | `DOTFILES` の各名前が実リポジトリに存在する | すべて存在する |
+
+### 4.4 `claude_home_state`
+
+| ID | 状態の作り方 | 期待 |
+|---|---|---|
+| S-01 | 存在しない | `absent` |
+| S-02 | 実ディレクトリ | `dir` |
+| S-03 | 実ファイル | `broken` |
+| S-04 | `REPO/.claude` への絶対リンク | `inside` |
+| S-05 | `REPO/claude` への絶対リンク | `inside` |
+| S-06 | `REPO` そのものへのリンク | `inside` |
+| S-07 | `REPO/.claude` への相対リンク | `inside` |
+| S-08 | `..` を含むパスで `REPO/.claude` を指すリンク | `inside` |
+| S-09 | `REPO/.claude` を指す別のリンクへのリンク（多段） | `inside` |
+| S-10 | `REPO` と名前の前半が同じ別のディレクトリ（`REPO-backup/.claude`）へのリンク | `outside` |
+| S-11 | リポジトリ外のディレクトリへのリンク | `outside` |
+| S-12 | 存在しないパスへのリンク | `broken` |
+| S-13 | ファイルへのリンク | `broken` |
+| S-14 | S-04 を、空白を含む `HOME` で行う | `inside` |
+| S-15 | 互いを指し合う循環リンク | `broken` |
+| S-16 | 各状態で、実行の前後にディレクトリの内容が変わらない | 変化なし |
+
+### 4.5 `deploy` と `clean`
+
+| ID | 内容 | 期待 |
+|---|---|---|
+| D-05 | fixture の直下に `.claude/` `.env` `.venv/` `.vscode/` を作り、空の一時 `HOME` に `make deploy` を実行する | 一時 `HOME` に `.env` `.venv` `.vscode` が無い。`~/.claude` は実ディレクトリで、その中に `CLAUDE.md` `settings.json` `skills/sample` のリンクがある |
+| D-06 | D-05 の fixture で、一時 `HOME` に実体の `.env`、`.venv/`、`.vscode/`、`.claude/`（それぞれ目印のファイル入り）を置いてから `make deploy` を実行する | 4 つとも実体のままで、目印のファイルの内容が変わっていない。一時 `HOME` の直下に、名前に `.bak.` を含むものが無い（`find` で、ドットで始まる名前も含めて調べる） |
+| D-07 | 一時 `HOME` の `.claude` を fixture の `.claude`（目印のファイル入り）へのリンクにしてから `make deploy` を実行する | 終了コード 0。警告が出る。`~/.zshrc` などの `DOTFILES` のリンクは張られている。fixture の `.claude/` に新しいリンクが作られていない。目印のファイルが残っている |
+| D-08 | 一時 `HOME` の `.claude` を fixture の `claude`（ドットなし）へのリンクにしてから `make deploy` を実行する | 終了コード 0。警告が出る。fixture の `claude/settings.json` `claude/CLAUDE.md` `claude/ai.env` がリンクではなく実ファイルのままである。fixture の中に、名前に `.bak.` を含むものが無い |
+| D-09 | D-07 の状態で `make clean` を実行する | `~/.claude` のリンクが残っている。fixture の `.claude/` の内容が変わっていない。`~/.zshrc` などの `DOTFILES` のリンクは削除されている |
+| D-10 | 一時 `HOME` の `.claude` を存在しないパスへのリンクにしてから `make deploy` を実行する | 終了コード 0。警告が出る。`~/.claude` のリンクが変わっていない |
+| D-11 | `~/.claude` をリポジトリ外のディレクトリへのリンクにしてから `make deploy` を実行する | 終了コード 0。リンク先のディレクトリに `CLAUDE.md` などのリンクがある。`~/.claude` のリンクが変わっていない |
+
+### 4.6 `uninstall`
+
+`uninstall_guard` を直接呼ぶテストを示す。
+
+| ID | 状態 | 期待 |
+|---|---|---|
+| U-01 | `dir`。fixture に `.claude/` なし | 0 |
+| U-02 | `dir`。fixture に空の `.claude/` あり | 0 |
+| U-03 | `dir`。fixture に空でない `.claude/` あり | 1。理由のメッセージが出る |
+| U-04 | `inside` | 1。理由のメッセージが出る |
+| U-05 | `broken` | 1 |
+| U-06 | `absent`。fixture に `.claude/` なし | 0 |
+| U-07 | `absent`。fixture に空でない `.claude/` あり | 1 |
+| U-08 | `outside`。fixture に `.claude/` なし | 0 |
+
+`make uninstall` を実行するテストは、4.2 節の安全条件を確認したうえで、次の 2 件だけとする。
+
+| ID | 内容 | 期待 |
+|---|---|---|
+| U-09 | D-07 の状態（`inside`）で、`make deploy` 済みの一時 `HOME` に対して `make uninstall` を実行する | 終了コードが 0 でない。次のすべてが実行の前後で変わっていない：`~/.zshrc` と `~/.claude` の `readlink` の値、fixture の `.claude/` に置いた目印のファイルの内容、fixture と一時 `HOME` それぞれの `find` による一覧 |
+| U-10 | `dir` の状態で `make uninstall` を実行する。`CI` が `true` のときだけ実行する | 終了コード 0。fixture が削除されている。`~/.claude` の実ディレクトリと目印のファイルが残っている。`~/.zshrc` などのリンクは削除されている |
+
+### 4.7 doctor
+
+| ID | 内容 | 期待 |
+|---|---|---|
+| R-01 | `dir` の状態で doctor を実行する | DOT-07 が PASS |
+| R-02 | `absent` の状態で doctor を実行する | DOT-07 が SKIP |
+| R-03 | `inside` の状態で doctor を実行する | DOT-07 が WARN。`~/.claude/` 配下のリンクは 1 件の SKIP にまとまり、FAIL にならない。他に FAIL が無ければ終了コード 0 |
+| R-04 | `broken` の状態で doctor を実行する | DOT-07 が WARN |
+| R-05 | `outside` の状態で doctor を実行する | DOT-07 が PASS。`--verbose` でリンク先が表示される |
+
+### 4.8 既存テスト
+
+| ID | 内容 | 期待 |
+|---|---|---|
+| X-01 | 目印のファイルとリンクを置いた一時ディレクトリを `HOME` にして `deploy_test.sh` を実行する | 終了コード 0。その `HOME` の `find` による一覧、目印のファイルの内容、リンクの `readlink` の値が、実行の前後で変わっていない |
+| X-02 | `run_make` を使わずに `make HOME=<別の一時ディレクトリ> test` に相当する条件（`MAKEFLAGS` に `HOME=` を入れた状態）で `deploy_test.sh` を実行する | `MAKEFLAGS` で指定した側のディレクトリに何も作られていない |
+
+---
+
+## 5. 既存マシンの移行手順
+
+README に「`~/.claude` の移行」という節を作り、次の内容を載せる。
+手順は、途中で想定外の状態を見つけたら何も変更せずに止まるように書く。
+
+### 5.1 前提
+
+- この修正を含む `master` に更新済みである。旧い Makefile のまま移行すると、次の `make deploy` が同じリンクを作り直す場合がある。
+- Claude Code（ターミナル、エディタの拡張機能、デスクトップアプリ）をすべて終了している。
+- リポジトリの場所が `~/.dotfiles` でない場合は、各コマンドの `repo=` の値を読み替える。
+
+### 5.2 状態の確認
+
+```bash
+cd ~/.dotfiles && make doctor DOCTOR_ARGS="--only dotfiles"
+```
+
+`~/.claude` についての WARN が出なければ、5.3 節と 5.4 節は不要である。
+
+### 5.3 バックアップを作り、`~/.claude` を実ディレクトリに戻す
+
+確認、バックアップ、移行を 1 つのスクリプトで行う。
+バックアップに失敗したまま移行へ進むことがないようにするためである。
+
+スクリプトは、設定を読み込まない bash で実行する。
+対話シェルの `rm -i` などのエイリアス、`ls` の置き換え、コメントの扱いに左右されないようにするためである。
+次のブロック全体をそのまま端末に貼り付ける。
+
+```bash
+BASH_ENV= bash --noprofile --norc <<'BASH'
+set -euo pipefail
+unset CDPATH
+umask 077
+
+repo="$HOME/.dotfiles"   # リポジトリの場所が違う場合は、この行だけ直す
+src="$repo/.claude"
+dst="$HOME/.claude"
+changed="なし"
+stop() { echo "中止: $1（ここまでに変更したもの: $changed）" >&2; exit 1; }
+
+# 1. 修正版の Makefile であること
+make -s --no-print-directory -C "$repo" list-not-deployed >/dev/null 2>&1 \
+    || stop "Makefile が旧版です。master を更新してください"
+links="$(make -s --no-print-directory -C "$repo" list-links)" \
+    || stop "make list-links が失敗しました"
+[ -n "$links" ] || stop "make list-links の出力が空です"
+if printf '%s\n' "$links" | awk -F '\t' -v d="$dst" '$3 == d { found = 1 } END { exit !found }'; then
+    stop "Makefile が ~/.claude をリンク対象にしています"
+fi
+
+# 2. ~/.claude がリンクで、リポジトリの .claude（空でない実ディレクトリ）を指していること
+[ -L "$dst" ] || stop "~/.claude はリンクではありません"
+[ -d "$src" ] && [ ! -L "$src" ] || stop "$src が実ディレクトリではありません"
+src_phys="$(cd -P "$src" && pwd -P)" || stop "$src の場所を確認できません"
+dst_phys="$(cd -P "$dst" && pwd -P)" || stop "~/.claude のリンク先を確認できません"
+[ -n "$src_phys" ] && [ "$src_phys" = "$dst_phys" ] || stop "~/.claude が想定外の場所を指しています"
+src_count="$(find "$src" | wc -l)" || stop "$src の件数を確認できません"
+[ "$src_count" -gt 1 ] || stop "$src が空です。移行するものがありません"
+
+# 3. リポジトリの外にバックアップを作り、件数を確かめる
+backup="$(mktemp -d "$HOME/claude-home-backup.XXXXXXXX")" || stop "バックアップ先を作れません"
+changed="バックアップ先 $backup の作成"
+cp -a "$src" "$backup/claude" || stop "バックアップのコピーに失敗しました"
+[ -d "$backup/claude" ] && [ ! -L "$backup/claude" ] || stop "バックアップが実ディレクトリではありません"
+dst_count="$(find "$backup/claude" | wc -l)" || stop "バックアップの件数を確認できません"
+[ "$src_count" -eq "$dst_count" ] || stop "バックアップの件数が一致しません（$src_count / $dst_count）"
+changed="バックアップ $backup/claude の作成"
+echo "バックアップ作成完了: $backup/claude"
+
+# 4. リンクだけを削除する（末尾にスラッシュを付けない。中身は消えない）
+rm "$dst" || stop "~/.claude のリンクを削除できません"
+changed="バックアップ $backup/claude の作成、~/.claude のリンクの削除"
+[ ! -e "$dst" ] && [ ! -L "$dst" ] || stop "~/.claude が残っているか、作り直されました"
+
+# 5. 実体を本来の場所へ移動し、結果を確かめる
+mv "$src" "$dst" || stop "移動に失敗しました"
+changed="バックアップ $backup/claude の作成、~/.claude のリンクの削除、実体の移動"
+[ -d "$dst" ] && [ ! -L "$dst" ] && [ ! -e "$src" ] || stop "移動後の状態が想定と異なります"
+moved_count="$(find "$dst" | wc -l)" || stop "移動後の件数を確認できません"
+[ "$moved_count" -eq "$src_count" ] || stop "移動後の件数が一致しません（$src_count / $moved_count）"
+
+echo "移行完了: ~/.claude（$moved_count 件）"
+BASH
+```
+
+スクリプトの検証状況を記す。
+レビュー担当が、第 3 版のスクリプトを Linux の bash 5.2 と zsh 5.9（対話シェルへの貼り付けを含む）で実行し、正常系 3 通りと異常系 11 通りを確かめた。
+そのあとで加えた変更は、`find` の失敗時に `stop` を呼ぶことと、バックアップの完了時にパスを表示することだけである。
+macOS 標準の bash 3.2 と BSD のコマンドでは未確認である。
+実装担当は、4 章の fixture を使ってスクリプト全体を実行するテストを追加し、macOS の CI で確かめる。
+
+### 5.4 「中止」と表示された場合
+
+「中止」のメッセージには、そこまでに変更したものが表示される。
+「なし」または「バックアップ先の作成」だけであれば、`~/.claude` とリポジトリの `.claude/` は元のままである。原因を解消してから、スクリプトを最初から実行し直す。
+
+リンクの削除より後で止まった場合は、次の表で現在の状態を確かめる。
+
+| `~/.dotfiles/.claude` | `~/.claude` | 対応 |
+|---|---|---|
+| ある | 無い | 移動の前で止まっている。`mv ~/.dotfiles/.claude ~/.claude` を実行する |
+| 無い | 実ディレクトリで、`~/.claude/.claude/` が無い | 移動は済んでいる。会話履歴などが `~/.claude` の直下にあることを確かめてから、5.5 節へ進む |
+| 無い | 実ディレクトリで、`~/.claude/.claude/` がある | 移動のときに入れ子になった可能性がある。5.5 節へ進まず、内側と外側の中身を確かめる |
+| ある | 実ディレクトリ | 別のプロセスが `~/.claude` を作り直した可能性がある。`mv` を実行しない（入れ子になる）。両方の中身を確かめ、どちらを残すかを決める |
+| 無い | 無い | バックアップ（`~/claude-home-backup.*/claude`）から `~/.claude` へコピーして戻す |
+| どちらでも | 想定外のリンク、通常のファイル、その他の想定外の状態 | 何も実行せず、バックアップと現在の状態を確かめる |
+
+状態がリポジトリの `.claude/` に残っている間は、`make uninstall` は中止される（3.5 節）。
+
+### 5.5 リンクを張り直して確認する
+
+```bash
+cd ~/.dotfiles && make deploy && make doctor DOCTOR_ARGS="--only dotfiles"
+```
+
+doctor の Dotfiles セクションに WARN と FAIL が無いことを確認する。
+そのあと Claude Code を起動し、以前の会話履歴が見えることを確認する。
+
+### 5.6 不要になったリンクを削除する
+
+変更後の `make clean` は、`~/.gitignore` `~/.github` `~/.dockerignore` のリンクを削除しない。
+このリポジトリが作ったリンクだけを、次のコマンドで削除する。
+別の場所を指しているリンクは残る。
+
+まず、`~/.gitignore` が Git から参照されていないことを確認する。
+
+```bash
+git config --show-origin --get core.excludesFile
+```
+
+何も表示されなければ参照されていない。
+`~/.gitignore` が表示された場合は、下のコマンドから `.gitignore` を外し、グローバルの ignore を `~/.config/git/ignore` へ移すことを検討する。
+
+```bash
+(
+repo="$HOME/.dotfiles"
+for name in .gitignore .github .dockerignore; do
+    file="$HOME/$name"
+    if [ -L "$file" ] && [ "$(readlink "$file")" = "$repo/$name" ]; then
+        rm "$file" && echo "削除: $file"
+    fi
+done
+)
+```
+
+### 5.7 バックアップを片付ける
+
+数日使って問題が無ければ、5.3 節で作ったバックアップ（`~/claude-home-backup.*`）を削除する。
+
+---
+
+## 6. 挙動の変更
+
+| 対象 | 変更前 | 変更後 |
+|---|---|---|
+| `make deploy` | 直下のドットで始まる名前をすべてリンクする | `DOTFILES` に書いた 9 個だけをリンクする |
+| `make deploy` | `~/.claude` の状態を確認しない | リポジトリ内を指すリンク、または壊れたリンクなら、警告を表示して Claude 関連のリンクを張らない |
+| `make clean` | `~/.gitignore` `~/.github` `~/.dockerignore` と、あれば `~/.claude` のリンクを削除する | 削除しない |
+| `make clean` | `~/.claude` の状態を確認しない | リポジトリ内を指すリンク、または壊れたリンクなら、Claude 関連のリンクを削除しない |
+| `make uninstall` | `clean` のあと、無条件で `rm -rf $(DOTPATH)` | 最初に保護の確認を行い、3.5 節の条件に当たれば何も変更せずに中止する。リポジトリ直下の `.claude/` が空でない場合も中止する |
+| `make list` | ワイルドカードの結果を表示する | `DOTFILES` を表示する |
+| `make test` | `deploy_test.sh` が実 `$HOME` に `make deploy` を実行する | 一時 `HOME` に対して実行する |
+| `make doctor` | `~/.claude` のリンクを「正常」と数える | DOT-07 で状態を診断する |
+
+---
+
+## 7. 受け入れ条件
+
+1. `make test` が ubuntu-latest と macos-latest の CI で成功する。4 章のテストがスキップされずに実行されている。
+2. `make test` の実行後、作業ツリーに変更が無い。
+3. `deploy_test.sh` が、起動時の `HOME` にも、`MAKEFLAGS` で指定された `HOME` にも触れない（X-01、X-02）。
+4. リポジトリ直下に追跡外のドットファイルを置いても、`make -s list-links` の出力が変わらない。
+5. `make uninstall` が保護の確認で中止された場合、リポジトリ、`$HOME` のリンク、`~/.claude` 配下のいずれも変更されていない（U-09）。
+6. `make uninstall` を実行するテストが、4.2 節の安全条件をすべて確認してから実行している。U-10 は `CI` が `true` のときだけ実行される。
+7. 5.3 節の移行スクリプトが、fixture と一時 `HOME` を使ったテストで、正常系と中止の経路の両方について macOS の CI で成功している。
+8. `README.md`、`STRUCTURE.md`、`docs/design/00-roadmap.md`（D-1、T-1、判断事項 2 を解消済みとして更新）、`docs/design/01-doctor.md`（DOT-07 の追加）が更新されている。
+9. PR の説明に、6 章の表と 5 章の移行手順が書かれている。
+10. 利用者の Mac で 5 章の手順を実施し、`make doctor` の Dotfiles セクションに WARN と FAIL が無く、Claude Code で以前の会話履歴が見える。
+
+---
+
+## 8. 判断が必要な事項
+
+`.gitignore` `.github` `.dockerignore` を `$HOME` へのリンク対象から外す点は、`00-roadmap.md` の判断事項 2 の推奨案を前提にしている。
+レビュー担当も同じ方針を推奨している。
+
+リポジトリの `.gitconfig` に `core.excludesFile` の設定は無い。
+ただし `~/.gitconfig.local` などで指定されている可能性は残るため、実機では 5.6 節のコマンドで確認する。
+グローバルの ignore が必要な場合は、Git の標準の配置先である `~/.config/git/ignore` を使う。
+
+---
+
+## 9. レビュー指摘への対応
+
+| 指摘 | 対応 |
+|---|---|
+| P1-1 `uninstall` の保護が `clean` より後になる | 採用。`clean` を依存先から外し、保護の確認のあとで `$(MAKE) clean` を呼ぶ（3.5 節） |
+| P1-2 リンク先の判定が曖昧 | 採用。物理パスで判定する `claude_home_state` を定義した（3.3 節） |
+| P1-3 移行の途中で失敗すると保護をすり抜ける | 採用。リポジトリの `.claude/` が空でない場合も中止する（3.5 節） |
+| P2-1 `deploy` の警告だけでは不十分 | 採用。リポジトリ内を指す場合は Claude 関連の処理を飛ばす。`clean` も同じにする（3.4 節） |
+| P2-2 `uninstall` を実行するテストが危険になりうる | 採用。安全条件を定め、判定を関数として直接テストする（4.2 節、4.6 節） |
+| 移行手順の事前条件、バックアップ、失敗時の中止 | 採用（5 章） |
+| 不要リンクの削除を、このリポジトリが作ったものに限定する | 採用（5.6 節） |
+| `git clean` の説明 | 採用。`-d` を含む形に直し、Claude Code についての断定をやめた（1.3 節） |
+| `DOTFILES` と `NOT_DEPLOYED` の重複検査 | 採用（D-03） |
+| 追加のテスト D-11 から D-20 | 採用。fixture と表形式で実装量を抑える（4 章） |
+| 一時リポジトリのコピー方法 | 採用。`git ls-files` によるコピーをやめ、最小構成の fixture にした（4.1 節） |
+| `deploy_test.sh` の隔離を今回含める | 採用（3.7 節） |
+| `~/.claude` が `claude/` を指す場合に `deploy` を中止し、doctor を FAIL にする | 一部採用。`.claude/` を指す場合と区別せず、Claude 関連の処理を飛ばして WARN とする。処理を飛ばせば追跡ファイルは壊れないため、状態を増やさない |
+| `NOT_DEPLOYED` と `list-not-deployed` の簡略化 | 見送り。新しいドットファイルの分類漏れを CI で検出する価値を優先して残す |
+| D 案、E 案 | 比較表に追加し、不採用とした（3.1 節） |
+
+### 9.1 第 2 版へのレビュー指摘
+
+| 指摘 | 対応 |
+|---|---|
+| `make -n` でも `$(MAKE)` を含む行は実行される | 採用。安全条件から `make -n` を外し、`list-links` の出力で実際の `DOTPATH` と `HOME` を確かめる。削除の成功を確かめる U-10 は CI だけで実行する（4.2 節） |
+| U-09 の `ls -lR` が隠しファイルを列挙しない | 採用。リンク先、目印の内容、`find` の一覧で確認する（4.1 節、4.6 節）。D-06 も同様に直した |
+| 移行スクリプトで、物理パスの取得が両方失敗すると一致と判定される | 採用。個別に取得して成否と空文字を確かめる（5.3 節） |
+| バックアップ元がリンクだと、実体のバックアップにならない | 採用。移行元が実ディレクトリであることを必須にした（5.3 節） |
+| make のコマンドライン変数が `HOME` の差し替えを上書きする | 採用。`run_make` を定義し、既存の `unit1` から `unit6` も含めて使う（3.7 節、4.1 節） |
+| `EXIT` の `trap` が可変の `$HOME` を削除する | 採用。固定の変数で持つ（3.7 節） |
+| 移行失敗後に Claude Code が `~/.claude` を作り直すと、`uninstall` が古い状態を検出できない | 採用（A 案）。リポジトリの `.claude/` が空でなければ、`~/.claude` の状態によらず中止する（3.5 節） |
+| バックアップ先の作り方、`list-links` の失敗の区別、バックアップと移行の一体化、対話 zsh への依存、移動先の確認、状態別の復旧手順 | 採用（5.3 節、5.4 節） |
+| 3.7 節と 4.1 節のテスト対象の食い違い | 採用。対象の表を置いた（4.1 節） |
+| `CDPATH`、`outside` の表記、`inside` の説明、循環リンクのテスト、終了コードの区別、関数の保証範囲 | 採用（3.3 節から 3.6 節、S-15） |
+
+### 9.2 第 3 版の承認時の申し送り
+
+レビュー担当は第 3 版を承認し、次の 4 点を実装時に反映するよう求めた。
+いずれも本書に反映済みである。
+
+| 申し送り | 反映した箇所 |
+|---|---|
+| `list-links` は `DOTPATH` を参照しないため、実効 `DOTPATH` の確認にならない | `print-dotpath` を追加し、安全条件 4 で直接確かめる（3.2 節、4.2 節） |
+| 移行スクリプトの `find` が失敗したときも `stop` を通す。バックアップの完了時にパスを表示する | 5.3 節 |
+| 移動のときに入れ子になった場合と、その他の想定外の状態の対応 | 5.4 節 |
+| リポジトリの `.claude/` の空判定に隠しファイルと壊れたリンクを含め、読み取れない場合は中止する | 3.5 節 |
