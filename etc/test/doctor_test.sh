@@ -5,6 +5,7 @@
 trap 'echo Error: $0: stopped; exit 1' ERR INT
 
 . "$DOTPATH"/etc/lib/vital.sh
+. "$DOTPATH"/etc/test/test_lib.sh
 . "$DOTPATH"/etc/lib/mise.sh
 . "$DOTPATH"/etc/doctor/lib.sh
 . "$DOTPATH"/etc/test/deploy_helpers.sh
@@ -155,7 +156,7 @@ setup() {
 # setup_deployed: make deploy 済みの一時 HOME を用意する
 setup_deployed() {
     setup
-    if ! HOME="$T_HOME" make -C "$DOTPATH" deploy >/dev/null 2>&1; then
+    if ! run_make "$DOTPATH" "$T_HOME" deploy >/dev/null 2>&1; then
         ng "一時 HOME への make deploy に失敗しました"
     fi
 }
@@ -632,7 +633,7 @@ unit23() {
                 ng "/bin/bash $ver で実行できない"
             fi
             ;;
-        *) ok "SKIP: /bin/bash は 3.x ではありません（${ver}）" ;;
+        *) test_skip "T-23" "/bin/bash は 3.x ではありません（${ver}）" ;;
     esac
 }
 
@@ -640,7 +641,7 @@ unit24() {
     e_header "T-24: make list-links"
     local out kind src dst rest bad=0 n=0 want
     ok "make: $(make --version | sed -n 1p)"
-    out="$(cd "$DOTPATH" && make -s --no-print-directory list-links)" || ng "make list-links が失敗した"
+    out="$(run_make "$DOTPATH" /home-dir list-links)" || ng "make list-links が失敗した"
     while IFS=$'\t' read -r kind src dst rest; do
         n=$((n + 1))
         case "$kind" in

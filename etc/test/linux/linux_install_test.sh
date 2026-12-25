@@ -5,6 +5,7 @@
 trap 'echo Error: $0: stopped; exit 1' ERR INT
 
 . "$DOTPATH"/etc/lib/vital.sh
+. "$DOTPATH"/etc/test/test_lib.sh
 
 ERR=0
 export ERR
@@ -101,7 +102,7 @@ unit3() {
 
     for script in "${scripts[@]}"; do
         if [ ! -f "$script" ]; then
-            e_warning "スキップ (見つかりません): $(basename "$script")"
+            test_skip "構文チェック" "$(basename "$script") がありません"
             continue
         fi
         if bash -n "$script" 2>/dev/null; then

@@ -5,6 +5,7 @@
 trap 'echo Error: $0: stopped; exit 1' ERR INT
 
 . "$DOTPATH"/etc/lib/vital.sh
+. "$DOTPATH"/etc/test/test_lib.sh
 
 ERR=0
 export ERR
@@ -15,10 +16,7 @@ export ERR
 unit1() {
     e_header "画像スキルのスモークテスト"
 
-    if ! command -v python3 >/dev/null 2>&1; then
-        e_warning "python3 が無いためスキップします"
-        return
-    fi
+    test_require python3 "画像スキルのスモークテスト" || return 0
 
     if DOTPATH="$DOTPATH" python3 "$DOTPATH/etc/test/skills_image_check.py"; then
         e_success "画像スキルのスモークテストが成功しました"

@@ -5,6 +5,7 @@
 trap 'echo Error: $0: stopped; exit 1' ERR INT
 
 . "$DOTPATH"/etc/lib/vital.sh
+. "$DOTPATH"/etc/test/test_lib.sh
 
 ERR=0
 export ERR
@@ -47,8 +48,8 @@ unit2() {
     elif has "powershell.exe"; then
         pwsh="powershell.exe"
     else
-        e_warning "PowerShell が見つかりません — 構文チェックをスキップします"
-        return
+        test_skip "PowerShell の構文チェック" "PowerShell がありません"
+        return 0
     fi
 
     local scripts=(
@@ -59,7 +60,7 @@ unit2() {
 
     for script in "${scripts[@]}"; do
         if [ ! -f "$script" ]; then
-            e_warning "スキップ (見つかりません): $(basename "$script")"
+            test_skip "構文チェック" "$(basename "$script") がありません"
             continue
         fi
         if "$pwsh" -NoProfile -NonInteractive -Command "

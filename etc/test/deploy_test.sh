@@ -5,6 +5,7 @@
 trap 'echo Error: $0: stopped; exit 1' ERR INT
 
 . "$DOTPATH"/etc/lib/vital.sh
+. "$DOTPATH"/etc/test/test_lib.sh
 . "$DOTPATH"/etc/test/deploy_helpers.sh
 
 ERR=0
@@ -148,7 +149,7 @@ unit4() {
         # 同名の skill がグローバル(バンドル)版として実ディレクトリで既に存在する
         # 場合は、deploy 側でも symlink を張らず共存させるためスキップする。
         if [ -e "$HOME/.claude/skills/$name" ] && [ ! -L "$HOME/.claude/skills/$name" ]; then
-            printf "  - スキップ（グローバル skill と共存）: %s\n" "$name"
+            test_skip "skill $name のリンク" "同名のグローバル skill と共存している"
             continue
         fi
         check_link "$HOME/.claude/skills/$name" "${d%/}"
@@ -275,8 +276,8 @@ unit8() {
     e_header "D-02: 直下のドットファイルがすべて分類されている"
     local files tracked declared
     if [ ! -e "$DOTPATH/.git" ] || ! has git; then
-        e_warning "SKIP: .git または git が無いため、追跡対象を確認できない"
-        return
+        test_skip "D-02" ".git または git が無いため、追跡対象を確認できない"
+        return 0
     fi
     if ! files="$(git -C "$DOTPATH" ls-files)"; then
         ng "git ls-files に失敗しました"
@@ -323,8 +324,9 @@ unit10() {
 
 # このファイル自身を、別の環境変数で実行し、出力を OUT に入れる（X-01 から X-03）。
 # DEPLOY_TEST_NESTED は、入れ子の実行がさらに自分を呼ぶのを防ぐ。
+# TEST_SKIP_LOG を外すのは、再実行した先のスキップを親の集計に重ねないため。
 run_self() {
-    OUT="$(env DEPLOY_TEST_NESTED=1 "$@" bash "$DOTPATH/etc/test/deploy_test.sh" 2>&1)"
+    OUT="$(env -u TEST_SKIP_LOG DEPLOY_TEST_NESTED=1 "$@" bash "$DOTPATH/etc/test/deploy_test.sh" 2>&1)"
 }
 
 unit11() {
@@ -351,20 +353,29 @@ unit11() {
     fi
 }
 
+# makeflags_for_home DIR: HOME=DIR を伝える MAKEFLAGS の値を MAKEFLAGS_HOME に入れる。
+# 環境変数の HOME よりも優先されること（X-02 と X-05 の前提）を list-links で確かめ、
+# 成り立たなければ 1 を返す。前提の確認なので、MAKEFLAGS を消す run_make は使わない。
+MAKEFLAGS_HOME=""
+makeflags_for_home() {
+    local escaped links
+    # MAKEFLAGS の中では、空白をバックスラッシュで表す
+    escaped="$(printf '%s\n' "$1" | sed 's/ /\\ /g')"
+    MAKEFLAGS_HOME="-- HOME=$escaped"
+    links="$(MAKEFLAGS="$MAKEFLAGS_HOME" HOME="$TEST_HOME" make -s --no-print-directory -C "$DOTPATH" list-links)" || links=""
+    if ! contains "$links" "$1/.zshrc"; then
+        ng "MAKEFLAGS で HOME を指定する前提が成り立たない"
+        return 1
+    fi
+}
+
 unit12() {
     e_header "X-02: MAKEFLAGS で指定された HOME に触れない"
-    local home other escaped links rc=0
+    local home other rc=0
     new_tmp_dir; home="$NEW_DIR"
     new_tmp_dir; other="$NEW_DIR"
-    # MAKEFLAGS の中では、空白をバックスラッシュで表す
-    escaped="$(printf '%s\n' "$other" | sed 's/ /\\ /g')"
-    # 前提の確認: 環境変数の HOME よりも MAKEFLAGS の HOME が優先される
-    links="$(MAKEFLAGS="-- HOME=$escaped" HOME="$home" make -s --no-print-directory -C "$DOTPATH" list-links)" || links=""
-    if ! contains "$links" "$other/.zshrc"; then
-        ng "MAKEFLAGS で HOME を指定する前提が成り立たない"
-        return
-    fi
-    run_self HOME="$home" MAKEFLAGS="-- HOME=$escaped" || rc=$?
+    makeflags_for_home "$other" || return 0
+    run_self HOME="$home" MAKEFLAGS="$MAKEFLAGS_HOME" || rc=$?
     if [ "$rc" -eq 0 ]; then ok "終了コード 0"; else ng "終了コードが $rc"; fi
     if [ "$(list_tree "$other")" = "." ] && [ "$(list_tree "$home")" = "." ]; then
         ok "どちらの HOME にも何も作られない"
@@ -610,8 +621,8 @@ unit21() {
     e_header "U-10: uninstall の成功"
     local name rc=0
     if [ "${CI:-}" != "true" ]; then
-        e_warning "SKIP: U-10 は使い捨ての環境（CI=true）でだけ実行する"
-        return
+        test_skip "U-10" "使い捨ての環境（CI=true）でだけ実行する"
+        return 0
     fi
     setup_fixture
     mkdir "$FHOME/.claude"
@@ -706,13 +717,34 @@ unit24() {
     chmod +x "$base/bin/make"
     for name in deploy_test.sh claude_migration_test.sh doctor_test.sh; do
         rc=0
-        OUT="$(env DEPLOY_TEST_NESTED=1 PATH="$base/bin:$PATH" TMPDIR="$base/it's" \
+        OUT="$(env -u TEST_SKIP_LOG DEPLOY_TEST_NESTED=1 PATH="$base/bin:$PATH" TMPDIR="$base/it's" \
             bash "$DOTPATH/etc/test/$name" 2>&1)" || rc=$?
         check "$name: 終了コード 1" [ "$rc" -eq 1 ]
         check "$name: 理由が出る" contains "$OUT" "テストで扱えない文字があります"
         check "$name: make を呼ばない" is_absent "$base/make-called"
         check "$name: 何も残さない" [ "$(list_tree "$base/it's")" = "." ]
     done
+}
+
+unit25() {
+    e_header "X-05: doctor_test.sh が MAKEFLAGS で指定された HOME に触れない"
+    local other rc=0 before after repo_before repo_after
+    new_tmp_dir; other="$NEW_DIR"
+    echo "keep" > "$other/.zshrc"
+    mkdir "$other/bin"
+    echo "keep" > "$other/bin/mark"
+    makeflags_for_home "$other" || return 0
+    before="$(list_tree "$other")"
+    repo_before="$(repo_status)"
+    OUT="$(env -u TEST_SKIP_LOG MAKEFLAGS="$MAKEFLAGS_HOME" \
+        bash "$DOTPATH/etc/test/doctor_test.sh" 2>&1)" || rc=$?
+    after="$(list_tree "$other")"
+    repo_after="$(repo_status)"
+    check "終了コード 0" [ "$rc" -eq 0 ]
+    check "指定したディレクトリの一覧が変わらない" [ "$before" = "$after" ]
+    check "~/.zshrc の目印が変わらない" has_content "$other/.zshrc" "keep"
+    check "~/bin の目印が変わらない" has_content "$other/bin/mark" "keep"
+    check "リポジトリが変わらない" [ "$repo_before" = "$repo_after" ]
 }
 
 # テストの実行
@@ -745,6 +777,7 @@ main() {
         unit12
         unit23
         unit24
+        unit25
     fi
 
     if [ "$ERR" -eq 0 ]; then

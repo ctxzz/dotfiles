@@ -11,6 +11,7 @@ if [ -z "$DOTPATH" ]; then
 fi
 
 . "$DOTPATH"/etc/lib/vital.sh
+. "$DOTPATH"/etc/test/test_lib.sh
 
 ERR=0
 export ERR
@@ -18,10 +19,7 @@ export ERR
 # -- END
 
 # zsh が無い環境ではスキップ（ob 系は zsh 関数のため）
-if ! has zsh; then
-    e_warning "zsh が無いため ob テストをスキップします"
-    exit 0
-fi
+test_require zsh "ob テスト" || exit "$ERR"
 
 FUNCS="$DOTPATH/.zsh/10_functions.zsh"
 DATE="$(date +%Y%m%d)"

@@ -59,6 +59,7 @@ etc/init/
 ```
 etc/test/
 ├── test.sh                 # メインテストランナー
+├── test_lib.sh             # スキップの記録（test_skip、test_require）
 ├── claude_migration_test.sh # README の ~/.claude 移行スクリプトのテスト（一時 HOME と fixture を使用）
 ├── deploy_helpers.sh       # deploy / clean / uninstall のテストの補助関数（run_make、fixture、安全確認）
 ├── deploy_test.sh          # deploy / clean / uninstall のテスト（一時 HOME と fixture を使用）
@@ -69,6 +70,9 @@ etc/test/
 ├── skills_image_test.sh    # 画像スキルのスモークテスト（skills_image_check.py を実行）
 ├── skills_image_check.py   # gen-image / review-image のネットワーク不要テスト
 ├── redirect_test.sh        # dot.omata.meリダイレクトテスト
+├── runner_test.sh          # テストランナー（test.sh）とスキップの記録のテスト
+├── shellcheck_judge_test.sh # ShellCheck の判定（shellcheck_lib.sh）のテスト
+├── shellcheck_lib.sh       # ShellCheck の除外ルールと判定
 ├── shellcheck_test.sh      # シェルスクリプト静的解析（ShellCheck + zsh -n、読み取り専用）
 ├── shellcheck_targets.sh   # 上記のチェック対象定義
 ├── shellcheck_fix.sh       # ShellCheck 自動修正（make lint-fix）
@@ -201,9 +205,12 @@ mise（バージョン管理ツール）の設定ディレクトリ。
 
 `make test` を実行すると：
 
-1. 共通テストを実行（deploy, skills_image, redirect, shellcheck）
+1. 共通テスト（`etc/test/*_test.sh`）を実行
 2. OS固有のテストを実行（osx/ または linux/）
-3. テスト結果を集計して表示
+3. 実行したファイルと失敗したファイルの数、スキップした検査の一覧を表示
+
+実行権限の有無によらず、すべての `*_test.sh` を `bash` で実行する。
+1 つでも失敗するか、テストファイルが 1 つも無ければ、終了コードは 1 になる。
 
 ## 管理されているツール
 
@@ -262,6 +269,8 @@ bash ~/.dotfiles/etc/init/ws_setup.sh
 1. `etc/test/` に `*_test.sh` を作成
 2. `unit1()`, `unit2()` などの関数でテストを記述
 3. `make test` で自動的に実行される
+4. 前提が無くて検査を飛ばすときは、`etc/test/test_lib.sh` の `test_skip` か `test_require` を使う
+   （`test_require` は、CI では前提の不足を失敗にする）
 
 ### 初期化スクリプトの追加
 1. `etc/init/[os]/` に新しいスクリプトを追加
