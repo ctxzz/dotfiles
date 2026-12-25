@@ -9,7 +9,7 @@
 # test_skip LABEL REASON
 # 前提が満たされず実行しなかった検査を表示し、TEST_SKIP_LOG（ランナーが用意する）が
 # あれば 1 行（テストファイル名、LABEL、REASON のタブ区切り）で記録する。
-# 記録できなければ、漏れたまま「失敗なし」と報告しないよう ERR=1 にする。戻り値は 0。
+# 記録できなければ（途中で削除された場合を含む）、漏れたまま「失敗なし」と報告しないよう ERR=1 にする。戻り値は 0。
 # ファイル全体を飛ばすときも、記録の失敗を伝えるため、続けて exit "$ERR" と書く。
 test_skip() {
     local label="$1" reason="$2" tab=$'\t' nl=$'\n'
@@ -19,7 +19,11 @@ test_skip() {
     reason="${reason//$nl/ }"
     e_warning "SKIP: $label: $reason"
     if [ -n "${TEST_SKIP_LOG:-}" ]; then
-        if ! { printf '%s\t%s\t%s\n' "${0##*/}" "$label" "$reason" >> "$TEST_SKIP_LOG"; } 2>/dev/null; then
+        # >> は無いファイルを作り直し、それまでの記録が失われたことを隠すため、先に確かめる
+        if [ ! -f "$TEST_SKIP_LOG" ]; then
+            e_failure "スキップを記録できません（記録のファイルがありません）: $TEST_SKIP_LOG"
+            export ERR=1
+        elif ! { printf '%s\t%s\t%s\n' "${0##*/}" "$label" "$reason" >> "$TEST_SKIP_LOG"; } 2>/dev/null; then
             e_failure "スキップを記録できません: $TEST_SKIP_LOG"
             export ERR=1
         fi
