@@ -380,13 +380,24 @@ case "$$(readlink "$$1")" in "$(DOTPATH)"/*) rm -v "$$1" ;;
 
 **扱えない文字を含むパスを、テストの冒頭で拒否する。**
 二重引用符で囲んでも、`"`、`$`、バッククォート、バックスラッシュは make かシェルが解釈する。単一引用符で囲んだ箇所では `'` が同じ問題を起こす。
-そこで `deploy_test.sh` と `claude_migration_test.sh` は、一時ディレクトリの物理パスが次の文字だけでできていることを、make を実行する前に確かめる。
+そこで、`make deploy` `make clean` `make uninstall` を実行するテストファイルは、一時ディレクトリの物理パスが次の文字だけでできていることを、make を実行する前に確かめる。
 
 - 英数字、`/`、`.`、`_`、`-`、空白
 
 それ以外の文字を含む場合は、理由を表示して終了コード 1 で終わる。
 隔離を保証できない環境で成功と報告しないよう、SKIP ではなく失敗にする。
 判定は `deploy_helpers.sh` の `path_is_supported` に置き、テスト全体の一時ディレクトリ（`make_test_home`）と、個々のテストが作る一時ディレクトリ（`new_tmp_dir`）の両方に適用する。
+適用するテストファイルは次の 3 つである。
+`etc/test/` のほかのファイルは、これらのターゲットを実行しない。
+
+| ファイル | 実行するターゲット | 判定の位置 |
+|---|---|---|
+| `deploy_test.sh` | `deploy` `clean` `uninstall` | ファイルの冒頭（`make_test_home`）と、fixture や一時 `HOME` を作るとき（`new_tmp_dir`） |
+| `claude_migration_test.sh` | `deploy` | 同上 |
+| `doctor_test.sh` | `deploy` | 各テストが最初に呼ぶ `setup`（`make_test_home`）。make を使わない T-30 も、一時ディレクトリを同じ関数で作る |
+
+これらのターゲットを実行するテストファイルを追加するときは、一時ディレクトリを `make_test_home` か `new_tmp_dir` で作り、この表と X-04 に加える。
+
 `make_test_home` は、指定された `TMPDIR` を確実に使うよう、`mktemp` に雛形のパスを明示する。
 
 ---
@@ -527,7 +538,7 @@ CI でも、上の安全条件は省略しない。
 | X-01 | 目印のファイルとリンクを置いた一時ディレクトリを `HOME` にして `deploy_test.sh` を実行する | 終了コード 0。その `HOME` の `find` による一覧、目印のファイルの内容、リンクの `readlink` の値が、実行の前後で変わっていない |
 | X-02 | `run_make` を使わずに `make HOME=<別の一時ディレクトリ> test` に相当する条件（`MAKEFLAGS` に `HOME=` を入れた状態）で `deploy_test.sh` を実行する | `MAKEFLAGS` で指定した側のディレクトリに何も作られていない |
 | X-03 | 空白を含む `TMPDIR`（`<base>/tmp dir`）で `deploy_test.sh` を実行する。隣に、目印のファイルを入れた `<base>/tmp` `<base>/dir` `<base>/tmp dir.keep` を置く | 終了コード 0。指定した `TMPDIR` が使われている。隣のディレクトリの一覧と目印の内容が変わっていない。`<base>` の直下に `.bak.` を含む名前が無い。実リポジトリの `git status --porcelain` と直下の一覧が変わっていない |
-| X-04 | `path_is_supported` に、受け入れるパスと拒否するパスを表形式で渡す。さらに、`'` を含む `TMPDIR` で `deploy_test.sh` と `claude_migration_test.sh` を実行する | 判定が期待どおりである。どちらのテストも、理由を表示して終了コード 1 で終わり、make を 1 度も呼ばず、`TMPDIR` に何も残さない |
+| X-04 | `path_is_supported` に、受け入れるパスと拒否するパスを表形式で渡す。さらに、`'` を含む `TMPDIR` で `deploy_test.sh` `claude_migration_test.sh` `doctor_test.sh` を実行する | 判定が期待どおりである。どのテストも、理由を表示して終了コード 1 で終わり、make を 1 度も呼ばず、`TMPDIR` に何も残さない |
 
 X-01 から X-04 は、入れ子の実行では行わない。
 `doctor_test.sh` の T-19（空白を含む `HOME`）は、`run_make` による `make deploy` でリンクを作る。
@@ -781,5 +792,5 @@ done
 |---|---|
 | 設計担当：`make -i uninstall` では、保護の確認が失敗しても `rm -rf` まで進む | 採用。削除の行にも同じ確認を置いた（3.5 節、U-11） |
 | P1-1 空白を含む `TMPDIR` で、テストが一時 `HOME` の外のディレクトリを退避し、リンクに置き換える | 採用。`deploy` `clean` `uninstall` のパスを引用符で囲み、扱えない文字を含むパスをテストの冒頭で拒否する（3.9 節、X-03、X-04） |
-| P2-1 「何も変更せずに中止する」という説明が、`make -i uninstall` では成り立たない | 採用。例外を書いた（6 章、7 章の条件 5、`README.md`） |
+| P2-1 「何も変更せずに中止する」という説明が、`make -i uninstall` では成り立たない | 採用。例外を書いた（6 章、7 章の条件 5、`README.md`、`STRUCTURE.md`） |
 | P3-1 PR の説明にある設計書 5 章へのリンクが働かない | 採用。PR の説明を直した |

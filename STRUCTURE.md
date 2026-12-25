@@ -124,7 +124,9 @@ etc/lib/
 - `make install` - update, deploy, initを一括実行
 - `make lint-fix` - ShellCheck の自動修正を適用（ファイルを書き換える。`make test` は読み取り専用）
 - `make clean` - リポジトリを指すシンボリンクだけを削除（実ファイルや他のリンクは残す）
-- `make uninstall` - `make clean` の後にリポジトリ自体を削除（Claude Code の状態がリポジトリ内にあれば、何も変更せずに中止）
+- `make uninstall` - `make clean` の後にリポジトリ自体を削除（Claude Code の状態がリポジトリ内にあれば、何も変更せずに中止）。
+  例外として、`make -i`（エラーを無視する指定）で起動した場合は、`clean` までは実行され、`~/.zshrc` などのリンクは削除される。
+  リポジトリ、Claude Code の状態、`~/.claude` のリンクは残る。リンクは `make deploy` で戻せる
 
 `make deploy` はリンク先に実ファイル/実ディレクトリがある場合、上書きせず
 `<path>.bak.<timestamp>` に退避してからリンクする。

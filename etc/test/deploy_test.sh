@@ -704,7 +704,7 @@ unit24() {
     mkdir "$base/bin" "$base/it's"
     printf '#!/bin/bash\n: > "%s/make-called"\nexit 1\n' "$base" > "$base/bin/make"
     chmod +x "$base/bin/make"
-    for name in deploy_test.sh claude_migration_test.sh; do
+    for name in deploy_test.sh claude_migration_test.sh doctor_test.sh; do
         rc=0
         OUT="$(env DEPLOY_TEST_NESTED=1 PATH="$base/bin:$PATH" TMPDIR="$base/it's" \
             bash "$DOTPATH/etc/test/$name" 2>&1)" || rc=$?

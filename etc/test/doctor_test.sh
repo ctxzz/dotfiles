@@ -141,8 +141,9 @@ STUB
 # setup [HOME_NAME]: 空の一時 HOME とスタブを用意する。
 # 実行環境の OS で結果が変わらないよう、uname は Linux に固定する。
 # OS 固有の診断は、テストの中で stub_uname を呼んで切り替える。
+# 一時ディレクトリのパスに扱えない文字があれば、make を実行する前にテスト全体を失敗させる。
 setup() {
-    TMP="$(mktemp -d)"
+    TMP="$(make_test_home)" || exit 1
     T_HOME="$TMP/${1:-home}"
     mkdir "$T_HOME"
     : > "$TMP/calls.log"
@@ -790,7 +791,7 @@ capture_case() {
 unit30() {
     e_header "T-30: doc_timeout の時間切れ"
     local sh ver done_vers=" "
-    TMP="$(mktemp -d)"
+    TMP="$(make_test_home)" || exit 1
     cat > "$TMP/capture.sh" <<'CASE'
 set -u
 . "$DOTPATH/etc/lib/vital.sh"

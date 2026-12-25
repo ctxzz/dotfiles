@@ -39,7 +39,7 @@ require_supported_path() {
     return 1
 }
 
-# make_test_home: テスト全体で使う一時ディレクトリを TMPDIR の下に作り、物理パスを
+# make_test_home: テストの基点にする一時ディレクトリを TMPDIR の下に作り、物理パスを
 # 出力する。扱えないパスなら、作ったものを消して 1 を返す。make は実行しない。
 make_test_home() {
     local dir phys

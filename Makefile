@@ -162,6 +162,7 @@ clean:
 # 保護の確認が失敗したら、make の規則により clean も削除も実行されない。
 # $(MAKE) を含む行は make -n でも実行されるため、他のコマンドを同居させない。
 # 3 行目にも確認を置くのは、エラーを無視する make -i で起動されても削除しないため。
+# その場合も clean までは実行される（リンクは make deploy で戻せる）。
 uninstall:
 	@bash -c '. "$$1/etc/lib/link.sh" && uninstall_guard "$$2" "$$1"' _ '$(DOTPATH)' '$(HOME)'
 	@$(MAKE) clean
