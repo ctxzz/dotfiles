@@ -12,12 +12,25 @@ export ERR
 #
 # -- END
 
+# 実 HOME に触れない。このファイルのテストはすべて一時 HOME に対して実行する。
+# 削除の対象は、あとから変わらない専用の変数で持つ（$HOME を直接消さない）。
+TEST_HOME="$(mktemp -d)" || exit 1
+readonly TEST_HOME
+export HOME="$TEST_HOME"
+
+cleanup_deploy_test() {
+    if [ -n "$TEST_HOME" ] && [ -d "$TEST_HOME" ]; then
+        rm -rf "$TEST_HOME"
+    fi
+}
+trap cleanup_deploy_test EXIT
+
 # デプロイテスト
 unit1() {
     e_header "デプロイテストの実行"
     
     cd "$DOTPATH" || exit
-    if make deploy >/dev/null; then
+    if run_make "$DOTPATH" "$HOME" deploy >/dev/null; then
         e_success "デプロイが成功しました"
     else
         e_failure "デプロイに失敗しました"
@@ -32,7 +45,7 @@ unit2() {
     cd "$DOTPATH" || exit
     local invalid_links=0
     
-    for i in $(make --silent list | sed "s|[*@/]$||g"); do
+    for i in $(run_make "$DOTPATH" "$HOME" list | sed "s|[*@/]$||g"); do
         local target="$HOME/$i"
         local source="$DOTPATH/$i"
         
@@ -73,7 +86,7 @@ unit3() {
     cd "$DOTPATH" || exit
     local invalid_perms=0
     
-    for i in $(make --silent list | sed "s|[*@/]$||g"); do
+    for i in $(run_make "$DOTPATH" "$HOME" list | sed "s|[*@/]$||g"); do
         local source="$DOTPATH/$i"
         
         # 実行可能ファイルのチェック
@@ -191,7 +204,7 @@ unit6() {
     mkdir -p "$tmp_home/.zsh"
     echo "keep" > "$tmp_home/.zsh/local.zsh"
 
-    HOME="$tmp_home" make deploy >/dev/null
+    run_make "$DOTPATH" "$tmp_home" deploy >/dev/null
 
     local bak
     bak=$(find "$tmp_home" -maxdepth 1 -name '.gitconfig.bak.*' | head -n 1)
@@ -213,7 +226,7 @@ unit6() {
     rm "$tmp_home/.tmux.conf"
     ln -s /dev/null "$tmp_home/.tmux.conf"
 
-    HOME="$tmp_home" make clean >/dev/null
+    run_make "$DOTPATH" "$tmp_home" clean >/dev/null
 
     if [ -L "$tmp_home/.zshrc" ] || [ -L "$tmp_home/.config/nvim" ]; then
         e_failure "clean 後もリポジトリへのリンクが残っています"
@@ -309,6 +322,56 @@ unit10() {
     fi
 }
 
+# このファイル自身を、別の環境変数で実行する（X-01、X-02）。
+# DEPLOY_TEST_NESTED は、入れ子の実行がさらに自分を呼ぶのを防ぐ。
+run_self() {
+    env DEPLOY_TEST_NESTED=1 "$@" bash "$DOTPATH/etc/test/deploy_test.sh" >/dev/null 2>&1
+}
+
+unit11() {
+    e_header "X-01: 起動時の HOME に触れない"
+    local home rc=0 before after
+    new_tmp_dir; home="$NEW_DIR"
+    echo "keep" > "$home/.zshrc"
+    mkdir -p "$home/.claude/projects" "$home/bin"
+    echo "keep" > "$home/.claude/projects/log"
+    ln -s /dev/null "$home/.tmux.conf"
+    ln -s "$DOTPATH/.bashrc" "$home/.bashrc"
+    before="$(list_tree "$home")"
+    run_self HOME="$home" || rc=$?
+    after="$(list_tree "$home")"
+    if [ "$rc" -eq 0 ]; then ok "終了コード 0"; else ng "終了コードが $rc"; fi
+    if [ "$before" = "$after" ] \
+        && [ "$(cat "$home/.zshrc" "$home/.claude/projects/log")" = "keep"$'\n'"keep" ] \
+        && [ "$(readlink "$home/.tmux.conf")" = "/dev/null" ] \
+        && [ "$(readlink "$home/.bashrc")" = "$DOTPATH/.bashrc" ]; then
+        ok "一覧、ファイルの内容、リンク先が変わらない"
+    else
+        ng "起動時の HOME が変わった"
+        diff <(printf '%s\n' "$before") <(printf '%s\n' "$after") | e_indent
+    fi
+}
+
+unit12() {
+    e_header "X-02: MAKEFLAGS で指定された HOME に触れない"
+    local home other links rc=0
+    new_tmp_dir; home="$NEW_DIR"
+    new_tmp_dir; other="$NEW_DIR"
+    # 前提の確認: 環境変数の HOME よりも MAKEFLAGS の HOME が優先される
+    links="$(MAKEFLAGS="-- HOME=$other" HOME="$home" make -s --no-print-directory -C "$DOTPATH" list-links)" || links=""
+    if ! contains "$links" "$other/.zshrc"; then
+        ng "MAKEFLAGS で HOME を指定する前提が成り立たない"
+        return
+    fi
+    run_self HOME="$home" MAKEFLAGS="-- HOME=$other" || rc=$?
+    if [ "$rc" -eq 0 ]; then ok "終了コード 0"; else ng "終了コードが $rc"; fi
+    if [ "$(list_tree "$other")" = "." ] && [ "$(list_tree "$home")" = "." ]; then
+        ok "どちらの HOME にも何も作られない"
+    else
+        ng "MAKEFLAGS か環境変数の HOME に何か作られた"
+    fi
+}
+
 # テストの実行
 main() {
     unit1
@@ -321,6 +384,12 @@ main() {
     unit8
     unit9
     unit10
+
+    # 自分自身を実行するテストは、入れ子の実行では行わない
+    if [ -z "${DEPLOY_TEST_NESTED:-}" ]; then
+        unit11
+        unit12
+    fi
 
     if [ "$ERR" -eq 0 ]; then
         e_success "すべてのデプロイテストが成功しました"
