@@ -43,8 +43,8 @@ ng() { e_failure "$1"; ERR=1; }
 
 # isolated CMD ARGS...: 環境変数を引き継がずに CMD を実行する。
 # GIT_DIR や MAKEFLAGS などが外から入らず、利用者とシステムの git の設定も読まない。
-# git の設定は GIT_CONFIG_* で渡す。make の中の git と、submodule の取得のために git が
-# 起動する git にも届かせるためで、-c では届かない。設定ファイルには書かない。
+# git の設定は GIT_CONFIG_* で渡す。make のレシピから起動される git にも届かせるためで、
+# make を経由する呼び出しには -c では渡せない。設定ファイルには書かない。
 #   protocol.allow=never、protocol.file.allow=always  ローカルのパスだけを許す（通信しない）
 #   commit.gpgsign=false、core.hooksPath=/dev/null    署名とフックを使わない
 # GIT_CEILING_DIRECTORIES は、対象がリポジトリでなかったときに、git が一時ディレクトリの
@@ -223,6 +223,9 @@ ud03() {
     local before
     e_header "UD-03: 手元と元の両方に、独自のコミットがある"
     setup
+    # 統合方法の設定が無い git は、分かれていると --ff-only が無くても失敗する。このリポジトリの
+    # .gitconfig と同じ設定（使い捨ての写しだけに書く）にして、--ff-only の効果を確かめる
+    g "$WORK" config pull.rebase true
     commit_file "$WORK" local
     push_commit remote
     before="$(state)"
