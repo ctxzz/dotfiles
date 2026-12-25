@@ -107,7 +107,7 @@ deploy:
 	@$(LINK); link "$(abspath nvim)" "$(HOME)/.config/nvim"
 
 init:
-	@DOTPATH=$(DOTPATH) bash $(DOTPATH)/etc/init/init.sh
+	@DOTPATH="$(DOTPATH)" bash "$(DOTPATH)/etc/init/init.sh"
 
 test:
 	@DOTPATH=$(DOTPATH) bash $(DOTPATH)/etc/test/test.sh

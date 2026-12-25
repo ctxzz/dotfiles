@@ -8,6 +8,7 @@ set -eu
 # constructed with many minimal functions
 # For more information, see etc/README.md
 . "$DOTPATH"/etc/lib/vital.sh
+. "$DOTPATH"/etc/lib/brew.sh
 
 # OS detection function
 is_osx() {
@@ -21,21 +22,14 @@ if ! is_osx; then
 fi
 
 # Check if Homebrew is already installed
-if has "brew"; then
+# 導入済みなら何もしない。更新は make init の役割ではなく、診断は make doctor が行う。
+brew_rc=0
+find_brew_prefix || brew_rc=$?
+if [ "$brew_rc" -eq 2 ]; then
+    exit 1
+fi
+if [ "$brew_rc" -eq 0 ] || has "brew"; then
     e_success "Homebrew: already installed"
-    
-    # Update Homebrew
-    e_header "Updating Homebrew..."
-    brew update || e_failure "Failed to update Homebrew"
-    
-    # Upgrade all packages
-    e_header "Upgrading packages..."
-    brew upgrade || e_warning "Some packages failed to upgrade"
-    
-    # Doctor check
-    e_header "Running brew doctor..."
-    brew doctor || e_warning "Some issues were found by brew doctor"
-    
     exit 0
 fi
 
@@ -46,47 +40,38 @@ if ! has "curl"; then
 fi
 
 # Install Homebrew
+# インストーラは、取得できたことを確かめてから実行する。bash -c "$(curl ...)" の形では、
+# curl が失敗しても空のスクリプトが実行され、失敗が見えない。
+installer=""
+cleanup_installer() {
+    if [ -n "$installer" ]; then rm -f "$installer"; fi
+}
+trap cleanup_installer EXIT
+installer="$(mktemp "${TMPDIR:-/tmp}/dotfiles-brew-install.XXXXXXXX")"
+
 e_header "Installing Homebrew..."
-NONINTERACTIVE=1 /bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)" || {
+if ! curl -fsSL -o "$installer" https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh \
+    || [ ! -s "$installer" ]; then
+    e_failure "Failed to download the Homebrew installer"
+    exit 1
+fi
+if ! NONINTERACTIVE=1 /bin/bash "$installer"; then
     e_failure "Failed to install Homebrew"
     exit 1
-}
-
-# Set Homebrew environment variables based on architecture
-if [ "$(uname -m)" = "arm64" ]; then
-    # For Apple Silicon
-    BREW_PATH="/opt/homebrew"
-else
-    # For Intel
-    BREW_PATH="/usr/local"
 fi
 
-# Add Homebrew to PATH
-if [ -f "$HOME/.zprofile" ]; then
-    if ! grep -q "eval \"\$(${BREW_PATH}/bin/brew shellenv)\"" "$HOME/.zprofile"; then
-        echo "eval \"\$(${BREW_PATH}/bin/brew shellenv)\"" >> "$HOME/.zprofile"
-        e_header "Added Homebrew to .zprofile"
-    fi
-fi
-
-# NOTE: ~/.zshrc には追記しない。deploy 後の ~/.zshrc はこのリポジトリへの
-# シンボリックリンクで、追記するとリポジトリのファイルを書き換えてしまう。
-# zsh 側は .zsh/00_base.zsh が brew shellenv を実行する。
-
-# Initialize Homebrew environment
-eval "$("$BREW_PATH/bin/brew" shellenv)"
+# NOTE: ~/.zprofile や ~/.zshrc には追記しない。zsh では .zsh/00_base.zsh が
+# brew shellenv を実行する。deploy 後の ~/.zshrc はこのリポジトリへのリンクで、
+# 追記するとリポジトリのファイルを書き換えてしまう。
 
 # Verify installation
-if has "brew"; then
-    e_header "Running brew doctor for initial check..."
-    brew doctor || e_warning "Some issues were found by brew doctor"
-    
-    # Install essential formulae
-    e_header "Installing essential formulae..."
-    brew install git || e_warning "Failed to install git"
-    
-    e_success "Homebrew installation completed successfully"
-else
+if ! find_brew_prefix || ! activate_brew || ! has "brew"; then
     e_failure "error: Homebrew installation failed"
     exit 1
 fi
+
+# Install essential formulae
+e_header "Installing essential formulae..."
+brew install git || e_warning "Failed to install git"
+
+e_success "Homebrew installation completed successfully"
