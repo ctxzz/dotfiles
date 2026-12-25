@@ -124,6 +124,9 @@ unit5() {
     fi
     echo "使用するコマンド: $pwsh"
 
+    # エラーの数をそのまま終了コードにすると、下位 8 ビットだけが残り、
+    # 256 の倍数のときに 0（成功）になるため、0 か 1 に限定する。
+
     for script in "${WIN_SCRIPTS[@]}"; do
         if [ ! -f "$script" ]; then
             e_failure "存在しません: $script"
@@ -132,7 +135,8 @@ unit5() {
             \$errors = \$null
             \$null = [System.Management.Automation.Language.Parser]::ParseFile(
                 '$script', [ref]\$null, [ref]\$errors)
-            exit \$errors.Count
+            if (\$errors.Count -gt 0) { exit 1 }
+            exit 0
         " 2>/dev/null; then
             e_success "構文OK: ${script#"$INIT"/}"
         else
