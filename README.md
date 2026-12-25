@@ -50,8 +50,24 @@ make init
 make install
 ```
 
-`make install` runs `update` (git pull + submodules) → `deploy` → `init`.
+`make install` runs `update` → `deploy` → `init`, one at a time and in this order.
 On macOS, `init` runs `brew update` / `brew upgrade` and installs the Brewfile.
+
+### Update
+
+`make update` brings this repo up to date:
+
+- It pulls only the upstream of the current branch, and only as a fast-forward
+  (`git pull --ff-only`). It never pulls `master` into another branch.
+- It checks out submodules at the commits this repo records. It does not move them
+  to their latest versions; Dependabot proposes those updates.
+- It fails if the current branch has no upstream, or if the branch and its upstream
+  have diverged. `HEAD` and the working tree are left unchanged. If only your branch
+  is ahead, it pulls nothing and succeeds.
+- If the submodule step fails, the pull that already succeeded is not undone. Fix the
+  cause and run `make update` again.
+
+`make install` stops if `make update` fails.
 
 ### Deploy / uninstall
 

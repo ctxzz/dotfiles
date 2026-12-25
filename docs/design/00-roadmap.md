@@ -51,7 +51,7 @@
 | `test` | `etc/test/test.sh` を実行 |
 | `lint-fix` | ShellCheck の自動修正を適用 |
 | `test-container` `test-container-full` | Podman でコンテナテスト（後者は `make init` も実行） |
-| `update` | `git pull origin master`、submodule の init と update、`git submodule foreach git pull origin master` |
+| `update` | `git pull --ff-only`（現在のブランチの追跡先だけ）、`git submodule update --init --recursive`（記録どおりのコミット） |
 | `install` | `update` → `deploy` → `init` → `exec $SHELL` |
 | `clean` | リポジトリを指すリンクだけを削除 |
 | `uninstall` | `clean` のあと `rm -rf $(DOTPATH)` |
@@ -124,9 +124,9 @@ Actions は SHA 固定、権限は `contents: read`、Dependabot が Actions と
 | ID | 重要度 | 課題 | 根拠 |
 |---|---|---|---|
 | I-1 | 高 | `make init` を実行するたびに `brew update` と `brew upgrade` が走る。初期化と全パッケージ更新が分離されていない | `etc/init/osx/10_brew.sh` 24–40 行目 |
-| I-2 | 高 | `make update`（`make install` に含まれる）が `git submodule foreach git pull origin master` を実行し、固定された TPM のコミットを動かす。Dependabot による submodule 固定と矛盾し、作業ツリーが汚れる | `Makefile` 92 行目、`.github/dependabot.yml` |
+| I-2 | 高 | 【解消済み：`05a-init-upgrade.md`】`make update`（`make install` に含まれる）が `git submodule foreach git pull origin master` を実行し、固定された TPM のコミットを動かす。Dependabot による submodule 固定と矛盾し、作業ツリーが汚れる | `Makefile` 92 行目、`.github/dependabot.yml` |
 | I-3 | 中 | `make init` のたびに `Brewfile.backup.<timestamp>` がリポジトリ内に増える | `etc/init/osx/20_bundle.sh` 33–41 行目 |
-| I-4 | 中 | `make update` が `git pull origin master` 固定で、別ブランチでの作業中に master を取り込む | `Makefile` 89 行目 |
+| I-4 | 中 | 【解消済み：`05a-init-upgrade.md`】`make update` が `git pull origin master` 固定で、別ブランチでの作業中に master を取り込む | `Makefile` 89 行目 |
 | I-5 | 中 | 設定の配置方式が 3 種類ある（リンク、`conf.d` リンク、コピー）。コピー方式の AeroSpace と SketchyBar はリポジトリとの差分に気付けない。Windows の mise 設定は unix 側が廃止した「`config.toml` へのコピー」のままである | `etc/init/osx/50_aerospace.sh`、`60_sketchybar.sh`、`etc/init/win/20_mise.ps1` 51–62 行目 |
 | I-6 | 低 | `npm install -g @antfu/ni` を毎回実行する | `etc/init/osx/40_mise.sh` 60 行目、`etc/init/linux/20_mise.sh` 72 行目 |
 | I-7 | 低 | `ws_setup.sh` は、`HOME` に空白が含まれると Google Drive を検出できず、関連するリンクを作らない。影響は `HOME` に空白がある環境だけである。既存のテストは警告にとどめるため、失敗にならない。Phase 5a で修正し、テストを警告から失敗に変える | `etc/init/ws_setup.sh` 104 行目。パターンを引用符なしの変数から展開するため、空白で分割される。PR #68 で、空白を含む `TMPDIR` での `init_workspace_test.sh` の成功項目が 21 件から 18 件に減ったことで発見 |
@@ -319,7 +319,7 @@ flowchart TD
 | PR-5 | Phase 2a-1。hook の引数渡しを修正（パスを `sh -c` の位置引数で渡す）。空白と特殊文字のテストを追加 | 小 | S-1 |
 | PR-6 | Phase 2a-2。`permissions` の整理（`make` と `git` の許可を列挙型にし、破壊的な操作を ask へ）。sandbox との役割分担を文書化 | 中 | S-2、S-5 |
 | PR-7 | Phase 5a-1。`make init` から `brew update` `brew upgrade` を外し、明示的な更新ターゲットを新設。Brewfile のバックアップを廃止 | 中 | I-1、I-3、I-6 |
-| PR-8 | Phase 5a-2。`make update` の修正（現在のブランチを対象にし、submodule は記録済みコミットに合わせる） | 小 | I-2、I-4 |
+| PR-8 | Phase 5a-2。`make update` の修正（現在のブランチを対象にし、submodule は記録済みコミットに合わせる）。PR #69（`05a-init-upgrade.md` の PR-C） | 小 | I-2、I-4 |
 | PR-9 | Phase 3b。コンテナでの冪等性テスト（init を 2 回実行して差分なし）、Neovim のヘッドレス起動、zsh の起動スモークテスト。CI で Ubuntu コンテナだけを定期実行 | 中 | Phase 3.2、3.3、3.5 |
 | PR-10 | Phase 5b。外部スクリプトの取得元をバージョン固定し、可能なものはチェックサムを検証。ツールごとの管理主体の表を作成。fzf などの重複を解消 | 中 | S-3、S-4、R-1 |
 | PR-11 | Phase 4。計測スクリプトと計測結果。目標値を超える場合のみ最適化 | 小〜中 | R-2 |

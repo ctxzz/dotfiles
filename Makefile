@@ -1,5 +1,10 @@
 DOTPATH    := $(realpath $(dir $(lastword $(MAKEFILE_LIST))))
 
+# make -j でも、ターゲットを 1 つずつ順に実行する。install: update deploy init は、
+# 依存を並べただけでは、並列実行のときに順序が保証されないためである。
+# このリポジトリに、並列に実行して意味のあるターゲットは無い。
+.NOTPARALLEL:
+
 # $HOME へリンクするもの。作業ツリーのワイルドカードでは決めない。
 # 追跡されていないもの（.claude/ や .env など）が $HOME にリンクされるのを防ぐためである。
 # 直下にドットで始まるファイルを追加したら、ここか NOT_DEPLOYED のどちらかに書く
@@ -66,7 +71,7 @@ help:
 	@echo "make test-container              #=> Test in Podman container (default: OS=ubuntu)"
 	@echo "make test-container OS=ubuntu   #=> ubuntu / fedora / arch / macos / windows"
 	@echo "make test-container-full OS=... #=> Same + make init (package install)"
-	@echo "make update			#=> Fetch changes for this repo"
+	@echo "make update			#=> Fast-forward the current branch and sync submodules to the recorded commits"
 	@echo "make install			#=> Run make update, deploy, init"
 	@echo "make lint-fix			#=> Apply shellcheck auto-fixes to scripts (modifies files)"
 	@echo "make clean			#=> Remove symlinks created by deploy (only those pointing into this repo)"
@@ -139,10 +144,8 @@ test-container-full:
 	@bash $(DOTPATH)/etc/test/run_container.sh $(OS) --init
 
 update:
-	git pull origin master
-	git submodule init
-	git submodule update
-	git submodule foreach git pull origin master
+	git pull --ff-only
+	git submodule update --init --recursive
 
 install: update deploy init
 	@exec $$SHELL
