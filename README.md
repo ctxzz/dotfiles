@@ -51,7 +51,7 @@ make install
 ```
 
 `make install` runs `update` → `deploy` → `init`, one at a time and in this order.
-On macOS, `init` runs `brew update` / `brew upgrade` and installs the Brewfile.
+`init` only installs what is missing; see [Initialization](#initialization).
 
 ### Update
 
@@ -68,6 +68,58 @@ On macOS, `init` runs `brew update` / `brew upgrade` and installs the Brewfile.
   cause and run `make update` again.
 
 `make install` stops if `make update` fails.
+
+### Initialization
+
+| Command | What it does |
+|---|---|
+| `make init` | Installs what is missing and places config files. Safe to run again at any time. |
+| `make macos-defaults` | Writes macOS system settings, then restarts Finder, Dock and the menu bar (macOS only). |
+| `make login-shell` | Changes the login shell to zsh with `chsh`; uses `sudo` only to add zsh to `/etc/shells`. |
+
+On macOS, whatever the state of the machine, the scripts run by `make init`:
+
+- do not ask for input, and do not update packages or tools that are already installed;
+- do not quit apps, and do not change system settings or the login shell;
+- do not create or change files in this repo;
+- do not overwrite existing config files, even if their contents differ.
+
+If nothing is missing, `make init` also does not ask for administrator rights, does not
+download anything, and does not reload AeroSpace or SketchyBar. If a script other than
+`10_brew.sh` fails, the rest still run; the failed ones are listed at the end and the
+exit status is non-zero.
+
+`make init FORCE=1` overwrites AeroSpace and SketchyBar files that differ from the repo,
+after copying each one to `<file>.bak.<timestamp>`. Symlinks are never followed or
+replaced, even with `FORCE=1`.
+
+Not covered by these guarantees:
+
+- Homebrew, Cask installers and the Mac App Store may ask for a password or sign-in
+  while installing something that is missing, and may update its dependencies.
+- `node = "lts"` in the mise config installs a new major version once a new LTS is out.
+- Homebrew, mise and npm may use the network to check what is installed, and maintain
+  their own caches.
+- On Linux, `make init` still uses `sudo` and changes GNOME settings and the login shell.
+
+Older versions of `make init` left two things behind. Neither is cleaned up automatically.
+
+- Brewfile backups in the repo. To list and delete them:
+
+  ```bash
+  ls ~/.dotfiles/etc/init/osx/Brewfile.backup.*
+  rm ~/.dotfiles/etc/init/osx/Brewfile.backup.*
+  ```
+
+- `LSQuarantine` set to `false`, which was meant to turn off the confirmation shown when
+  a downloaded file is first opened. To go back to the default (optional):
+
+  ```bash
+  defaults delete com.apple.LaunchServices LSQuarantine
+  ```
+
+  How far this setting still takes effect on current macOS has not been verified. It is
+  not the switch that turns Gatekeeper as a whole on or off.
 
 ### Deploy / uninstall
 

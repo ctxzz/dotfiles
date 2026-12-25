@@ -36,7 +36,8 @@
 
 ```
 etc/init/
-├── init.sh                 # メイン初期化スクリプト（OS判別して適切なスクリプトを実行）
+├── init.sh                 # メイン初期化スクリプト（OS判別して、番号付きのスクリプトを名前順に実行）
+├── login_shell.sh          # ログインシェルを zsh に変更（make login-shell）
 ├── ws_setup.sh             # ワークスペース（ws）セットアップ
 ├── linux/                  # Linux固有の初期化
 │   ├── 10_install.sh      # パッケージインストール
@@ -45,15 +46,15 @@ etc/init/
 │   ├── 40_settings.sh     # システム設定
 │   └── mise-tools.toml    # Linuxで追加するmiseのツール
 ├── osx/                    # macOS固有の初期化
-│   ├── 10_brew.sh         # Homebrewセットアップ
-│   ├── 20_bundle.sh       # Homebrew bundleインストール
+│   ├── 10_brew.sh         # Homebrewが無ければ導入
+│   ├── 20_bundle.sh       # Brewfileの不足分を導入
 │   ├── 30_workspace.sh    # ワークスペースセットアップ
 │   ├── 40_mise.sh         # miseセットアップ
 │   ├── 50_aerospace.sh    # AeroSpaceの設定ファイルを配置
 │   ├── 60_sketchybar.sh   # SketchyBarの設定ファイルを配置
+│   ├── 70_zsh.sh          # zshが無ければ導入
 │   ├── Brewfile           # インストールするパッケージリスト
-│   ├── macos_defaults.sh  # macOSシステム設定
-│   └── zsh.sh             # zshセットアップ
+│   └── macos_defaults.sh  # macOSシステム設定（make macos-defaults。番号が無いため make init では実行しない）
 └── win/                    # Windows固有の初期化
     ├── 10_install.ps1     # パッケージインストール（winget、無ければChocolatey）
     ├── 20_mise.ps1        # miseセットアップ
@@ -70,7 +71,9 @@ etc/test/
 ├── deploy_helpers.sh       # deploy / clean / uninstall のテストの補助関数（run_make、fixture、安全確認）
 ├── deploy_test.sh          # deploy / clean / uninstall のテスト（一時 HOME と fixture を使用）
 ├── doctor_test.sh          # make doctor / make list-links のテスト（一時 HOME とスタブを使用）
-├── init_static_test.sh     # 全 OS 分の初期化スクリプトの静的検査（存在、構文、Brewfile の書式）
+├── init_helpers.sh         # 初期化スクリプトを隔離して実行する補助関数（スタブ、リポジトリの写し、一覧の比較）
+├── init_static_test.sh     # 全 OS 分の初期化スクリプトの静的検査（存在、構文、入力待ち、Brewfile の書式）
+├── init_test.sh            # make init（macOS）、macos-defaults、login-shell のテスト（一時 HOME とスタブを使用）
 ├── link_test.sh            # リンクと ~/.claude の状態の判定（etc/lib/link.sh）のテスト
 ├── mise_config_test.sh     # mise 設定のリンク・旧設定からの移行テスト（etc/lib/mise.sh）
 ├── fixtures/               # テスト用の固定データ（mise の旧設定など）
@@ -125,7 +128,9 @@ etc/lib/
 
 **主要なコマンド:**
 - `make deploy` - dotfilesをホームディレクトリにシンボリンク
-- `make init` - 初期化スクリプトを実行
+- `make init` - 初期化スクリプトを実行（不足分だけを導入。macOS では何度実行しても安全。`FORCE=1` で AeroSpace と SketchyBar の設定を上書き）
+- `make macos-defaults` - macOS のシステム設定を書き込み、Finder、Dock、メニューバーを再起動
+- `make login-shell` - ログインシェルを zsh に変更（macOS と Linux）
 - `make test` - テストを実行
 - `make doctor` - 実マシンの構成を診断（読み取り専用。`make doctor-verbose` で詳細を表示）
 - `make update` - 現在のブランチの追跡先を早送りで取り込み、submodule を記録どおりのコミットに合わせる
