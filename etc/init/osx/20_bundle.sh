@@ -30,47 +30,29 @@ fi
 # Change to the directory containing Brewfile
 builtin cd "$DOTPATH"/etc/init/osx/
 
-# Backup existing Brewfile if it exists
-if [ -f Brewfile ]; then
-    timestamp=$(date +%Y%m%d_%H%M%S)
-    e_header "Creating backup of existing Brewfile..."
-    cp Brewfile "Brewfile.backup.${timestamp}" || {
-        e_failure "Failed to create Brewfile backup"
-        exit 1
-    }
-fi
-
-# Check for existing packages and create Brewfile if needed
 if [ ! -f Brewfile ]; then
-    e_header "Creating new Brewfile from current packages..."
-    brew bundle dump --force || {
-        e_failure "Failed to create Brewfile"
-        exit 1
-    }
+    e_failure "error: Brewfile not found: $PWD/Brewfile"
+    exit 1
 fi
 
-# Install packages from Brewfile
-e_header "Installing packages from Brewfile..."
-export HOMEBREW_NO_AUTO_UPDATE=1  # Skip auto-update during bundle
+# 導入済みのものは更新せず、自動の更新と片付けも止める
+export HOMEBREW_NO_AUTO_UPDATE=1
+export HOMEBREW_NO_INSTALL_CLEANUP=1
+
+e_header "Checking packages in Brewfile..."
 if brew bundle check --no-upgrade >/dev/null 2>&1; then
-    e_header "All packages are already installed"
-else
-    brew bundle install --no-upgrade || {
-        e_failure "Some packages failed to install"
-        # Continue execution even if some packages fail
-        e_warning "Please check the output above for details"
-    }
+    e_success "All packages are already installed"
+    exit 0
 fi
 
-# Cleanup
-e_header "Cleaning up old versions..."
-brew cleanup || e_warning "Cleanup encountered some issues"
+e_header "Installing missing packages from Brewfile..."
+brew bundle install --no-upgrade || e_warning "Some packages failed to install"
 
-# Final check
+# 導入の終了コードではなく、不足が残っていないかで判定する（--verbose は不足を表示する）
 e_header "Verifying installations..."
-brew bundle check --no-upgrade || {
-    e_warning "Some packages may not have been installed correctly"
-    e_header "Please review the Brewfile and install any missing packages manually"
-}
+if ! brew bundle check --no-upgrade --verbose; then
+    e_failure "Some packages in Brewfile are still missing (see above)"
+    exit 1
+fi
 
 e_success "Homebrew bundle setup completed"

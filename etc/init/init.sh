@@ -1,5 +1,12 @@
 #!/bin/bash
 
+# make init の入口。OS ごとのディレクトリにあるスクリプトを名前順に実行する。
+#
+# macOS と Linux で実行するのは、番号で始まるもの（NN_<name>.sh）だけである。
+# 番号の無いスクリプト（osx/macos_defaults.sh など）は make init では実行されない。
+# 何度実行しても安全であること（docs/design/05a-init-upgrade.md 2.1 節）を保つため、
+# 更新、OS の設定の変更、アプリの再起動を行うものには番号を付けない。
+
 # Stop script if errors occur
 trap 'echo Error: $0:$LINENO stopped; exit 1' ERR INT
 set -eu
@@ -8,6 +15,7 @@ set -eu
 # constructed with many minimal functions
 # For more information, see etc/README.md
 . "$DOTPATH"/etc/lib/vital.sh
+. "$DOTPATH"/etc/lib/brew.sh
 
 if [ -z "$DOTPATH" ]; then
     # shellcheck disable=SC2016
@@ -23,13 +31,15 @@ if [ "$OS" = "unknown" ]; then
 fi
 e_header "Detected OS: $OS"
 
-# Ask for the administrator password upfront
-if [ "$OS" = "osx" ]; then
-    # macOSの場合のみsudoを使用
-    sudo -v || true
-    # Keep-alive: update existing `sudo` time stamp until the script has finished
-    (while true; do sudo -n true; sleep 60; kill -0 "$$" || exit; done 2>/dev/null) &
-fi
+# macOS: Homebrew を PATH に通す。見つからなければ 1、設定の誤りや失敗なら 2 を返す
+use_brew() {
+    local rc=0
+    find_brew_prefix || rc=$?
+    [ "$rc" -ne 2 ] || return 2
+    if has "brew"; then return 0; fi
+    [ "$rc" -eq 0 ] || return 1
+    activate_brew || return 2
+}
 
 # Define script execution function
 run_script() {
@@ -72,26 +82,55 @@ run_ps1_script() {
 case "$OS" in
     "osx")
         # macOS scripts
-        for i in "$DOTPATH"/etc/init/osx/*.sh; do
-            # 10_brew.sh が入れた直後の Homebrew は、このプロセスの PATH にまだ無い
-            # （各スクリプトは別プロセス）。後続の 20_bundle.sh / 40_mise.sh などが
-            # brew とそのパッケージを使えるよう、見つかった時点で PATH に通す。
-            if ! has "brew"; then
-                for brew_prefix in /opt/homebrew /usr/local; do
-                    if [ -x "$brew_prefix/bin/brew" ]; then
-                        eval "$("$brew_prefix/bin/brew" shellenv)"
-                        break
+        # 管理者権限が要るのは、Homebrew を導入するときだけである。どこにも無いと
+        # 分かってから求め、得られなければ何も実行せずに止まる
+        brew_rc=0
+        use_brew || brew_rc=$?
+        if [ "$brew_rc" -eq 1 ]; then
+            e_header "Homebrew の導入に管理者権限が必要です"
+            if ! sudo -v; then
+                e_failure "管理者権限を確認できないため、中止します"
+                exit 1
+            fi
+        elif [ "$brew_rc" -ne 0 ]; then
+            exit 1
+        fi
+
+        failed=""
+        for i in "$DOTPATH"/etc/init/osx/[0-9][0-9]_*.sh; do
+            [ -f "$i" ] || continue
+            name="$(basename "$i")"
+            if run_script "$i"; then
+                # 10_brew.sh が入れた直後の Homebrew は、このプロセスの PATH にまだ無い
+                # （各スクリプトは別プロセス）。後続の 20_bundle.sh / 40_mise.sh などが
+                # brew とそのパッケージを使えるよう、PATH に通す。使えなければ止める。
+                # DEBUG=1 では 10_brew.sh を実行していないため、無くても続ける。
+                if [ "$name" = "10_brew.sh" ] && [ "${DEBUG:-}" != 1 ]; then
+                    if ! use_brew || ! has "brew"; then
+                        e_failure "Homebrew を使えるようにできないため、残りのスクリプトを実行せずに中止します"
+                        exit 1
                     fi
-                done
+                fi
+                continue
             fi
-            if [ -f "$i" ]; then
-                run_script "$i"
+            # 土台が使えないまま続けると、後続が中途半端な設定を行うため、ここで止める
+            if [ "$name" = "10_brew.sh" ]; then
+                e_failure "$name が失敗したため、残りのスクリプトを実行せずに中止します"
+                exit 1
             fi
+            failed="$failed $name"
         done
+        if [ -n "$failed" ]; then
+            e_header "失敗したスクリプトがあります"
+            for name in $failed; do
+                e_failure "$name"
+            done
+            exit 1
+        fi
         ;;
     "linux")
         # Linux scripts
-        for i in "$DOTPATH"/etc/init/linux/*.sh; do
+        for i in "$DOTPATH"/etc/init/linux/[0-9][0-9]_*.sh; do
             if [ -f "$i" ]; then
                 run_script "$i"
             fi
@@ -111,4 +150,4 @@ case "$OS" in
         ;;
 esac
 
-e_success "$0: Finish!!" | sed "s $DOTPATH \$DOTPATH g"
+e_success "$0: Finish!!"

@@ -123,13 +123,16 @@ Actions は SHA 固定、権限は `contents: read`、Dependabot が Actions と
 
 | ID | 重要度 | 課題 | 根拠 |
 |---|---|---|---|
-| I-1 | 高 | `make init` を実行するたびに `brew update` と `brew upgrade` が走る。初期化と全パッケージ更新が分離されていない | `etc/init/osx/10_brew.sh` 24–40 行目 |
+| I-1 | 高 | 【解消済み：`05a-init-upgrade.md`】`make init` を実行するたびに `brew update` と `brew upgrade` が走る。初期化と全パッケージ更新が分離されていない | `etc/init/osx/10_brew.sh` 24–40 行目 |
 | I-2 | 高 | 【解消済み：`05a-init-upgrade.md`】`make update`（`make install` に含まれる）が `git submodule foreach git pull origin master` を実行し、固定された TPM のコミットを動かす。Dependabot による submodule 固定と矛盾し、作業ツリーが汚れる | `Makefile` 92 行目、`.github/dependabot.yml` |
-| I-3 | 中 | `make init` のたびに `Brewfile.backup.<timestamp>` がリポジトリ内に増える | `etc/init/osx/20_bundle.sh` 33–41 行目 |
+| I-3 | 中 | 【解消済み：`05a-init-upgrade.md`】`make init` のたびに `Brewfile.backup.<timestamp>` がリポジトリ内に増える | `etc/init/osx/20_bundle.sh` 33–41 行目 |
 | I-4 | 中 | 【解消済み：`05a-init-upgrade.md`】`make update` が `git pull origin master` 固定で、別ブランチでの作業中に master を取り込む | `Makefile` 89 行目 |
 | I-5 | 中 | 設定の配置方式が 3 種類ある（リンク、`conf.d` リンク、コピー）。コピー方式の AeroSpace と SketchyBar はリポジトリとの差分に気付けない。Windows の mise 設定は unix 側が廃止した「`config.toml` へのコピー」のままである | `etc/init/osx/50_aerospace.sh`、`60_sketchybar.sh`、`etc/init/win/20_mise.ps1` 51–62 行目 |
-| I-6 | 低 | `npm install -g @antfu/ni` を毎回実行する | `etc/init/osx/40_mise.sh` 60 行目、`etc/init/linux/20_mise.sh` 72 行目 |
+| I-6 | 低 | 【macOS 分が解消済み。Linux 分は PR-B：`05a-init-upgrade.md`】`npm install -g @antfu/ni` を毎回実行する | `etc/init/osx/40_mise.sh` 60 行目、`etc/init/linux/20_mise.sh` 72 行目 |
 | I-7 | 低 | `ws_setup.sh` は、`HOME` に空白が含まれると Google Drive を検出できず、関連するリンクを作らない。影響は `HOME` に空白がある環境だけである。既存のテストは警告にとどめるため、失敗にならない。Phase 5a で修正し、テストを警告から失敗に変える | `etc/init/ws_setup.sh` 104 行目。パターンを引用符なしの変数から展開するため、空白で分割される。PR #68 で、空白を含む `TMPDIR` での `init_workspace_test.sh` の成功項目が 21 件から 18 件に減ったことで発見 |
+| I-8 | 高 | 【解消済み：`05a-init-upgrade.md`】`macos_defaults.sh` が `make init` のたびに実行され、手で変えた設定を戻し、Finder、Dock、メニューバーを再起動する | `etc/init/osx/macos_defaults.sh` |
+| I-9 | 中 | `linux/10_install.sh` が毎回 `sudo` を使い、Arch では部分更新になる。未解消（`05a-init-upgrade.md` の PR-B で扱う） | `etc/init/linux/10_install.sh` |
+| I-10 | 中 | 【macOS 分は解消済み。Linux 分は PR-B：`05a-init-upgrade.md`】`zsh.sh` と `linux/30_zsh.sh` が、環境変数 `SHELL` が zsh でないと毎回 `sudo` と `chsh` を実行する | `etc/init/osx/zsh.sh`（現在は `70_zsh.sh`）、`etc/init/linux/30_zsh.sh` |
 
 ### 2.3 デプロイ対象
 
@@ -149,6 +152,7 @@ Actions は SHA 固定、権限は `contents: read`、Dependabot が Actions と
 | S-3 | 中 | 外部スクリプトをバージョン固定も検証もなしで実行する箇所がある | Homebrew `install/HEAD`（`10_brew.sh` 50 行目）、`curl https://mise.run \| sh`（`linux/20_mise.sh` 29 行目）、Chocolatey（`win/10_install.ps1`）、mise の `latest` zip（`win/20_mise.ps1`） |
 | S-4 | 中 | 対話シェルの初回起動時に zinit が、Neovim の初回起動時に lazy.nvim が、それぞれ `git clone` を実行する。zinit のプラグインはコミット固定なし | `.zsh/60_zinit.zsh` 4–10 行目、`nvim/lua/core/lazy.lua` 5–20 行目 |
 | S-5 | 低 | `Bash(source *)` `Bash(find *)` `Bash(mv *)` `Bash(ln *)` `Bash(brew *)` は用途に対して範囲が広い。sandbox が有効なため実害は限定されるが、役割分担が文書化されていない | `claude/settings.json` |
+| S-6 | 中 | 【解消済み：`05a-init-upgrade.md`】`macos_defaults.sh` が `LSQuarantine` を変更し、ダウンロードしたファイルを初めて開くときの確認を無効にする | `etc/init/osx/macos_defaults.sh` 22 行目 |
 
 ### 2.5 重複管理とデッドコード
 
@@ -318,7 +322,7 @@ flowchart TD
 | PR-4 | Phase 3a-3。OS 別テストから環境診断を削除し、静的検査を全 OS で実行（`03b-test-runner.md` の PR-B）。`.dockerignore` の修正（T-7）は Phase 3b で扱う | 小 | T-5、T-6、T-11 |
 | PR-5 | Phase 2a-1。hook の引数渡しを修正（パスを `sh -c` の位置引数で渡す）。空白と特殊文字のテストを追加 | 小 | S-1 |
 | PR-6 | Phase 2a-2。`permissions` の整理（`make` と `git` の許可を列挙型にし、破壊的な操作を ask へ）。sandbox との役割分担を文書化 | 中 | S-2、S-5 |
-| PR-7 | Phase 5a-1。`make init` から `brew update` `brew upgrade` を外し、明示的な更新ターゲットを新設。Brewfile のバックアップを廃止 | 中 | I-1、I-3、I-6 |
+| PR-7 | Phase 5a-1。`make init` から `brew update` `brew upgrade` を外し、明示的な更新ターゲットを新設。Brewfile のバックアップを廃止。macOS の初期化は PR #70（`05a-init-upgrade.md` の PR-A1）、更新ターゲットは PR-A2、Linux は PR-B | 中 | I-1、I-3、I-6 |
 | PR-8 | Phase 5a-2。`make update` の修正（現在のブランチを対象にし、submodule は記録済みコミットに合わせる）。PR #69（`05a-init-upgrade.md` の PR-C） | 小 | I-2、I-4 |
 | PR-9 | Phase 3b。コンテナでの冪等性テスト（init を 2 回実行して差分なし）、Neovim のヘッドレス起動、zsh の起動スモークテスト。CI で Ubuntu コンテナだけを定期実行 | 中 | Phase 3.2、3.3、3.5 |
 | PR-10 | Phase 5b。外部スクリプトの取得元をバージョン固定し、可能なものはチェックサムを検証。ツールごとの管理主体の表を作成。fzf などの重複を解消 | 中 | S-3、S-4、R-1 |

@@ -18,7 +18,7 @@ unit1() {
 
     test_require python3 "画像スキルのスモークテスト" || return 0
 
-    if DOTPATH="$DOTPATH" python3 "$DOTPATH/etc/test/skills_image_check.py"; then
+    if DOTPATH="$DOTPATH" PYTHONDONTWRITEBYTECODE=1 python3 "$DOTPATH/etc/test/skills_image_check.py"; then
         e_success "画像スキルのスモークテストが成功しました"
     else
         e_failure "画像スキルのスモークテストが失敗しました"
