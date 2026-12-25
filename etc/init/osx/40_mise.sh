@@ -59,7 +59,14 @@ fi
 
 # シェル設定を再読み込み（miseのactivate）
 e_header "mise環境を有効化しています..."
-eval "$(mise activate bash)"
+# eval "$(mise activate bash)" の形では、mise が失敗しても空の文字列の評価が成功し、続く npm が
+# PATH にある別の Node の環境に ni を導入してしまう。出力の取得と評価を分けて確かめる。
+if ! activate_script="$(mise activate bash)"; then
+  e_failure "mise activate に失敗したため、中止します"
+  exit 1
+fi
+# 評価の失敗は、set -e と ERR trap がここで止める
+eval "$activate_script"
 
 # niをインストール（mise が選んだ Node の環境に無いときだけ）
 # PATH に ni があるかどうかでは判定しない。別の Node の環境の ni を拾うことがあるためである。
