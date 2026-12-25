@@ -40,8 +40,11 @@ etc/init/
 ├── mise_setup.sh           # mise、Node.js、Bun、niの自動セットアップ
 ├── ws_setup.sh             # ワークスペース（ws）セットアップ
 ├── linux/                  # Linux固有の初期化
-│   ├── linux_install.sh   # パッケージインストール
-│   └── linux_settings.sh  # システム設定
+│   ├── 10_install.sh      # パッケージインストール
+│   ├── 20_mise.sh         # miseセットアップ
+│   ├── 30_zsh.sh          # zshセットアップ
+│   ├── 40_settings.sh     # システム設定
+│   └── mise-tools.toml    # Linuxで追加するmiseのツール
 ├── osx/                    # macOS固有の初期化
 │   ├── 10_brew.sh         # Homebrewセットアップ
 │   ├── 20_bundle.sh       # Homebrew bundleインストール
@@ -64,6 +67,7 @@ etc/test/
 ├── deploy_helpers.sh       # deploy / clean / uninstall のテストの補助関数（run_make、fixture、安全確認）
 ├── deploy_test.sh          # deploy / clean / uninstall のテスト（一時 HOME と fixture を使用）
 ├── doctor_test.sh          # make doctor / make list-links のテスト（一時 HOME とスタブを使用）
+├── init_static_test.sh     # 全 OS 分の初期化スクリプトの静的検査（存在、構文、Brewfile の書式）
 ├── link_test.sh            # リンクと ~/.claude の状態の判定（etc/lib/link.sh）のテスト
 ├── mise_config_test.sh     # mise 設定のリンク・旧設定からの移行テスト（etc/lib/mise.sh）
 ├── fixtures/               # テスト用の固定データ（mise の旧設定など）
@@ -76,13 +80,8 @@ etc/test/
 ├── shellcheck_test.sh      # シェルスクリプト静的解析（ShellCheck + zsh -n、読み取り専用）
 ├── shellcheck_targets.sh   # 上記のチェック対象定義
 ├── shellcheck_fix.sh       # ShellCheck 自動修正（make lint-fix）
-├── linux/                  # Linux固有のテスト
-│   ├── linux_install_test.sh
-│   └── linux_settings_test.sh
 └── osx/                    # macOS固有のテスト
-    ├── init_brew_test.sh
-    ├── init_bundle_test.sh
-    └── init_workspace_test.sh  # ワークスペースセットアップテスト
+    └── init_workspace_test.sh  # ワークスペースセットアップテスト（一時 HOME を使用）
 ```
 
 ### etc/doctor/ - 環境診断（make doctor）
@@ -206,11 +205,13 @@ mise（バージョン管理ツール）の設定ディレクトリ。
 `make test` を実行すると：
 
 1. 共通テスト（`etc/test/*_test.sh`）を実行
-2. OS固有のテストを実行（osx/ または linux/）
+2. OS固有のテストがあれば実行（現在は osx/ だけ）
 3. 実行したファイルと失敗したファイルの数、スキップした検査の一覧を表示
 
 実行権限の有無によらず、すべての `*_test.sh` を `bash` で実行する。
 1 つでも失敗するか、テストファイルが 1 つも無ければ、終了コードは 1 になる。
+検査の対象はリポジトリのファイルと、テストが作った一時環境だけである。
+実行中のマシンの診断は `make doctor` で行う。
 
 ## 管理されているツール
 
