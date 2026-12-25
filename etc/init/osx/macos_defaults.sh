@@ -1,9 +1,25 @@
 #!/bin/bash
 
 # macOSのデフォルト設定を変更するスクリプト
-# 実行方法: ./macos_defaults.sh
+# 実行方法: make macos-defaults
+#
+# 手で変えた設定を戻し、Finder などを再起動するため、make init では実行しない
+# （ファイル名に番号を付けない。etc/init/init.sh を参照）。
 
-echo "Setting macOS defaults..."
+# DOTPATH が未定義の場合、スクリプトの場所から推測する
+if [ -z "${DOTPATH:-}" ]; then
+    DOTPATH="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
+    export DOTPATH
+fi
+
+. "$DOTPATH"/etc/lib/vital.sh || exit 1
+
+if [ "$(get_os)" != "osx" ]; then
+    e_failure "error: this script is only supported with macOS"
+    exit 1
+fi
+
+e_header "システム設定を書き込み、Finder、Dock、メニューバーを再起動します"
 
 # Finder関連の設定
 defaults write NSGlobalDomain AppleShowAllExtensions -bool true  # 拡張子まで表示
@@ -19,7 +35,6 @@ defaults write NSGlobalDomain NSNavPanelExpandedStateForSaveMode -bool true  # �
 defaults write NSGlobalDomain NSDocumentSaveNewDocumentsToCloud -bool false  # 新規ドキュメントをiCloudに保存しない
 
 # セキュリティ関連の設定
-defaults write com.apple.LaunchServices LSQuarantine -bool false  # 未確認ファイルを開く際の警告を無効化
 defaults write com.apple.screensaver askForPassword -int 1  # スクリーンセーバーからの復帰時にパスワードを要求
 defaults write com.apple.screensaver askForPasswordDelay -int 0  # スクリーンセーバーからの復帰時のパスワード要求を即時
 
@@ -55,4 +70,4 @@ killall Finder
 killall Dock
 killall SystemUIServer
 
-echo "Done! Some changes may require a restart to take effect." 
+echo "Done! Some changes may require a restart to take effect."

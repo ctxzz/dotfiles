@@ -64,7 +64,9 @@ all: install
 help:
 	@echo "make list			#=> Show dot files linked into your home directory"
 	@echo "make deploy			#=> Create symlink to home directory"
-	@echo "make init			#=> Setup environment settings"
+	@echo "make init			#=> Install what is missing and place config files (safe to re-run; FORCE=1 overwrites)"
+	@echo "make macos-defaults		#=> Write macOS system settings, then restart Finder, Dock and the menu bar"
+	@echo "make login-shell		#=> Change the login shell to zsh"
 	@echo "make test			#=> Test dotfils and init scripts"
 	@echo "make doctor			#=> Diagnose this machine (read-only; DOCTOR_ARGS=\"--only mise --deep\")"
 	@echo "make doctor-verbose		#=> Same as doctor, with details"
@@ -108,6 +110,13 @@ deploy:
 
 init:
 	@DOTPATH="$(DOTPATH)" bash "$(DOTPATH)/etc/init/init.sh"
+
+# make init から分けたもの。OS の設定を変えるため、明示的に頼まれたときだけ実行する。
+macos-defaults:
+	@DOTPATH="$(DOTPATH)" bash "$(DOTPATH)/etc/init/osx/macos_defaults.sh"
+
+login-shell:
+	@DOTPATH="$(DOTPATH)" bash "$(DOTPATH)/etc/init/login_shell.sh"
 
 test:
 	@DOTPATH=$(DOTPATH) bash $(DOTPATH)/etc/test/test.sh
