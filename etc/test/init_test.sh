@@ -705,6 +705,16 @@ up04() {
     expect_not_called "sudo" "curl" "mise upgrade"
 }
 
+up06() {
+    e_header "UP-06: mise upgrade が失敗する"
+    setup_satisfied
+    echo "exit 1" | make_stub mise
+    run_target upgrade
+    expect_failure
+    expect_steps "brew update,brew upgrade,brew cleanup,mise upgrade,"
+    expect_no_output "更新が完了しました"
+}
+
 md01() {
     e_header "MD-01: macOS で make macos-defaults"
     setup_satisfied
@@ -813,6 +823,7 @@ main() {
     up02
     up03
     up04
+    up06
     md01
     md02
     ls01
