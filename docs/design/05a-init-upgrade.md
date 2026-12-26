@@ -487,7 +487,7 @@ Brewfile に `cask "font-sketchybar-app-font"` と `brew "shellcheck"` がある
 | ID | 条件 | 期待 |
 |---|---|---|
 | UP-01 | macOS として `make upgrade` | 記録に `brew update`、`brew cleanup`、`brew upgrade`、`brew cleanup`、`mise upgrade` が、この順である。`--prune=all` を付けた `brew cleanup` が無い |
-| UP-02 | `brew upgrade` のスタブが失敗を返す（そのあとの `brew cleanup` も失敗する場合も確かめる） | 終了コードが 0 以外。記録に、`brew upgrade` のあとの `brew cleanup` がある。`mise upgrade` と、`--prune=all` を付けた `brew cleanup` が無い。`brew cleanup --prune=all` を案内する文が出る |
+| UP-02 | `brew upgrade` のスタブが失敗を返す（そのあとの `brew cleanup` も失敗する場合も確かめる） | 終了コードが 0 以外。記録に、`brew upgrade` のあとの `brew cleanup` がある。`mise upgrade` と、`--prune=all` を付けた `brew cleanup` が無い。`brew cleanup --prune=all` を案内する文が出る。あとの `brew cleanup` が成功した場合は、その失敗の警告が出ない |
 | UP-03 | Linux として `make upgrade`。`mise` は `PATH` に無く、`~/.local/bin/mise` にある | 記録に `sudo`、`apt-get` が無い。`mise upgrade` がある |
 | UP-04 | macOS として `make upgrade`。`brew` がどこにも無い | 終了コードが 0 以外。記録に `sudo` と `curl` が無い |
 | UP-05 | 充足している状態で `make init` を実行 | 記録に `brew update`、`brew upgrade`、`mise upgrade` が無い |
@@ -847,6 +847,13 @@ PR #73 で削除し、導入を `make init` に一本化した。`.config/sketch
 | 問題 | 原因 | 対応 |
 |---|---|---|
 | 容量不足で失敗したときに、容量を空けるための `brew cleanup` が実行されない | 途中で失敗したら、そこで止まる手順だった | PR #73 で、片付けを更新の前にも行い、`brew upgrade` が失敗しても、あとの片付けを実行する。キャッシュをすべて消す方法を案内する（3.8 節、UP-01、UP-02、UP-06 から UP-08） |
+
+### 10.11 PR #73 のレビュー（`b0a335f` に対して。承認）
+
+| 指摘 | 対応 |
+|---|---|
+| P3-1 `brew upgrade` だけが失敗したときに、「更新のあとの片付けにも失敗しました」と無条件で表示する誤った実装を、UP-02 が検出できない | 採用。あとの `brew cleanup` が成功した場合に、この警告が出ないことを UP-02 で確かめる（4.3 節） |
+| P3-2 フォントを直接ダウンロードする手順の検査の範囲を広げる | 見送る。URL を紹介するだけの文書にも反応するためである |
 
 ---
 
