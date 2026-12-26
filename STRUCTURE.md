@@ -38,6 +38,7 @@
 etc/init/
 ├── init.sh                 # メイン初期化スクリプト（OS判別して、番号付きのスクリプトを名前順に実行）
 ├── login_shell.sh          # ログインシェルを zsh に変更（make login-shell）
+├── upgrade.sh              # Homebrew のパッケージと mise のツールを更新（make upgrade）
 ├── ws_setup.sh             # ワークスペース（ws）セットアップ
 ├── linux/                  # Linux固有の初期化
 │   ├── 10_install.sh      # パッケージインストール
@@ -73,7 +74,7 @@ etc/test/
 ├── doctor_test.sh          # make doctor / make list-links のテスト（一時 HOME とスタブを使用）
 ├── init_helpers.sh         # 初期化スクリプトを隔離して実行する補助関数（スタブ、リポジトリの写し、一覧の比較）
 ├── init_static_test.sh     # 全 OS 分の初期化スクリプトの静的検査（存在、構文、入力待ち、Brewfile の書式）
-├── init_test.sh            # make init（macOS）、macos-defaults、login-shell のテスト（一時 HOME とスタブを使用）
+├── init_test.sh            # make init（macOS）、upgrade、macos-defaults、login-shell のテスト（一時 HOME とスタブを使用）
 ├── link_test.sh            # リンクと ~/.claude の状態の判定（etc/lib/link.sh）のテスト
 ├── mise_config_test.sh     # mise 設定のリンク・旧設定からの移行テスト（etc/lib/mise.sh）
 ├── fixtures/               # テスト用の固定データ（mise の旧設定など）
@@ -129,6 +130,7 @@ etc/lib/
 **主要なコマンド:**
 - `make deploy` - dotfilesをホームディレクトリにシンボリンク
 - `make init` - 初期化スクリプトを実行（不足分だけを導入。macOS では何度実行しても安全。`FORCE=1` で AeroSpace と SketchyBar の設定を上書き）
+- `make upgrade` - Homebrew のパッケージと mise のツールを更新（Linux の OS のパッケージは更新せず、コマンドの案内だけを行う。`make install` には含まれない）
 - `make macos-defaults` - macOS のシステム設定を書き込み、Finder、Dock、メニューバーを再起動
 - `make login-shell` - ログインシェルを zsh に変更（macOS と Linux）
 - `make test` - テストを実行
