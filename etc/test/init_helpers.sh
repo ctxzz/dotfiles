@@ -181,7 +181,7 @@ STUB
 }
 
 # stub_curl: ネットワークには出ない。-o で指定された場所に、URL に応じた内容を書く。
-# 状態 curl_fail があれば失敗する。Homebrew のインストーラは、疑似プレフィックスに
+# 状態 curl_fail があれば失敗し、curl_empty があれば、何も書かずに成功する。Homebrew のインストーラは、疑似プレフィックスに
 # brew のスタブを置くスクリプトである。mise のインストーラ（標準出力に書く）は、
 # ~/.local/bin に mise のスタブを置くスクリプトである。
 stub_curl() {
@@ -199,13 +199,16 @@ while [ "$#" -gt 0 ]; do
     esac
     shift
 done
+if has_state curl_empty; then
+    if [ -n "$out" ]; then : > "$out"; fi
+    exit 0
+fi
 if [ -z "$out" ]; then
     case "$url" in
         https://mise.run)
             printf 'mise_stub=%q\n' "${SB_STATE%/state}/installer/mise"
             echo 'mkdir -p "$HOME/.local/bin" && cp "$mise_stub" "$HOME/.local/bin/mise"'
             ;;
-        https://cli.github.com/packages/*) echo "stub-key" ;;
         *) exit 1 ;;
     esac
     exit 0
@@ -219,6 +222,7 @@ case "$url" in
             echo 'mkdir -p "$prefix/bin" && cp "$brew_stub" "$prefix/bin/brew"'
         } > "$out"
         ;;
+    https://cli.github.com/packages/*) echo "stub-key" > "$out" ;;
     *) exit 1 ;;
 esac
 STUB

@@ -158,6 +158,32 @@ install_pkgs() {
     e_success "Installed: $*"
 }
 
+# add_gh_apt_repo: GitHub CLI の apt のリポジトリを、署名鍵とともに登録する。
+# 鍵は、一時ファイルに取得できたことを確かめてから置く。curl から sudo へ直接渡すと、取得の失敗が
+# 見えず、空の鍵とリポジトリの設定が残って、以後の apt-get update が失敗し続ける。
+gh_key=""
+cleanup_gh_key() {
+    if [ -n "$gh_key" ]; then rm -f "$gh_key"; fi
+}
+trap cleanup_gh_key EXIT
+add_gh_apt_repo() {
+    local arch keyring="/usr/share/keyrings/githubcli-archive-keyring.gpg"
+    arch="$(dpkg --print-architecture)" || return 1
+    gh_key="$(mktemp "${TMPDIR:-/tmp}/dotfiles-gh-key.XXXXXXXX")" || return 1
+    if ! curl -fsSL -o "$gh_key" https://cli.github.com/packages/githubcli-archive-keyring.gpg \
+        || [ ! -s "$gh_key" ]; then
+        e_failure "GitHub CLI の署名鍵を取得できませんでした"
+        return 1
+    fi
+    # 一時ファイルは所有者しか読めないため、apt が読める権限を付けて置く
+    if ! sudo install -m 0644 "$gh_key" "$keyring"; then
+        e_failure "GitHub CLI の署名鍵を配置できませんでした: $keyring"
+        return 1
+    fi
+    echo "deb [arch=$arch signed-by=$keyring] https://cli.github.com/packages stable main" \
+        | sudo tee /etc/apt/sources.list.d/github-cli.list > /dev/null || return 1
+}
+
 # はじめにすべてを問い合わせる。確認できないものがあれば、sudo を使う前に止まる
 missing_required=()
 missing_optional=()
@@ -192,10 +218,7 @@ if ! has "gh"; then
     e_header "Installing GitHub CLI..."
     case "$PM" in
         apt)
-            curl -fsSL https://cli.github.com/packages/githubcli-archive-keyring.gpg \
-                | sudo dd of=/usr/share/keyrings/githubcli-archive-keyring.gpg
-            echo "deb [arch=$(dpkg --print-architecture) signed-by=/usr/share/keyrings/githubcli-archive-keyring.gpg] https://cli.github.com/packages stable main" \
-                | sudo tee /etc/apt/sources.list.d/github-cli.list > /dev/null
+            add_gh_apt_repo || exit 1
             # 追加したリポジトリの一覧を取得する
             LISTS_FRESH=0
             install_pkgs gh || exit 1

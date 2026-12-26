@@ -201,19 +201,67 @@ lx06_lx07() {
     expect_output "Failed to install mosh"
 }
 
-lx08() {
-    e_header "LX-08: gh が無い"
+# setup_without_gh: gh だけが無いマシン（apt）
+setup_without_gh() {
     setup_linux apt
     remove_stub gh
     stub_sudo
     stub_curl
+}
+
+# expect_no_tmp: 一時ファイルが残っていない
+expect_no_tmp() {
+    if [ -z "$(ls -A "$SB_TMP")" ]; then
+        ok "一時ファイルが残らない"
+    else
+        ng "一時ファイルが残っている: $(ls -A "$SB_TMP")"
+    fi
+}
+
+lx08() {
+    local got want keyring="/usr/share/keyrings/githubcli-archive-keyring.gpg"
+    e_header "LX-08: gh が無い"
+    setup_without_gh
     run_target init
     expect_success
-    expect_calls 1 "sudo dd of=/usr/share/keyrings/githubcli-archive-keyring.gpg\$"
-    expect_calls 1 "sudo tee /etc/apt/sources.list.d/github-cli.list\$"
-    expect_calls 1 "sudo-stdin deb \\[arch=amd64 .*https://cli.github.com/packages stable main\$"
-    expect_calls 1 "sudo apt-get update"
-    expect_installs "sudo apt-get install -y gh"
+    # sudo の呼び出しの全体を、順序まで確かめる（一時ファイルの名前は KEY に置き換える）
+    want="sudo install -m 0644 KEY $keyring
+sudo tee /etc/apt/sources.list.d/github-cli.list
+sudo-stdin deb [arch=amd64 signed-by=$keyring] https://cli.github.com/packages stable main
+sudo apt-get update
+sudo apt-get install -y gh"
+    got="$(calls | grep '^sudo' | sed 's#0644 .*/dotfiles-gh-key\.[^ ]* #0644 KEY #')" || got=""
+    if [ "$got" = "$want" ]; then
+        ok "鍵、リポジトリの設定、一覧の更新、gh の導入が、この順である"
+    else
+        ng "sudo の呼び出しが違う"
+        show_run
+    fi
+    expect_no_tmp
+
+    e_header "LX-08 の補足: 鍵を置けなければ、リポジトリの設定を書かない"
+    setup_without_gh
+    set_state sudo_fail_on "$keyring"
+    run_target init
+    expect_failure
+    expect_calls 1 "sudo"
+    expect_not_ran 20_mise.sh 30_zsh.sh 40_settings.sh
+    expect_no_tmp
+}
+
+lx28_lx29() {
+    local state
+    for state in curl_fail curl_empty; do
+        e_header "LX-28、LX-29: gh が無く、鍵を取得できない（${state}）"
+        setup_without_gh
+        set_state "$state"
+        run_target init
+        expect_failure
+        expect_calls 1 "curl"
+        expect_not_called "sudo"
+        expect_not_ran 20_mise.sh 30_zsh.sh 40_settings.sh
+        expect_no_tmp
+    done
 }
 
 lx10() {
@@ -451,6 +499,7 @@ main() {
     lx25
     lx26
     lx27
+    lx28_lx29
     required_failure
 
     if [ "$ERR" -eq 0 ]; then
