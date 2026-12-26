@@ -5,7 +5,8 @@
 | 版 | 第 3 版（Codex が承認。承認時の補足を反映済み） |
 | 基準 | `master` @ `c829b07`（PR #68 マージ後） |
 | 位置づけ | `00-roadmap.md` の Phase 5a。課題 I-1、I-2、I-3、I-4、I-6、I-7 を解消する |
-| 規模 | PR 4 本。PR-C は `make update`、PR-A1 はテストの土台と macOS の初期化、PR-A2 は `make upgrade` と I-7、PR-B は Linux |
+| 状態 | 実装が完了した（PR #69、#70、#71、#72、#73） |
+| 規模 | PR 4 本と、実機での確認のあとの修正（PR #73）。PR-C は `make update`、PR-A1 はテストの土台と macOS の初期化、PR-A2 は `make upgrade` と I-7、PR-B は Linux |
 
 行番号は `c829b07` のものである。
 これまでの版からの変更は 10 章にまとめた。
@@ -251,11 +252,25 @@ macOS の既定のログインシェルは zsh であるため、Mac でこの�
 
 | OS | 実行する内容 |
 |---|---|
-| macOS | `brew update`、`brew upgrade`、`brew cleanup` |
+| macOS | `brew update`、`brew cleanup`、`brew upgrade`、`brew cleanup`（失敗したときの扱いは下の表） |
 | 共通 | `mise` があれば `mise upgrade`。Linux では、`PATH` に無くても `~/.local/bin/mise` があれば使う |
 | Linux | OS のパッケージは更新しない。使うコマンド（`sudo apt-get upgrade` など）を表示するだけにする |
 
-- 途中で失敗したら、そこで止めて失敗とする。
+macOS の手順は次のとおりである。
+
+| 順 | 手順 | 失敗したとき |
+|---|---|---|
+| 1 | `brew update` | 止める（終了コード 1）。以降を実行しない |
+| 2 | `brew cleanup`（更新の前の片付け） | 警告を表示して続ける |
+| 3 | `brew upgrade` | 4 を実行してから、止める（終了コード 1）。5 を実行しない |
+| 4 | `brew cleanup`（更新のあとの片付け） | 3 が成功していた場合は、止める（終了コード 1）。3 が失敗していた場合は、警告を表示する（どちらにしても終了コード 1） |
+| 5 | `mise upgrade` | 止める（終了コード 1） |
+
+- 2 は、古い版とキャッシュを先に消して、更新に使える容量を増やすためである。
+- 3 が失敗しても 4 を実行するのは、容量不足で失敗したときに、片付けを飛ばさないためである。
+- 3 が失敗したら、最後に、`mise upgrade` を実行していないこと、空き容量が原因の場合は `brew cleanup --prune=all` でキャッシュをすべて消せること、原因を取り除いて `make upgrade` をやり直せばよいことを表示する。
+- `brew cleanup` に `--prune=all` は付けない。キャッシュをすべて消すかどうかは、利用者が決める。
+- Linux でも、`mise upgrade` に失敗したら失敗とする。
 - 終わりに、`make doctor` で状態を確かめるよう表示する。
 - `make install` には含めない。
 
@@ -461,6 +476,7 @@ Gatekeeper 全体の有効と無効を切り替える設定ではない。
 対話が無いことは、実行ではなく静的に確かめる。
 `init_static_test.sh` に、「`etc/init/` 配下の bash スクリプトに、標準入力から読む `read` が無い」ことを確かめる検査を足す（IN-20）。
 Brewfile に `cask "font-sketchybar-app-font"` と `brew "shellcheck"` があることも確かめる（PR-A2）。ほかに導入するものが無く、消えても IN-25 などでは気付けないためである。
+`.config/sketchybar/install.sh` が無いことと、フォントを直接ダウンロードする URL が、`docs/design/` を除く追跡対象のファイルに無いことも確かめる（PR #73）。
 ファイルから読む `while read ... done < FILE` の形は対象外とする。
 
 ### 4.3 新しいターゲット（MD と LS は PR-A1、UP は PR-A2）
@@ -470,12 +486,15 @@ Brewfile に `cask "font-sketchybar-app-font"` と `brew "shellcheck"` がある
 
 | ID | 条件 | 期待 |
 |---|---|---|
-| UP-01 | macOS として `make upgrade` | 記録に `brew update`、`brew upgrade`、`brew cleanup`、`mise upgrade` が、この順である |
-| UP-02 | `brew upgrade` のスタブが失敗を返す | 終了コードが 0 以外。記録に `brew cleanup` と `mise upgrade` が無い |
+| UP-01 | macOS として `make upgrade` | 記録に `brew update`、`brew cleanup`、`brew upgrade`、`brew cleanup`、`mise upgrade` が、この順である。`--prune=all` を付けた `brew cleanup` が無い |
+| UP-02 | `brew upgrade` のスタブが失敗を返す（そのあとの `brew cleanup` も失敗する場合も確かめる） | 終了コードが 0 以外。記録に、`brew upgrade` のあとの `brew cleanup` がある。`mise upgrade` と、`--prune=all` を付けた `brew cleanup` が無い。`brew cleanup --prune=all` を案内する文が出る |
 | UP-03 | Linux として `make upgrade`。`mise` は `PATH` に無く、`~/.local/bin/mise` にある | 記録に `sudo`、`apt-get` が無い。`mise upgrade` がある |
 | UP-04 | macOS として `make upgrade`。`brew` がどこにも無い | 終了コードが 0 以外。記録に `sudo` と `curl` が無い |
 | UP-05 | 充足している状態で `make init` を実行 | 記録に `brew update`、`brew upgrade`、`mise upgrade` が無い |
-| UP-06 | macOS として `make upgrade`。`mise upgrade` のスタブが失敗を返す | 終了コードが 0 以外。記録に `brew update`、`brew upgrade`、`brew cleanup`、`mise upgrade` が、この順である。「更新が完了しました」が表示されない |
+| UP-06 | 更新の前の `brew cleanup`（1 回目）のスタブが失敗を返す | 終了コード 0。警告が出る。記録に `brew upgrade` と `mise upgrade` がある |
+| UP-07 | `brew upgrade` は成功し、更新のあとの `brew cleanup`（2 回目）が失敗する | 終了コードが 0 以外。記録に `mise upgrade` が無い |
+| UP-08 | `brew update` のスタブが失敗を返す | 終了コードが 0 以外。記録に `brew cleanup`、`brew upgrade`、`mise upgrade` が無い |
+| UP-09 | macOS として `make upgrade`。`mise upgrade` のスタブが失敗を返す（PR #73 より前の UP-06） | 終了コードが 0 以外。記録に、UP-01 と同じ 5 つの手順がこの順である。「更新が完了しました」が表示されない |
 | MD-01 | macOS として `make macos-defaults` | 記録に `defaults write` と `killall` がある。`LSQuarantine` が無い |
 | MD-02 | Linux として `make macos-defaults` | 終了コードが 0 以外。記録に `defaults` と `killall` が無い |
 | LS-01 | macOS として `make login-shell`。`dscl` のスタブが zsh と答える。`SHELL=/bin/bash` | 終了コード 0。記録に `sudo` と `chsh` が無い |
@@ -659,7 +678,7 @@ Linux では、PR-B まで、最初の失敗で止まる動作を保つ（3.2 �
 **PR-A2**
 
 11. `make test` が両 OS の CI で成功する。
-12. UP-01 から UP-06、WS-01 から WS-04 が実行されて成功する。UP は両 OS の CI で、WS は macos-latest の CI で実行される（`init_workspace_test.sh` は `osx/` にあるため）。
+12. UP-01 から UP-06（番号は当時のもの。いまの一覧は 4.3 節）、WS-01 から WS-04 が実行されて成功する。UP は両 OS の CI で、WS は macos-latest の CI で実行される（`init_workspace_test.sh` は `osx/` にあるため）。
 13. README、`make help`、`00-roadmap.md`（I-7 を解消済みに）が更新されている。
 
 **PR-B**
@@ -777,11 +796,16 @@ mise に関する警告はすべて消えた。
 8 章の条件 17 と条件 18 は満たされた。
 条件 19 は、PR-A2 のマージ後に利用者が確かめる。
 
+(b) と同じ原因になる古い導入スクリプト（`.config/sketchybar/install.sh`）が残っていた。
+フォントを直接ダウンロードするほか、既にある設定を上書きし、続けるかを対話で尋ねるものだった。
+PR #73 で削除し、導入を `make init` に一本化した。`.config/sketchybar/README.md` も、実際の設定に合わせた。
+古い手順が戻らないことは、`init_static_test.sh` で確かめる。
+
 ### 10.6 PR-A2 のコードレビュー（`c33935f` に対して。承認）
 
 | 指摘 | 対応 |
 |---|---|
-| P2-1 `mise upgrade` の失敗を無視する変更をテストが検出できない | 採用。UP-06 を足す（4.3 節） |
+| P2-1 `mise upgrade` の失敗を無視する変更をテストが検出できない | 採用。UP-06 を足す（4.3 節。PR #73 で UP-09 に改めた） |
 | P3-1 `same_directory` が、末尾に改行のあるパスを誤って同じ場所と判定する | 今回は見送る（任意の指摘）。影響は表示だけで、既存のリンクは変わらない。直す場合は `-ef` で比べる |
 | P3-2 フォントの cask が Brewfile から消えたことをテストが検出できない | 採用。`shellcheck` とあわせて静的テストで確かめる（4.2 節） |
 
@@ -809,6 +833,20 @@ mise に関する警告はすべて消えた。
 | 署名鍵の取得に失敗したときの「`sudo` を呼ばずに」が不正確 | 採用。GitHub CLI のための `sudo` に限定した（3.9 節） |
 
 レビュー担当が、Fedora と Arch のコンテナで、問い合わせの未導入時の出力と終了コードが 3.9 節のとおりであることを確かめた。
+
+### 10.10 `make upgrade` の実機での確認で見つかった問題（2026-12-26）
+
+利用者が自分の Mac で `make upgrade` を実行した。
+
+| 回 | 結果 |
+|---|---|
+| 1 回目 | `brew upgrade` の途中で容量が無くなり（`No space left on device`）、失敗した。47 個を更新し、6 個が未更新のまま残った |
+| 対処 | 利用者が `brew cleanup --prune=all` を実行し、約 8 GB を空けた |
+| 2 回目 | 最後まで成功した。`make doctor` は 45 passed、1 warning、0 failed だった |
+
+| 問題 | 原因 | 対応 |
+|---|---|---|
+| 容量不足で失敗したときに、容量を空けるための `brew cleanup` が実行されない | 途中で失敗したら、そこで止まる手順だった | PR #73 で、片付けを更新の前にも行い、`brew upgrade` が失敗しても、あとの片付けを実行する。キャッシュをすべて消す方法を案内する（3.8 節、UP-01、UP-02、UP-06 から UP-08） |
 
 ---
 

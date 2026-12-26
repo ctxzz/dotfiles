@@ -322,7 +322,7 @@ flowchart TD
 | PR-4 | Phase 3a-3。OS 別テストから環境診断を削除し、静的検査を全 OS で実行（`03b-test-runner.md` の PR-B）。`.dockerignore` の修正（T-7）は Phase 3b で扱う | 小 | T-5、T-6、T-11 |
 | PR-5 | Phase 2a-1。hook の引数渡しを修正（パスを `sh -c` の位置引数で渡す）。空白と特殊文字のテストを追加 | 小 | S-1 |
 | PR-6 | Phase 2a-2。`permissions` の整理（`make` と `git` の許可を列挙型にし、破壊的な操作を ask へ）。sandbox との役割分担を文書化 | 中 | S-2、S-5 |
-| PR-7 | Phase 5a-1。`make init` から `brew update` `brew upgrade` を外し、明示的な更新ターゲットを新設。Brewfile のバックアップを廃止。macOS の初期化は PR #70（`05a-init-upgrade.md` の PR-A1）、更新ターゲットは PR #71（同 PR-A2。I-7 も解消）、Linux は PR #72（同 PR-B） | 中 | I-1、I-3、I-6、I-7、I-9、I-10 |
+| PR-7 | Phase 5a-1。`make init` から `brew update` `brew upgrade` を外し、明示的な更新ターゲットを新設。Brewfile のバックアップを廃止。macOS の初期化は PR #70（`05a-init-upgrade.md` の PR-A1）、更新ターゲットは PR #71（同 PR-A2。I-7 も解消）、Linux は PR #72（同 PR-B）、実機での確認で見つかった問題の修正は PR #73 | 中 | I-1、I-3、I-6、I-7、I-9、I-10 |
 | PR-8 | Phase 5a-2。`make update` の修正（現在のブランチを対象にし、submodule は記録済みコミットに合わせる）。PR #69（`05a-init-upgrade.md` の PR-C） | 小 | I-2、I-4 |
 | PR-9 | Phase 3b。コンテナでの冪等性テスト（init を 2 回実行して差分なし）、Neovim のヘッドレス起動、zsh の起動スモークテスト。CI で Ubuntu コンテナだけを定期実行 | 中 | Phase 3.2、3.3、3.5 |
 | PR-10 | Phase 5b。外部スクリプトの取得元をバージョン固定し、可能なものはチェックサムを検証。ツールごとの管理主体の表を作成。fzf などの重複を解消 | 中 | S-3、S-4、R-1 |
@@ -421,7 +421,7 @@ flowchart TD
 
 ### Phase 5a 初期化と更新の分離
 
-状態：完了（PR #69、#70、#71、#72）。設計と経緯は `05a-init-upgrade.md` にある。
+状態：完了（PR #69、#70、#71、#72、#73）。設計と経緯は `05a-init-upgrade.md` にある。
 
 - `make init` は「不足しているものを入れる」だけにする。
 - 更新は新しいターゲットに分ける。名前は既存の `make update`（リポジトリの更新）と衝突しないよう、`make upgrade`（ツールの更新）を候補とする。

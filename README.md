@@ -146,10 +146,15 @@ make upgrade
 make doctor
 ```
 
-- On macOS it runs `brew update`, `brew upgrade` and `brew cleanup`, then `mise upgrade`.
+- On macOS it runs `brew update`, `brew cleanup`, `brew upgrade`, `brew cleanup` again, then
+  `mise upgrade`. The cleanups remove old versions and stale cache: the first makes room for
+  the upgrade, and the second runs even if `brew upgrade` fails.
+- If `brew upgrade` fails because the disk is full, run `brew cleanup --prune=all` yourself to
+  remove the whole Homebrew cache, then run `make upgrade` again.
 - On Linux it runs only `mise upgrade`. It does not upgrade OS packages; it prints the
   command to run (such as `sudo apt-get update && sudo apt-get upgrade`).
-- It stops at the first step that fails. If mise is not installed, that step is skipped.
+- Apart from the cleanups around `brew upgrade`, it stops at the first step that fails. If mise
+  is not installed, that step is skipped.
 - The script itself never uses `sudo` and never asks for input, but Homebrew may ask for
   a password while upgrading some casks.
 
