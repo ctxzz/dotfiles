@@ -202,7 +202,6 @@ case "$url" in
             echo 'mkdir -p "$prefix/bin" && cp "$brew_stub" "$prefix/bin/brew"'
         } > "$out"
         ;;
-    *sketchybar-app-font.ttf) echo "font" > "$out" ;;
     *) exit 1 ;;
 esac
 STUB

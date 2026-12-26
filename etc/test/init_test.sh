@@ -155,9 +155,9 @@ in06() {
     local home repo
     e_header "IN-06: 何も配置していない HOME で、2 回続けて実行"
     setup_empty
-    stub_curl
     run_target init
     expect_success
+    expect_not_called "curl"
     expect_calls 1 "mise install\$"
     expect_calls 1 "mise which node\$"
     expect_calls 1 "npm ls -g --depth=0 @antfu/ni\$"
@@ -457,15 +457,20 @@ in24() {
 }
 
 in25() {
-    e_header "IN-25: フォントがリンク切れのリンクである"
-    setup_satisfied
-    stub_curl
-    rm "${SB_HOME:?}/${FONT_REL:?}"
-    ln -s "$SB_HOME/nowhere" "$SB_HOME/$FONT_REL"
-    run_target init
-    expect_success
-    expect_not_called "curl"
-    if is_absent "$SB_HOME/nowhere"; then ok "リンク先が作られない"; else ng "リンク先が作られた"; fi
+    local state before
+    e_header "IN-25: フォントが無い（ファイルが無い場合と、リンク切れのリンクである場合）"
+    for state in absent dangling; do
+        setup_satisfied
+        rm "${SB_HOME:?}/${FONT_REL:?}"
+        if [ "$state" = dangling ]; then ln -s "$SB_HOME/nowhere" "$SB_HOME/$FONT_REL"; fi
+        before="$(snapshot "$SB_HOME")"
+        run_target init
+        expect_success
+        expect_not_called "curl" "sketchybar --reload"
+        expect_output "sketchybar-app-font がありません"
+        expect_output "brew install --cask font-sketchybar-app-font"
+        expect_unchanged "一時 HOME（フォントもリンク先も作られない）" "$before" "$SB_HOME"
+    done
 }
 
 in28() {
