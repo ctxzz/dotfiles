@@ -107,26 +107,18 @@ ensure_symlink() {
 }
 
 detect_google_drive_root() {
-    local pattern="$HOME/Library/CloudStorage/${GD_PREFIX}"'*'
     local first_match
-    
+
     # Find first matching directory
-    # Intentional word splitting for glob expansion:
-    # pattern is safely controlled ($HOME, GD_PREFIX, and a literal '*')
-    # and does not contain spaces.
-    # shellcheck disable=SC2231
-    for first_match in $pattern; do
-        # Check if glob expansion failed (first_match equals the pattern)
-        if [ "$first_match" = "$pattern" ]; then
-            # No matching directory found
-            return 1
-        fi
+    # * だけを引用符の外に出す（HOME に空白があっても分割されない）。一致するものが
+    # 無ければパターンの文字列がそのまま残るが、ディレクトリではないため、見つからない扱いになる
+    for first_match in "$HOME/Library/CloudStorage/${GD_PREFIX}"*; do
         if [ -d "$first_match" ]; then
-            printf "%s" "$first_match"
+            printf '%s' "$first_match"
             return 0
         fi
     done
-    
+
     # Not found
     return 1
 }

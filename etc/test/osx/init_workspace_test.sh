@@ -172,8 +172,10 @@ unit3() {
 }
 
 # Google Drive検出関数のテスト（モック環境）
-unit4() {
-    e_header "Google Drive検出関数のテスト（モック環境）"
+# check_google_drive ID HOME_NAME: HOME_NAME という名前の一時 HOME で確かめる。
+# TMPDIR に空白があるかどうかに頼らず、空白を含む HOME を確かめるためである。
+check_google_drive() {
+    e_header "$1: Google Drive検出関数のテスト（モック環境、HOME の名前は「$2」）"
     
     # Google Drive detection pattern (matches the pattern in ws_setup.sh)
     local gd_pattern="GoogleDrive-omata"
@@ -181,7 +183,7 @@ unit4() {
     
     # テスト用の一時ディレクトリを作成
     local test_home
-    new_tmp_dir; test_home="$NEW_DIR"
+    new_tmp_dir; test_home="$NEW_DIR/$2"
     mkdir -p "$test_home/Library/CloudStorage/${test_email}/My Drive/01document"
     mkdir -p "$test_home/Library/CloudStorage/${test_email}/My Drive/03slide"
     mkdir -p "$test_home/Library/CloudStorage/${test_email}/My Drive/02thesis"
@@ -206,7 +208,9 @@ unit4() {
                 ERR=1
             fi
         else
-            e_warning "~/Cloud/GoogleDrive シンボリックリンクが作成されていません"
+            e_failure "~/Cloud/GoogleDrive シンボリックリンクが作成されていません"
+            show_output_on_failure "$output"
+            ERR=1
         fi
         
         if [ -L "$test_home/ws/document" ]; then
@@ -220,7 +224,9 @@ unit4() {
                 ERR=1
             fi
         else
-            e_warning "~/ws/document シンボリックリンクが作成されていません"
+            e_failure "~/ws/document シンボリックリンクが作成されていません"
+            show_output_on_failure "$output"
+            ERR=1
         fi
 
         # iCloud symlink check
@@ -250,7 +256,9 @@ unit4() {
                 ERR=1
             fi
         else
-            e_warning "~/ws/slide シンボリックリンクが作成されていません"
+            e_failure "~/ws/slide シンボリックリンクが作成されていません"
+            show_output_on_failure "$output"
+            ERR=1
         fi
         
         # Obsidian symlink check
@@ -273,6 +281,11 @@ unit4() {
         show_output_on_failure "$output"
         ERR=1
     fi
+}
+
+unit4() {
+    check_google_drive WS-01 "home dir"
+    check_google_drive WS-02 "home"
 }
 
 # 冪等性のテスト（複数回実行）
