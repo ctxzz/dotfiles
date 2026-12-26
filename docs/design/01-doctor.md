@@ -501,6 +501,7 @@ macOS で不足が 3 件以上ある場合は、最後の WARN の対処方法�
 | DOT-03 | `list-links` の各行について `link_state SRC DST` を判定する（下表） | 下表 | 下表 |
 | DOT-04 | `~/.claude/skills` がリンクではなく実ディレクトリである | WARN | 「`~/.claude/skills` は実ディレクトリである必要があります（`make deploy` は個別の skill だけをリンクします）」 |
 | DOT-07 | `claude_home_state "$HOME/.claude" "$DOTPATH"`（下記） | `inside` と `broken`：WARN。`absent`：SKIP | `inside`：「Claude Code の状態がリポジトリの中にあります。README の「~/.claude の移行」を参照してください」。`broken`：「~/.claude のリンク先を確認してください」 |
+| DOT-08 | `claude_hooks_state "$HOME/.claude/hooks"`（下記） | `link` と `other`：WARN | 「この状態では hook のスクリプトが配置されず、Claude Code の hook は何も実行しません。実ディレクトリに変えてから `make deploy` を実行してください」 |
 | DOT-05 | `git -C $DOTPATH submodule status` の各行が空白で始まる（初期化済みで、記録されたコミットと一致） | 先頭が `-`：WARN、先頭が `+`：WARN | `-`：`git -C <DOTPATH> submodule update --init`。`+`：「記録されたコミットと異なります。`git -C <DOTPATH> submodule update` で戻せます」 |
 | DOT-06 | リポジトリのブランチ、短縮ハッシュ、未コミットの変更の有無 | V | なし |
 
@@ -520,7 +521,7 @@ DOT-03 の判定を示す。
   - FAIL が 1 件以上ある場合：INFO で「リンク: N 件中 M 件が正常」を発行する（`--verbose` のときだけ表示される）。
 - `--verbose` では、正常なリンクも 1 件ずつ INFO で表示する。
 - `make deploy` は同名の実ディレクトリがあればリンクしない。doctor はその状態を WARN で知らせる。
-- `get_os` が `win` のときは、DOT-02 から DOT-04 と DOT-07 を 1 件の SKIP にまとめる（理由「Windows ネイティブの deploy は未対応」）。
+- `get_os` が `win` のときは、DOT-02 から DOT-04、DOT-07、DOT-08 を 1 件の SKIP にまとめる（理由「Windows ネイティブの deploy は未対応」）。
 - `.git` が無い場合（tarball での導入）、DOT-05 と DOT-06 は SKIP とする。
 
 DOT-07 は、`~/.claude` がリポジトリ内を指していないかを調べる（`03a-deploy-targets.md` 3.3 節、3.6 節）。
@@ -534,10 +535,19 @@ DOT-03 より先に表示する。
 | `outside` | PASS。INFO でリンク先を表示 |
 | `broken` | WARN |
 
-`inside` と `broken` の場合、DOT-03 のうち `~/.claude/` 配下のリンクの判定と DOT-04 は、1 件の SKIP にまとめる（理由「~/.claude の状態を先に解消してください」）。
+`inside` と `broken` の場合、DOT-03 のうち `~/.claude/` 配下のリンクの判定、DOT-04、DOT-08 は、1 件の SKIP にまとめる（理由「~/.claude の状態を先に解消してください」）。
 `make deploy` がこれらのリンクを張らないため、FAIL として報告しても `make deploy` では解消できないからである。
 この場合、集計行の件数は残りのリンクだけを数える。
 テストは `doctor_test.sh` の R-01 から R-05 である。
+
+DOT-08 は、hook のスクリプトを配置できる状態かどうかを調べる（`02a-claude-settings.md` 3.4 節）。
+
+| `claude_hooks_state` | 結果 | DOT-03 の `~/.claude/hooks/` 配下のリンク |
+|---|---|---|
+| `dir` | PASS | 判定する |
+| `absent` | 何も出さない | 判定する（`make deploy` で解消できる） |
+| `link` | WARN「~/.claude/hooks がリンクです」 | 判定せず、件数にも数えない |
+| `other` | WARN「~/.claude/hooks がディレクトリではありません」 | 同上 |
 
 ### 12.3 git（`30_git.sh`、見出し `Git`）
 
@@ -656,6 +666,7 @@ nvim が存在しない場合は、1 件の SKIP だけを発行する（不足�
 | CLD-03 | hook が使うコマンド `jq` `shellcheck` `zsh` が存在する。すべて存在すれば 1 件の PASS、不足は 1 件にまとめる | WARN | OS 別の導入コマンド |
 | CLD-04 | 画像 skill が使う `op` と `python3` が存在する。すべて存在すれば PASS、不足があれば SKIP（理由「画像 skill を使う場合に必要: <不足したコマンド>」） | なし | なし |
 | CLD-05 | `~/.claude/settings.local.json` の有無 | V | なし |
+| CLD-06 | Linux の sandbox が使う `bwrap` と `socat` が存在する。Linux 以外と、`claude` が無い環境では SKIP | WARN「sandbox の OS レベルの制限が動いていない可能性があります」。無いことだけでは無効と断定できないため、断定しない | 「Claude Code の /sandbox で状態を確認してください」と、手動での導入（`bubblewrap`、`socat`。`make init` は導入しない） |
 
 - `~/.claude/settings.json` が存在しない場合、CLD-02 は SKIP とする（リンクの欠落は DOT-03 が報告済み）。
 - CLD-01 が WARN でも、CLD-02 以降は実行する。
@@ -798,8 +809,10 @@ Intel Mac と Apple Silicon の違いは OSX-02 だけで扱う。
 | T-33 | `~/.claude/skills/commit` だけを実ディレクトリに置き換える | 終了コード 0。skill の WARN と対処方法。「リンク: N 件中 M 件が正常」が既定の出力に PASS で出る |
 | T-34 | `~/.gitconfig` を実ファイルに置き換え、既定と `--verbose` で実行 | 終了コード 1。リンクの集計行は既定では出ず、`--verbose` では INFO で出る |
 | T-35 | Linux で `shellcheck` だけが無い | CLD-03 の対処方法が `make init` になり、手動での導入を案内しない |
+| T-36 | `~/.claude/hooks` が実ディレクトリ、無い、リンク、通常のファイル（DOT-08） | 順に PASS、DOT-08 の表示なし、WARN、WARN。リンクと通常のファイルでは、WARN は 1 件で、hook のリンクの FAIL が出ず、`make deploy` だけを勧めない。`~/.claude` がリポジトリ内を指すときと壊れているときは DOT-08 を出さない |
+| T-37 | `bwrap` と `socat` が両方ある、片方が無い、macOS、`claude` が無い（CLD-06） | 順に PASS、WARN、SKIP、SKIP |
 
-T-09、T-10、T-23、T-27、T-28 以外のテストは、実行環境の OS で結果が変わらないよう、スタブの `uname` で OS を Linux に固定する。
+T-09、T-10、T-23、T-27、T-28、T-37 以外のテストは、実行環境の OS で結果が変わらないよう、スタブの `uname` で OS を Linux に固定する。
 T-23 は、CI の macos-latest で bash 3.2 による実行を保証するためのものである。
 
 ### 15.4 エッジケース

@@ -33,7 +33,7 @@ BASE_COMMANDS="uname readlink cksum cmp sed awk grep sort ls sleep tr head"
 
 # 存在だけを確認するコマンド。実行されると calls.log に残り、T-07 が検出する。
 PRESENCE_COMMANDS="gh ghq curl direnv zoxide bat eza fd rg delta git-lfs claude shellcheck
-    node bun go uv op npm tree-sitter tar cc"
+    node bun go uv op npm tree-sitter tar cc bwrap socat"
 
 ALL_MISE_TOOLS="node bun python go uv neovim tree-sitter ripgrep fd bat eza delta fzf zoxide"
 
@@ -987,6 +987,102 @@ unit40() {
     teardown
 }
 
+# expect_count N REGEX DESCRIPTION: 一致する行がちょうど N 行
+expect_count() {
+    local got
+    got="$(printf '%s\n' "$OUT" | grep -c -e "$2")" || true
+    if [ "$got" -eq "$1" ]; then
+        ok "$3"
+    else
+        ng "$3（$2 が ${got} 行。期待 ${1}）"
+        printf '%s\n' "$OUT" | e_indent 6
+    fi
+}
+
+# hooks_blocked LABEL: ~/.claude/hooks にリンクを張れない状態での表示を確かめる。
+# ほかのリンクは正常なので、集計は、配置した全件から hook の分を除いた件数になる
+hooks_blocked() {
+    local total
+    total="$(make -s --no-print-directory -C "$DOTPATH" HOME="$T_HOME" list-links | grep -vc "/.claude/hooks/")"
+    run_doctor -- --only dotfiles
+    expect_rc 0 "$1"
+    # submodule の WARN はリポジトリの状態によるので数えない
+    expect_count 1 "^ *! .*~/.claude" "$1: ~/.claude についての WARN は 1 件"
+    expect_out "! ~/.claude/hooks が$2" "$1: DOT-08 が WARN"
+    expect_out "→ この状態では hook のスクリプトが配置されず、Claude Code の hook は何も実行しません。実ディレクトリに変えてから make deploy" \
+        "$1: 先に状態を直すよう案内する"
+    reject_out "→ make deploy" "$1: make deploy だけを勧めない"
+    reject_out "✗" "$1: hook のリンクの FAIL が出ない"
+    expect_out "✓ リンク: ${total} 件すべて正常" "$1: hook のリンクを件数に数えない"
+}
+
+unit41() {
+    e_header "T-36: ~/.claude/hooks の状態（DOT-08）"
+    setup_deployed
+    run_doctor -- --only dotfiles
+    expect_rc 0 "実ディレクトリ"
+    expect_out "✓ ~/.claude/hooks: 実ディレクトリ" "実ディレクトリ: DOT-08 が PASS"
+    rm "$T_HOME/.claude/hooks/check-shell.sh"
+    run_doctor -- --only dotfiles
+    expect_rc 1 "実ディレクトリで hook のリンクが無い"
+    expect_out "✗ リンクがありません: ~/.claude/hooks/check-shell.sh" "実ディレクトリ: hook のリンクを判定する"
+
+    rmdir "$T_HOME/.claude/hooks"
+    run_doctor -- --only dotfiles
+    expect_rc 1 "無い"
+    reject_out "~/.claude/hooks\(:\| が\|\$\)" "無い: DOT-08 は何も出さない"
+    expect_out "✗ リンクがありません: ~/.claude/hooks/check-shell.sh" "無い: hook のリンクは FAIL"
+    expect_out "→ make deploy" "無い: make deploy を案内する"
+
+    mkdir "$TMP/other"
+    ln -s "$TMP/other" "$T_HOME/.claude/hooks"
+    hooks_blocked "リンク" "リンクです"
+
+    rm "$T_HOME/.claude/hooks"
+    : > "$T_HOME/.claude/hooks"
+    hooks_blocked "通常のファイル" "ディレクトリではありません"
+
+    # ~/.claude 自体に問題があるときは、既存の 1 件の SKIP だけにする
+    rm -rf "$T_HOME/.claude"
+    ln -s "$TMP/none" "$T_HOME/.claude"
+    run_doctor -- --only dotfiles
+    reject_out "~/.claude/hooks" "~/.claude が壊れたリンク: DOT-08 は出ない"
+    rm "$T_HOME/.claude"
+    ln -s "$DOTPATH/claude" "$T_HOME/.claude"
+    run_doctor -- --only dotfiles
+    reject_out "~/.claude/hooks" "~/.claude がリポジトリ内: DOT-08 は出ない"
+    teardown
+}
+
+unit42() {
+    e_header "T-37: Linux の sandbox が使うコマンド（CLD-06）"
+    setup
+    run_doctor -- --only claude
+    expect_out "✓ sandbox が使うコマンド: bwrap, socat" "両方ある: PASS"
+
+    rm "$TMP/stub/bwrap"
+    run_doctor -- --only claude
+    expect_rc 0 "片方が無い"
+    expect_out "! sandbox の OS レベルの制限が動いていない可能性があります: bwrap がありません" "片方が無い: WARN"
+    expect_out "→ Claude Code の /sandbox で状態を確認してください。手動で導入してください: bubblewrap\$" \
+        "片方が無い: /sandbox での確認と、無いほうの導入だけを案内する"
+    rm "$TMP/stub/socat"
+    run_doctor -- --only claude
+    expect_out "手動で導入してください: bubblewrap socat\$" "両方が無い: 2 つとも案内する"
+
+    rm "$TMP/stub/claude"
+    run_doctor -- --only claude
+    expect_out "- sandbox が使うコマンド: claude がありません" "claude が無い: SKIP"
+    reject_out "OS レベルの制限" "claude が無い: WARN は出ない"
+
+    echo "exit 0" | make_stub claude
+    stub_uname Darwin arm64
+    run_doctor -- --only claude
+    expect_out "- sandbox が使うコマンド: Linux でだけ確認します" "macOS: SKIP"
+    reject_out "OS レベルの制限" "macOS: WARN は出ない"
+    teardown
+}
+
 main() {
     unit1
     unit2
@@ -1028,6 +1124,8 @@ main() {
     unit38
     unit39
     unit40
+    unit41
+    unit42
 
     if [ "$ERR" -eq 0 ]; then
         e_success "すべての doctor テストが成功しました"
