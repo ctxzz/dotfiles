@@ -250,7 +250,7 @@ The `gen-image` / `review-image` skills resolve their API keys at run time from
 
 ```bash
 op signin                       # once per session
-# skills call: op run --env-file=$HOME/.claude/ai.env -- python3 ...
+# skills call: op run --env-file=$HOME/.claude/ai.env -- python3 -I ...
 ```
 
 ## `~/.claude` の移行

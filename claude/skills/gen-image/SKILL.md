@@ -27,13 +27,13 @@ already exported by other means.
 
 ```bash
 # generate (auto-picks backend from whichever key is set)
-op run --env-file=$HOME/.claude/ai.env -- python3 $HOME/.claude/skills/gen-image/gen_image.py "$ARGUMENTS" -o /tmp/out.png
+op run --env-file=$HOME/.claude/ai.env -- python3 -I $HOME/.claude/skills/gen-image/gen_image.py "$ARGUMENTS" -o /tmp/out.png
 
 # edit an existing image
-op run --env-file=$HOME/.claude/ai.env -- python3 $HOME/.claude/skills/gen-image/gen_image.py "make the sky purple" -i input.png -o /tmp/out.png
+op run --env-file=$HOME/.claude/ai.env -- python3 -I $HOME/.claude/skills/gen-image/gen_image.py "make the sky purple" -i input.png -o /tmp/out.png
 
 # force backend / model
-op run --env-file=$HOME/.claude/ai.env -- python3 $HOME/.claude/skills/gen-image/gen_image.py "..." --backend openrouter -m black-forest-labs/flux.2-pro
+op run --env-file=$HOME/.claude/ai.env -- python3 -I $HOME/.claude/skills/gen-image/gen_image.py "..." --backend openrouter -m black-forest-labs/flux.2-pro
 ```
 
 ## Task

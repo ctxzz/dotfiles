@@ -25,6 +25,9 @@ SETTINGS="$DOTPATH/claude/settings.json"
 ok() { e_success "$1"; }
 ng() { e_failure "$1"; ERR=1; }
 
+# ここから下の SC2329（呼ばれない関数）の抑制は、check や same_list に名前を渡して呼ぶ関数と、
+# それらの関数からだけ呼ばれる関数に付けている。ShellCheck は、この呼び方を認識できない。
+# shellcheck disable=SC2329
 expected_allow() {
     cat <<'LIST'
 Agent
@@ -47,8 +50,8 @@ Bash(make help)
 Bash(make list-links)
 Bash(make test)
 Bash(mkdir *)
-Bash(op run --env-file=$HOME/.claude/ai.env -- python3 $HOME/.claude/skills/gen-image/gen_image.py *)
-Bash(op run --env-file=$HOME/.claude/ai.env -- python3 $HOME/.claude/skills/review-image/describe_image.py *)
+Bash(op run --env-file=$HOME/.claude/ai.env -- python3 -I $HOME/.claude/skills/gen-image/gen_image.py *)
+Bash(op run --env-file=$HOME/.claude/ai.env -- python3 -I $HOME/.claude/skills/review-image/describe_image.py *)
 Bash(readlink *)
 Bash(shellcheck *)
 Bash(test *)
@@ -61,6 +64,7 @@ WebSearch
 LIST
 }
 
+# shellcheck disable=SC2329
 expected_ask() {
     cat <<'LIST'
 Bash(git clean *)
@@ -76,6 +80,7 @@ LIST
 }
 
 # 減らしてはならない deny の規則
+# shellcheck disable=SC2329
 expected_deny() {
     cat <<'LIST'
 Bash(sudo *)
@@ -109,6 +114,7 @@ LIST
 }
 
 # master@877c070 の .sandbox と同じ内容。知らないキーが足されても検出できるよう、全体を比べる
+# shellcheck disable=SC2329
 expected_sandbox() {
     cat <<'JSON'
 {
@@ -144,11 +150,13 @@ JSON
 }
 
 # to_array: 標準入力の各行を要素とする、並べ替えた JSON の配列を出力する
+# shellcheck disable=SC2329
 to_array() {
     jq -Rn '[inputs] | sort'
 }
 
 # same_text WANT GOT: 一致しなければ、違う行を表示して 1 を返す（< が期待、> が実際）
+# shellcheck disable=SC2329
 same_text() {
     [ "$1" = "$2" ] && return 0
     diff <(printf '%s\n' "$1") <(printf '%s\n' "$2") | grep '^[<>]' | e_indent
@@ -156,6 +164,7 @@ same_text() {
 }
 
 # same_list EXPECTED_FUNC PATH: PATH の配列が、期待する一覧と過不足なく一致する（順序は問わない）
+# shellcheck disable=SC2329
 same_list() {
     local want got
     want="$("$1" | to_array)" || return 1
@@ -164,6 +173,7 @@ same_list() {
 }
 
 # is_true FILTER: settings.json に対する FILTER の結果が true
+# shellcheck disable=SC2329
 is_true() {
     jq -e "$1" "$SETTINGS" >/dev/null
 }
@@ -179,7 +189,6 @@ check() {
     fi
 }
 
-# check が名前で呼ぶ
 # shellcheck disable=SC2329
 is_single_object() {
     jq -e -s 'length == 1 and (.[0] | type == "object")' "$SETTINGS" >/dev/null
@@ -204,12 +213,14 @@ same_sandbox() {
 }
 
 # op_run_lines SKILL: SKILL.md の「op run」で始まる行を出力する（字下げは除く）
+# shellcheck disable=SC2329
 op_run_lines() {
     sed -n 's/^[[:space:]]*\(op run.*\)$/\1/p' "$DOTPATH/claude/skills/$1/SKILL.md"
 }
 
-# skill_matches_rule SKILL SCRIPT
+# skill_matches_rule SKILL SCRIPT COUNT
 # allow の規則は 1 行の文字列なので、SKILL.md のコマンド例も同じ書き方の 1 行にする。
+# 「op run」で始まらなくなった例は上の抽出から漏れるため、件数（COUNT）も確かめる。
 # shellcheck disable=SC2329
 skill_matches_rule() {
     local rule prefix line count=0 bad=0
@@ -230,8 +241,8 @@ skill_matches_rule() {
         printf '規則と一致しない行: %s\n' "$line" | e_indent
         bad=1
     done < <(op_run_lines "$1")
-    if [ "$count" -eq 0 ]; then
-        echo "op run で始まる行がありません" | e_indent
+    if [ "$count" -ne "$3" ]; then
+        echo "op run で始まる行が ${count} 件です（期待 ${3} 件）" | e_indent
         return 1
     fi
     return "$bad"
@@ -265,9 +276,15 @@ check "sandbox.autoAllowBashIfSandboxed が未設定か false" is_true \
 e_header "ST-06: sandbox 全体"
 check "sandbox が期待する内容と完全に一致する" same_sandbox
 
+# コマンド例を増減するときは、末尾の件数も変える
 e_header "ST-07: SKILL.md の op run のコマンド例"
-check "gen-image のコマンド例がすべて allow の規則に一致する" skill_matches_rule gen-image gen_image.py
-check "review-image のコマンド例がすべて allow の規則に一致する" skill_matches_rule review-image describe_image.py
+check "gen-image のコマンド例がすべて allow の規則に一致する" skill_matches_rule gen-image gen_image.py 3
+check "review-image のコマンド例がすべて allow の規則に一致する" skill_matches_rule review-image describe_image.py 2
+
+# defaultMode や additionalDirectories のように、許可の範囲を変えるキーが足されたら気付けるようにする。
+# 意図して足すときは、この一覧も同じ PR で変える
+e_header "ST-08: permissions のキー"
+check "permissions に想定外のキーが無い" is_true '(.permissions | keys) == ["allow", "ask", "deny"]'
 
 if [ "$ERR" -eq 0 ]; then
     e_success "すべての権限設定のテストが成功しました"
