@@ -12,7 +12,7 @@ export ERR
 #
 # -- END
 
-# claude/settings.json の permissions と sandbox の静的な検査。
+# claude/settings.json の permissions と sandbox、画像 skill のコマンド例の静的な検査。
 # 番号（ST-NN）は docs/design/02a-claude-settings.md 4.2 節に対応する。
 #
 # 規則や sandbox の設定を意図して変えるときは、下の一覧も同じ PR で変える。
@@ -108,31 +108,39 @@ Edit(id_ed25519*)
 LIST
 }
 
-expected_deny_read() {
-    cat <<'LIST'
-~/.aws/credentials
-~/.ssh
-~/.gnupg
-~/.netrc
-~/.kube/config
-~/.config/op
-~/.docker/config.json
-~/.zsh_history
-LIST
+# master@877c070 の .sandbox と同じ内容。知らないキーが足されても検出できるよう、全体を比べる
+expected_sandbox() {
+    cat <<'JSON'
+{
+  "enabled": true,
+  "allowUnsandboxedCommands": false,
+  "filesystem": {
+    "denyRead": [
+      "~/.aws/credentials",
+      "~/.ssh",
+      "~/.gnupg",
+      "~/.netrc",
+      "~/.kube/config",
+      "~/.config/op",
+      "~/.docker/config.json",
+      "~/.zsh_history"
+    ]
+  },
+  "network": {
+    "allowedDomains": [
+      "github.com",
+      "api.github.com",
+      "*.githubusercontent.com",
+      "*.npmjs.org",
+      "registry.yarnpkg.com",
+      "pypi.org",
+      "files.pythonhosted.org",
+      "generativelanguage.googleapis.com",
+      "openrouter.ai"
+    ]
+  }
 }
-
-expected_domains() {
-    cat <<'LIST'
-github.com
-api.github.com
-*.githubusercontent.com
-*.npmjs.org
-registry.yarnpkg.com
-pypi.org
-files.pythonhosted.org
-generativelanguage.googleapis.com
-openrouter.ai
-LIST
+JSON
 }
 
 # to_array: 標準入力の各行を要素とする、並べ替えた JSON の配列を出力する
@@ -140,16 +148,19 @@ to_array() {
     jq -Rn '[inputs] | sort'
 }
 
+# same_text WANT GOT: 一致しなければ、違う行を表示して 1 を返す（< が期待、> が実際）
+same_text() {
+    [ "$1" = "$2" ] && return 0
+    diff <(printf '%s\n' "$1") <(printf '%s\n' "$2") | grep '^[<>]' | e_indent
+    return 1
+}
+
 # same_list EXPECTED_FUNC PATH: PATH の配列が、期待する一覧と過不足なく一致する（順序は問わない）
 same_list() {
     local want got
     want="$("$1" | to_array)" || return 1
     got="$(jq "$2 | sort" "$SETTINGS")" || return 1
-    if [ "$want" != "$got" ]; then
-        # < が期待、> が実際
-        diff <(printf '%s\n' "$want") <(printf '%s\n' "$got") | grep '^[<>]' | e_indent
-        return 1
-    fi
+    same_text "$want" "$got"
 }
 
 # is_true FILTER: settings.json に対する FILTER の結果が true
@@ -184,6 +195,48 @@ has_all_deny() {
     }
 }
 
+# shellcheck disable=SC2329
+same_sandbox() {
+    local want got
+    want="$(expected_sandbox | jq -S .)" || return 1
+    got="$(jq -S .sandbox "$SETTINGS")" || return 1
+    same_text "$want" "$got"
+}
+
+# op_run_lines SKILL: SKILL.md の「op run」で始まる行を出力する（字下げは除く）
+op_run_lines() {
+    sed -n 's/^[[:space:]]*\(op run.*\)$/\1/p' "$DOTPATH/claude/skills/$1/SKILL.md"
+}
+
+# skill_matches_rule SKILL SCRIPT
+# allow の規則は 1 行の文字列なので、SKILL.md のコマンド例も同じ書き方の 1 行にする。
+# shellcheck disable=SC2329
+skill_matches_rule() {
+    local rule prefix line count=0 bad=0
+    rule="$(jq -r --arg s "/skills/$1/$2 *)" \
+        '.permissions.allow[] | select(startswith("Bash(op run ") and endswith($s))' "$SETTINGS")" || return 1
+    [ -n "$rule" ] || {
+        echo "対応する allow の規則がありません" | e_indent
+        return 1
+    }
+    prefix="${rule#Bash(}"
+    prefix="${prefix%\*)}"
+    while IFS= read -r line; do
+        count=$((count + 1))
+        case "$line" in
+            *\\) ;;
+            "$prefix"?*) continue ;;
+        esac
+        printf '規則と一致しない行: %s\n' "$line" | e_indent
+        bad=1
+    done < <(op_run_lines "$1")
+    if [ "$count" -eq 0 ]; then
+        echo "op run で始まる行がありません" | e_indent
+        return 1
+    fi
+    return "$bad"
+}
+
 e_header "ST-01: JSON として正しい"
 check "単一の JSON オブジェクトである" is_single_object
 if [ "$ERR" -ne 0 ]; then
@@ -209,9 +262,12 @@ check "sandbox.allowUnsandboxedCommands が false" is_true '.sandbox.allowUnsand
 check "sandbox.autoAllowBashIfSandboxed が未設定か false" is_true \
     '.sandbox.autoAllowBashIfSandboxed | . == null or . == false'
 
-e_header "ST-06: sandbox の範囲"
-check "filesystem.denyRead が期待する一覧と一致する" same_list expected_deny_read .sandbox.filesystem.denyRead
-check "network.allowedDomains が期待する一覧と一致する" same_list expected_domains .sandbox.network.allowedDomains
+e_header "ST-06: sandbox 全体"
+check "sandbox が期待する内容と完全に一致する" same_sandbox
+
+e_header "ST-07: SKILL.md の op run のコマンド例"
+check "gen-image のコマンド例がすべて allow の規則に一致する" skill_matches_rule gen-image gen_image.py
+check "review-image のコマンド例がすべて allow の規則に一致する" skill_matches_rule review-image describe_image.py
 
 if [ "$ERR" -eq 0 ]; then
     e_success "すべての権限設定のテストが成功しました"
