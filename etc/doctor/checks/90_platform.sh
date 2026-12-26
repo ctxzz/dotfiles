@@ -63,7 +63,7 @@ platform_sketchybar() {
         [ -f "$file" ] || continue
         rel="${file#"$src"/}"
         case "$rel" in
-            README.md|install.sh) continue ;;
+            README.md) continue ;;
         esac
         total=$((total + 1))
         if [ ! -e "$dst/$rel" ]; then
