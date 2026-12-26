@@ -124,11 +124,14 @@ bad_file() { printf 'if true; then\n' > "$WORK/$1"; }
 is_silent() { [ ! -s "$IO/out" ] && [ ! -s "$IO/err" ]; }
 is_passed() { [ "$RC" -eq 0 ] && is_silent; }
 # is_reported PATH TEXT: 2 で終わり、標準エラーに PATH と TEXT があり、標準出力は空
+# （check に名前で渡して呼ぶため、ShellCheck には呼び出しが見えない。is_called も同じ）
+# shellcheck disable=SC2329
 is_reported() {
     [ "$RC" -eq 2 ] && [ ! -s "$IO/out" ] && contains "$ERRS" "$1" && contains "$ERRS" "$2"
 }
 is_not_called() { [ ! -s "$LOG" ]; }
 # is_called LINE: 記録が LINE の 1 行だけ
+# shellcheck disable=SC2329
 is_called() { [ "$(cat "$LOG")" = "$1" ]; }
 shellcheck_call() { printf 'shellcheck\t3\t--severity=warning\t--\t%s' "$1"; }
 zsh_call() { printf 'zsh\t3\t-n\t--\t%s' "$1"; }
@@ -163,10 +166,14 @@ hk04() {
     e_header "HK-04: ファイル名をコマンドとして実行しない"
     local name before
     setup
+    # 展開しない文字列のまま、ファイル名として使う
+    # shellcheck disable=SC2016
     for name in 'x$(touch MARKER).sh' 'y;touch MARKER2;.sh'; do
         bad_file "$name"
     done
     before="$(list_tree "$IO/..")"
+    # 展開しない文字列のまま、ファイル名として使う
+    # shellcheck disable=SC2016
     for name in 'x$(touch MARKER).sh' 'y;touch MARKER2;.sh'; do
         run_path "$WORK/$name"
         check "$name: 構文エラーを報告する" is_reported "$WORK/$name" "syntax error"
@@ -384,4 +391,5 @@ main() {
 }
 
 main
+cleanup_hook_test
 exit "$ERR"

@@ -760,12 +760,15 @@ fixture_git() {
 commit_fixture() {
     fixture_git init -q && fixture_git add -A && fixture_git commit -q -m fixture
 }
+# check に名前で渡して呼ぶため、ShellCheck には呼び出しが見えない（is_repo_hook も同じ）
+# shellcheck disable=SC2329
 fixture_is_clean() {
     local status
     status="$(fixture_git status --porcelain --ignored)" && [ -z "$status" ]
 }
 
 # is_repo_hook: fixture の hook のスクリプトが、元の内容の通常のファイルのままである
+# shellcheck disable=SC2329
 is_repo_hook() {
     is_real_file "$FIXTURE/claude/hooks/$HOOK_NAME" \
         && cmp -s "$DOTPATH/claude/hooks/$HOOK_NAME" "$FIXTURE/claude/hooks/$HOOK_NAME"
