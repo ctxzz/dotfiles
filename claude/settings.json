@@ -102,7 +102,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "bash \"$HOME/.claude/hooks/check-shell.sh\"",
+            "command": "d=\"$HOME/.claude\"; s=\"$d/hooks/check-shell.sh\"; r=\"$(readlink \"$d/settings.json\")\"; if [ ! -L \"$d/hooks\" ] && [ \"$s\" -ef \"${r%/*}/hooks/check-shell.sh\" ]; then bash \"$s\"; else echo \"check-shell.sh を実行しません。$d/hooks を確認し、make deploy を実行してください\" >&2; exit 1; fi",
             "timeout": 30
           }
         ]

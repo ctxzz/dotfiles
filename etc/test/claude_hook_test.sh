@@ -324,23 +324,57 @@ hk11() {
     expect_ignored "パスの末尾に NUL" "{\"tool_input\": {\"file_path\": \"$WORK/nultail.sh\\u0000\"}}"
 }
 
-hk12() {
+# run_command HOME_DIR JSON: 設定のコマンド SETTINGS_COMMAND を、Claude Code と同じように
+# sh で実行する。run_hook と同じく、現在のディレクトリは WORK にする
+SETTINGS_COMMAND=""
+run_command() {
+    printf '%s' "$2" > "$IO/in"
+    : > "$LOG"
+    RC=0
+    (cd "$WORK" && exec env -i PATH="$STUB:$BASE" HOME="$1" "$BASE/sh" -c "$SETTINGS_COMMAND") \
+        < "$IO/in" > "$IO/out" 2> "$IO/err" || RC=$?
+    OUT="$(cat "$IO/out")"
+    ERRS="$(cat "$IO/err")"
+}
+
+# deploy_home: 新しい一時 HOME（空白を含む）を DHOME に作り、make deploy を実行する。
+# 引数があれば、~/.claude/hooks をその場所へのリンクにしておく
+DHOME=""
+deploy_home() {
+    new_tmp_dir; DHOME="$NEW_DIR/ho me"
+    mkdir -p "$DHOME/.claude"
+    [ "$#" -eq 0 ] || ln -s "$1" "$DHOME/.claude/hooks"
+    run_make "$DOTPATH" "$DHOME" deploy >/dev/null 2>&1 || ng "make deploy に失敗しました"
+}
+
+# is_refused: スクリプトを実行せず、理由を標準エラーに出して 1 で終わる
+# shellcheck disable=SC2329
+is_refused() {
+    [ "$RC" -eq 1 ] && [ ! -s "$IO/out" ] && contains "$ERRS" "check-shell.sh を実行しません" \
+        && is_not_called && is_absent "$WORK/HIJACKED"
+}
+
+hk12_13() {
     e_header "HK-12: claude/settings.json の hooks"
-    local settings="$DOTPATH/claude/settings.json" want got commands links word home
+    local settings="$DOTPATH/claude/settings.json" want got commands links word json outside
     setup
+    ln -s "$(command -v readlink)" "$BASE/readlink"
     jq -S . > "$IO/want" <<'JSON'
 [
   {
     "matcher": "Write|Edit",
     "hooks": [
-      { "type": "command", "command": "bash \"$HOME/.claude/hooks/check-shell.sh\"", "timeout": 30 }
+      {
+        "type": "command",
+        "command": "d=\"$HOME/.claude\"; s=\"$d/hooks/check-shell.sh\"; r=\"$(readlink \"$d/settings.json\")\"; if [ ! -L \"$d/hooks\" ] && [ \"$s\" -ef \"${r%/*}/hooks/check-shell.sh\" ]; then bash \"$s\"; else echo \"check-shell.sh を実行しません。$d/hooks を確認し、make deploy を実行してください\" >&2; exit 1; fi",
+        "timeout": 30
+      }
     ]
   }
 ]
 JSON
     want="$(cat "$IO/want")"
     got="$(jq -S .hooks.PostToolUse "$settings")" || got=""
-    check "PostToolUse が設計書の JSON と一致する" [ "$got" = "$want" ]
     check "hook のスクリプトが実在する" is_real_file "$HOOK"
     links="$(run_make "$DOTPATH" /home-dir list-links)" || links=""
     check "make list-links に出る" contains "$links" \
@@ -356,19 +390,46 @@ JSON
         fi
     done
 
-    # 設定のコマンドを、make deploy のあとの HOME で、そのまま実行する
-    new_tmp_dir; home="$NEW_DIR/ho me"
-    mkdir "$home"
-    run_make "$DOTPATH" "$home" deploy >/dev/null 2>&1 || ng "make deploy に失敗しました"
+    # 一致しないコマンドは、何をするか分からないので実行しない
+    if [ -z "$want" ] || [ "$got" != "$want" ]; then
+        ng "PostToolUse が設計書の JSON と一致しない（設定のコマンドは実行しない）"
+        return 0
+    fi
+    ok "PostToolUse が設計書の JSON と一致する"
+    SETTINGS_COMMAND="$(jq -r '.hooks.PostToolUse[0].hooks[0].command' "$settings")"
     bad_file "b c.sh"
-    hook_json "$WORK/b c.sh" > "$IO/in"
-    got="$(jq -r '.hooks.PostToolUse[0].hooks[0].command' "$settings")"
-    RC=0
-    env -i PATH="$STUB:$BASE" HOME="$home" "$BASE/sh" -c "$got" \
-        < "$IO/in" > "$IO/out" 2> "$IO/err" || RC=$?
-    OUT="$(cat "$IO/out")"
-    ERRS="$(cat "$IO/err")"
+    good_file good.sh
+    json="$(hook_json "$WORK/b c.sh")"
+
+    deploy_home
+    run_command "$DHOME" "$json"
     check "deploy のあと、設定のコマンドが構文エラーを報告する" is_reported "$WORK/b c.sh" "syntax error"
+    run_command "$DHOME" "$(hook_json "$WORK/good.sh")"
+    check "正しいファイルは終了コード 0、出力なし" is_passed
+
+    e_header "HK-13: このリポジトリのものではない check-shell.sh を実行しない"
+    new_tmp_dir; outside="$NEW_DIR"
+    printf 'echo hijacked\n: > HIJACKED\n' > "$outside/check-shell.sh"
+    deploy_home "$outside"
+    run_command "$DHOME" "$json"
+    check "~/.claude/hooks が別のディレクトリへのリンク" is_refused
+    deploy_home "$DOTPATH/claude/hooks"
+    run_command "$DHOME" "$json"
+    check "~/.claude/hooks がリポジトリの claude/hooks へのリンク" is_refused
+    deploy_home "$outside/none"
+    run_command "$DHOME" "$json"
+    check "~/.claude/hooks が壊れたリンク" is_refused
+
+    deploy_home
+    ln -sfn "$outside/check-shell.sh" "$DHOME/.claude/hooks/check-shell.sh"
+    run_command "$DHOME" "$json"
+    check "check-shell.sh が別のファイルへのリンク" is_refused
+    rm "$DHOME/.claude/hooks/check-shell.sh"
+    run_command "$DHOME" "$json"
+    check "check-shell.sh が無い" is_refused
+    cp "$outside/check-shell.sh" "$DHOME/.claude/hooks/check-shell.sh"
+    run_command "$DHOME" "$json"
+    check "check-shell.sh が別の実ファイル" is_refused
 }
 
 main() {
@@ -381,7 +442,7 @@ main() {
     hk09
     hk10
     hk11
-    hk12
+    hk12_13
 
     if [ "$ERR" -eq 0 ]; then
         ok "すべての hook のテストが成功しました"
