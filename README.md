@@ -250,8 +250,12 @@ The `gen-image` / `review-image` skills resolve their API keys at run time from
 
 ```bash
 op signin                       # once per session
-# skills call: op run --env-file=$HOME/.claude/ai.env -- python3 -I ...
+# you run (Claude shows the full command): ! op run --env-file=$HOME/.claude/ai.env -- python3 -I ...
 ```
+
+Run the command yourself, with `!` in front in the Claude Code prompt or without it in a
+regular terminal. When Claude runs it, the sandbox keeps `op` from reading its own config
+and it fails.
 
 ## `~/.claude` の移行
 

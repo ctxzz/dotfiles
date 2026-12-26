@@ -204,6 +204,8 @@ ln -sfn $(pwd)/nvim ~/.config/nvim
 `gen-image` / `review-image` は API キーを `claude/ai.env` の **1Password 参照**
 （`op://...`）で持ち、実行時に `op run --env-file=$HOME/.claude/ai.env -- ...` で
 解決する。鍵そのものはリポジトリに含めない。利用前に `op signin` が必要。
+Claude Code の sandbox の中では `op` が動かないため、コマンドは利用者が「!」を付けて
+（またはターミナルで）実行する。
 
 ### .zshenv vs .zshrc
 

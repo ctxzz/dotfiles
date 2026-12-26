@@ -186,6 +186,12 @@ Phase 1 の設計に影響するため、mise 2026.12.15 で確認した結果�
 - `MISE_OFFLINE=1 mise ls --current --missing` は、キャッシュのない `latest` 指定のツールを「バージョンを解決できない」という警告とともに結果から落とす。未導入ツールの判定には使えない。
 - `mise ls` のような読み取りコマンドでも、mise 自身が `~/.local/state/mise/tracked-configs/` に記録を書く。
 
+### 2.8 zsh の起動
+
+| ID | 重要度 | 課題 | 根拠 |
+|---|---|---|---|
+| Z-1 | 低 | Claude Code の sandbox の中では、コマンドのたびに「`.zshenv:38: colors: function definition file not found`」が出る。原因は未調査 | `.zshenv` 38 行目の `autoload -Uz colors && colors`。利用者の Mac での確認（2026-12-27、Claude Code v2.1.358） |
+
 ---
 
 ## 3. ロードマップの妥当性レビュー
@@ -415,7 +421,7 @@ flowchart TD
 
 ### Phase 2a Claude Code の権限と hook
 
-状態：PR-5 は完了（PR #75）、PR-6 は実装済み。設計と経緯は `02a-claude-settings.md` にある。以下は開始前の方針で、`make *` と `git *` を残す方式は採らなかった。
+状態：PR-5 は完了（PR #75）、PR-6 は完了（PR #76）。どちらも利用者の Mac で動作を確かめた。実機確認で見つかった問題（画像の skill が sandbox の中で動かない、doctor が `nvim.log` を作る）は、`02a-claude-settings.md` の PR-7 で対応する（6.2 節の表の PR-7 とは別）。設計と経緯は `02a-claude-settings.md` にある。以下は開始前の方針で、`make *` と `git *` を残す方式は採らなかった。
 
 - hook は、パスを標準入力から `jq` で取り出したあと、`sh -c '...' _ "$path"` の形で位置引数として渡す。hook の本体が長くなる場合は `claude/hooks/` にスクリプトとして置き、テストを書く。
 - `permissions` の評価順は deny、ask、allow の順で、先に一致した規則が結果を決める。この仕様に合わせて、`Bash(make *)` を残したまま `Bash(make uninstall*)` と `Bash(make install*)` を ask に、`Bash(git reset --hard*)` `Bash(git clean*)` などを ask に追加する方式を第一候補とする。
