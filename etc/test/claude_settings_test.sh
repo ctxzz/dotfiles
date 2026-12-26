@@ -50,8 +50,6 @@ Bash(make help)
 Bash(make list-links)
 Bash(make test)
 Bash(mkdir *)
-Bash(op run --env-file=$HOME/.claude/ai.env -- python3 -I $HOME/.claude/skills/gen-image/gen_image.py *)
-Bash(op run --env-file=$HOME/.claude/ai.env -- python3 -I $HOME/.claude/skills/review-image/describe_image.py *)
 Bash(readlink *)
 Bash(shellcheck *)
 Bash(test *)
@@ -212,33 +210,27 @@ same_sandbox() {
     same_text "$want" "$got"
 }
 
-# op_run_lines SKILL: SKILL.md の「op run」で始まる行を出力する（字下げは除く）
+# op_run_lines SKILL: SKILL.md の「op run」で始まる行を出力する。
+# 字下げと、Claude Code の入力欄で付ける先頭の「! 」は除く
 # shellcheck disable=SC2329
 op_run_lines() {
-    sed -n 's/^[[:space:]]*\(op run.*\)$/\1/p' "$DOTPATH/claude/skills/$1/SKILL.md"
+    sed -n 's/^[[:space:]]*\(! \)\{0,1\}\(op run.*\)$/\2/p' "$DOTPATH/claude/skills/$1/SKILL.md"
 }
 
-# skill_matches_rule SKILL SCRIPT COUNT
-# allow の規則は 1 行の文字列なので、SKILL.md のコマンド例も同じ書き方の 1 行にする。
+# skill_examples_ok SKILL SCRIPT COUNT
+# 利用者がそのまま貼り付けて実行するので、1 行で完結し、python3 には -I を付ける。
 # 「op run」で始まらなくなった例は上の抽出から漏れるため、件数（COUNT）も確かめる。
 # shellcheck disable=SC2329
-skill_matches_rule() {
-    local rule prefix line count=0 bad=0
-    rule="$(jq -r --arg s "/skills/$1/$2 *)" \
-        '.permissions.allow[] | select(startswith("Bash(op run ") and endswith($s))' "$SETTINGS")" || return 1
-    [ -n "$rule" ] || {
-        echo "対応する allow の規則がありません" | e_indent
-        return 1
-    }
-    prefix="${rule#Bash(}"
-    prefix="${prefix%\*)}"
+skill_examples_ok() {
+    local prefix line count=0 bad=0
+    prefix="op run --env-file=\$HOME/.claude/ai.env -- python3 -I \$HOME/.claude/skills/$1/$2 "
     while IFS= read -r line; do
         count=$((count + 1))
         case "$line" in
             *\\) ;;
             "$prefix"?*) continue ;;
         esac
-        printf '規則と一致しない行: %s\n' "$line" | e_indent
+        printf '決まった書き出しと一致しない行: %s\n' "$line" | e_indent
         bad=1
     done < <(op_run_lines "$1")
     if [ "$count" -ne "$3" ]; then
@@ -256,7 +248,7 @@ if [ "$ERR" -ne 0 ]; then
 fi
 
 e_header "ST-02: permissions.allow"
-check "allow が期待する 31 件と一致する" same_list expected_allow .permissions.allow
+check "allow が期待する 29 件と一致する" same_list expected_allow .permissions.allow
 
 e_header "ST-03: permissions.ask"
 check "ask が期待する 9 件と一致する" same_list expected_ask .permissions.ask
@@ -278,13 +270,18 @@ check "sandbox が期待する内容と完全に一致する" same_sandbox
 
 # コマンド例を増減するときは、末尾の件数も変える
 e_header "ST-07: SKILL.md の op run のコマンド例"
-check "gen-image のコマンド例がすべて allow の規則に一致する" skill_matches_rule gen-image gen_image.py 3
-check "review-image のコマンド例がすべて allow の規則に一致する" skill_matches_rule review-image describe_image.py 2
+check "gen-image のコマンド例がすべて決まった書き出しで始まる" skill_examples_ok gen-image gen_image.py 3
+check "review-image のコマンド例がすべて決まった書き出しで始まる" skill_examples_ok review-image describe_image.py 2
 
 # defaultMode や additionalDirectories のように、許可の範囲を変えるキーが足されたら気付けるようにする。
 # 意図して足すときは、この一覧も同じ PR で変える
 e_header "ST-08: permissions のキー"
 check "permissions に想定外のキーが無い" is_true '(.permissions | keys) == ["allow", "ask", "deny"]'
+
+# op は sandbox の中では自分の設定を読めず、必ず失敗する。利用者が自分で実行する（02a-claude-settings.md 6.8 節）
+e_header "ST-09: op run の規則"
+check "op run を含む Bash の規則が無い" is_true \
+    '[.permissions | (.allow, .ask, .deny)[] | select(startswith("Bash(") and contains("op run"))] == []'
 
 if [ "$ERR" -eq 0 ]; then
     e_success "すべての権限設定のテストが成功しました"
