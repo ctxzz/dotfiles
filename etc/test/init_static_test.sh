@@ -107,6 +107,37 @@ unit7() {
     done
 }
 
+# SketchyBar の導入は make init だけが行う（docs/design/05a-init-upgrade.md 10.5 節の (b)）。
+# フォントを直接ダウンロードすると、cask が「別の内容のフォントがある」として導入を拒否する。
+unit8() {
+    e_header "SketchyBar の古い導入手順が無いこと"
+    local old=".config/sketchybar/install.sh" label="フォントを直接ダウンロードする手順の検査" found rc=0
+    # このファイル自身が一致しないよう、URL を分けて書く
+    local url="kvndrsslr/sketchybar-app-font/releases/""download"
+    if [ -e "$DOTPATH/$old" ] || [ -L "$DOTPATH/$old" ]; then
+        e_failure "古い導入スクリプトがあります: $old"
+        ERR=1
+    else
+        e_success "ありません: $old"
+    fi
+
+    # 追跡しているファイルだけを調べる（コンテナのテストには .git が無い）
+    if [ ! -e "$DOTPATH/.git" ]; then
+        test_skip "$label" ".git が無いため、追跡対象を確認できない"
+        return 0
+    fi
+    test_require git "$label" || return 0
+    # docs/design/ には、経緯の記録として URL が出てくることがある
+    found="$(git -C "$DOTPATH" grep -nIF -e "$url" -- . ':(exclude)docs/design' 2>&1)" || rc=$?
+    if [ "$rc" -eq 1 ] && [ -z "$found" ]; then
+        e_success "フォントを直接ダウンロードする手順がありません"
+    else
+        e_failure "フォントを直接ダウンロードする手順があるか、検査できません（終了コード ${rc}）"
+        printf '%s\n' "$found" | e_indent
+        ERR=1
+    fi
+}
+
 # 外部コマンドの失敗を検出しているか。
 # PowerShell では外部コマンドが非ゼロで終了しても try/catch に入らないため、
 # 実行した次の行で $LASTEXITCODE を確認していることを検査する。
@@ -244,6 +275,7 @@ main() {
     unit5
     unit6
     unit7
+    unit8
 
     if [ "$ERR" -eq 0 ]; then
         e_success "失敗した静的テストはありません"
