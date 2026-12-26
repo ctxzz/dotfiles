@@ -463,6 +463,34 @@ lx27() {
     expect_not_called "$NO_PARTIAL" "curl"
 }
 
+lx30() {
+    local pm
+    for pm in pacman dnf; do
+        e_header "LX-30: 問い合わせがエラーを出すのに、終了コードは 0（${pm}）。tmux は未導入"
+        setup_linux "$pm"
+        stub_sudo
+        unset_pkg tmux
+        set_state query_error_git
+        run_target init
+        expect_failure
+        expect_output "git が導入済みかを確認できないため、何も導入せずに中止します"
+        expect_not_called "sudo"
+        expect_not_ran 20_mise.sh 30_zsh.sh 40_settings.sh
+
+        e_header "LX-30 の補足: 警告だけなら、導入済みと未導入を判定できる（${pm}）"
+        setup_linux "$pm"
+        stub_sudo
+        unset_pkg tmux
+        set_state query_warning
+        run_target init
+        expect_success
+        case "$pm" in
+            pacman) expect_installs "sudo pacman -S --needed --noconfirm tmux" ;;
+            dnf)    expect_installs "sudo dnf install -y tmux" ;;
+        esac
+    done
+}
+
 required_failure() {
     e_header "補足: 必須のパッケージの導入に失敗したら、残りを実行しない（apt、空白を含む場所）"
     setup_linux apt "sand box"
@@ -500,6 +528,7 @@ main() {
     lx26
     lx27
     lx28_lx29
+    lx30
     required_failure
 
     if [ "$ERR" -eq 0 ]; then

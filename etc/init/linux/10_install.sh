@@ -62,10 +62,13 @@ OPTIONAL=(mosh git-lfs shellcheck)
 #          名前で問い合わせると、導入しても未導入のままになり、毎回 sudo が要る。
 #   pacman 未導入でも、データベースを開けないときでも、終了コードは 1 になる。未導入のときだけ
 #          出る「error: package '...' was not found」と、ほかの error の有無で区別する。
+#          データベースの一部（desc など）を読めないときは、error を出しても終了コードが 0 になる。
+# dnf と pacman では、終了コードが 0 でも error の行があれば失敗とする。warning の行は許容する。
 # メッセージで判定するため、LC_ALL=C で翻訳を止める。
 QUERY_OUT=""
+has_error_line() { grep -q "^error: "; }
 query_pkg() {
-    local pkg="$1" rc=0
+    local pkg="$1" rc=0 not_found
     case "$PM" in
         apt)
             # shellcheck disable=SC2016
@@ -79,20 +82,19 @@ query_pkg() {
             ;;
         dnf)
             QUERY_OUT="$(LC_ALL=C rpm -q --whatprovides "$pkg" 2>&1)" || rc=$?
+            if printf '%s\n' "$QUERY_OUT" | has_error_line; then return 2; fi
             if [ "$rc" -eq 0 ]; then return 0; fi
-            if [ "$rc" -eq 1 ] && printf '%s\n' "$QUERY_OUT" | grep -Fxq "no package provides $pkg" \
-                && ! printf '%s\n' "$QUERY_OUT" | grep -Fq "error: "; then
+            if [ "$rc" -eq 1 ] && printf '%s\n' "$QUERY_OUT" | grep -Fxq "no package provides $pkg"; then
                 return 1
             fi
             return 2
             ;;
         pacman)
             QUERY_OUT="$(LC_ALL=C pacman -Qi "$pkg" 2>&1)" || rc=$?
+            not_found="error: package '$pkg' was not found"
+            if printf '%s\n' "$QUERY_OUT" | grep -Fxv "$not_found" | has_error_line; then return 2; fi
             if [ "$rc" -eq 0 ]; then return 0; fi
-            if [ "$rc" -eq 1 ] && printf '%s\n' "$QUERY_OUT" | grep -Fxq "error: package '$pkg' was not found" \
-                && ! printf '%s\n' "$QUERY_OUT" | grep -Fxv "error: package '$pkg' was not found" | grep -Fq "error: "; then
-                return 1
-            fi
+            if [ "$rc" -eq 1 ] && printf '%s\n' "$QUERY_OUT" | grep -Fxq "$not_found"; then return 1; fi
             return 2
             ;;
     esac
