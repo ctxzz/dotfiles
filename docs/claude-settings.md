@@ -5,10 +5,15 @@
 設計の経緯は [design/02a-claude-settings.md](design/02a-claude-settings.md) にある。
 
 > **確かめた範囲**
-> 実機で確かめたのは、hook が検査の結果を Claude に返すことだけである（2026-12-27、macOS）。
-> 権限規則の判定、sandbox、権限モードの動作は、2026-12-26 と 12-27 に確認した公式ドキュメントの記述による。
+> 2026-12-27 に、macOS の実機で次のことを確かめた。
+>
+> - hook が検査の結果を Claude に返すこと。
+> - Claude Code v2.1.358 の auto モードで、`make doctor` が確認なしで実行され（「Allowed by auto mode」と表示されなかったので、allow の規則によると推定している）、`git clean -n` と、`claude/hooks/check-shell.sh`、`claude/skills/gen-image/gen_image.py` の編集で確認が出ること。
+> - sandbox が動いていて、`~/.config/op` を読めないこと。「!」で実行したコマンドは sandbox の外で動くこと。
+>
+> Manual モードと `dontAsk` モードでの動作、オプションの順序を変えた形が ask をすり抜けること、ほかの規則の判定、Linux の sandbox は、確かめていない。
+> これらの説明は、2026-12-26 と 12-27 に確認した公式ドキュメントの記述による。
 > ドキュメントは最新の版についての説明なので、使っている版では動作が違うことがある。
-> Claude Code 本体で規則がどう判定されるかは、確かめていない。
 
 ## 3 つの仕組みの分担
 
@@ -67,7 +72,7 @@ Manual モードと auto モードでは確認が出る。
 | `Bash(git reset --hard *)`、`Bash(git clean *)` | コミットしていない変更や、追跡していないファイルを失う |
 | `Bash(make uninstall *)`、`Bash(make install *)` | dotfiles では、リポジトリの削除と、環境全体の変更になる |
 | `Edit(**/claude/settings.json)`、`Edit(**/claude/hooks/**)` | 権限規則と、sandbox の外で動くスクリプトを変えられる |
-| `Edit(**/claude/skills/gen-image/gen_image.py)`、`Edit(**/claude/skills/review-image/describe_image.py)` | API キーを渡された状態で、確認なしに実行される |
+| `Edit(**/claude/skills/gen-image/gen_image.py)`、`Edit(**/claude/skills/review-image/describe_image.py)` | 利用者が「!」で実行するスクリプトを守る。API キーを渡して、sandbox の外で実行する |
 
 この規則にも限界がある。
 
@@ -104,15 +109,47 @@ allow に無い操作は、すべて確認が出る（読み取りだけの `git
 
 auto モードで確実に確認を求めたい操作は、allow から外すだけでは足りず、ask に書く必要がある。
 
+## 画像の skill
+
+`gen-image` と、`review-image` で外部の API に送る手順は、利用者が自分でコマンドを実行する。
+Claude がコマンドを 1 行で示すので、Claude Code の入力欄で先頭に「!」を付けて実行する。
+ふだんのターミナルで実行してもよい。
+
+この設定で sandbox が有効な場合、実機の確認（macOS、Claude Code v2.1.358）では、Claude Code が実行した `op` が `~/.config/op` を読み取れず、コマンドが失敗した。
+`sandbox.filesystem.denyRead` が読み取りを止めるからである。
+`sandbox.allowUnsandboxedCommands` が `false` なので、sandbox の外でのやり直しもできない。
+
+そのため、画像の skill は利用者が自分で実行する運用とする。
+allow に規則が無いことは、実行の禁止ではない。Claude に実行させないことは、`SKILL.md` の指示による。
+
+sandbox の設定は、次の理由で緩めていない。
+
+- `sandbox.excludedCommands` に 2 つのスクリプトを書くと、sandbox の中のコマンドがスクリプトを書き換えたとき、次の実行で sandbox の外に出られる。
+- `denyRead` から `~/.config/op` を外すと、sandbox の中のすべてのコマンドが `op` の設定を読める。それで動くかどうかも確かめていない。
+
+公式ドキュメントによれば、「!」で実行するコマンドは、承認を求められずに実行され、ほとんどの場合は sandbox の外で動く。
+実行する前に、示されたコマンドの中身を確かめる。
+Claude が示すコマンドは sandbox の外で実行されるので、実行する前に、単一引用符の外に見慣れないものが無いかを見る。
+
+引用符が正しくても、どのファイルを読み書きするかは制限されない。
+
+- どちらのスクリプトも、指定したファイルを外部の API（Gemini または OpenRouter）に送る。画像かどうかは確かめない。
+- `gen_image.py` は、出力先に既にあるファイルを上書きする。出力先がリンクなら、リンク先に書き込む。
+
+Claude は、送信先のサービス、入力ファイル、出力ファイルをコマンドと一緒に示す。
+入力が送ってよい画像であることと、出力先が新しいファイルであることを確かめてから実行する。
+
+「!」で実行すると、コマンドと出力が会話に取り込まれる。
+会話に入れたくなければ、ふだんのターミナルで実行する。
+`review-image` は分析の結果を標準出力に出すので、ターミナルで実行したときは、続きを頼むために結果を貼り付ける。
+
+`python3 -I` は、スクリプトと同じディレクトリや `PYTHONPATH` のモジュールを読み込まないので、そこに置かれた別のファイルが API キーを受け取ることを防ぐ。
+
 ## 許可した規則に残る危険
 
 次の規則は、危険が残ることを承知のうえで許可している。
 
 - **`make doctor`、`make help`、`make list-links`、`make test`**：実行される内容は、そのプロジェクトの Makefile が決める。信頼できないリポジトリで Claude Code を起動すると、これらの名前のターゲットが確認なしで実行される。
-- **`op run … gen_image.py *`、`op run … describe_image.py *`**：引数は自由である。
-  - どちらも、引数で指定した画像ファイルを読み込み、外部の API（Gemini または OpenRouter）に送る。作業ディレクトリの外のファイルも指定できる。
-  - `gen_image.py` は、`-o` で出力先を指定できる。
-  - API キーは 1Password から環境変数で渡される。`python3 -I` は、スクリプトと同じディレクトリや `PYTHONPATH` のモジュールを読み込まないので、そこに置かれた別のファイルがキーを受け取ることを防ぐ。
 - **`brew info *`、`brew list *`、`brew outdated *`**：Homebrew と tap のコードが動く。
 - **`git commit *`**：`--amend` で直前のコミットを書き換えられる。元のコミットは reflog から戻せる。`--no-verify` で、`pre-commit` と `commit-msg` の検査を省ける。
 - **`git add *`**：`-f` で、`.gitignore` の対象（`.env` など）もステージできる。

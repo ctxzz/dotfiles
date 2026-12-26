@@ -106,7 +106,9 @@ check_nvim() {
     data="$(doc_data_home)/nvim"
 
     # NVM-01
-    doc_capture 5 nvim --version || rc=$?
+    # nvim は --version でも、引数を読む前にログのファイルを作る。ふだんの場所（~/.local/state/nvim）に
+    # 書けなければ、現在のディレクトリに nvim.log を作る。doctor は何も変更しないので、ログを捨てる
+    NVIM_LOG_FILE=/dev/null doc_capture 5 nvim --version || rc=$?
     ver="$(doc_version_number "$(doc_first_line)")"
     if [ "$rc" -ne 0 ]; then
         doc_warn_command "nvim --version" "$rc"
