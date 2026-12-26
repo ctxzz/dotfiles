@@ -176,7 +176,7 @@ make doctor
 - If `~/.claude` points into the repo or is broken, `deploy` and `clean` print a
   warning and leave the Claude Code links alone. See
   [`~/.claude` の移行](#claude-の移行).
-- Claude Code hook scripts (`claude/hooks/*.sh`) are linked one by one into
+- Claude Code hook scripts (`CLAUDE_HOOKS` in the `Makefile`) are linked one by one into
   `~/.claude/hooks/`, so your own files there are kept. If `~/.claude/hooks` is
   itself a symlink (or not a directory), `deploy` and `clean` print a warning and
   skip only the hook scripts; everything else is still handled.
@@ -234,8 +234,11 @@ After Claude writes or edits a shell script, the `PostToolUse` hook in `settings
 runs `~/.claude/hooks/check-shell.sh`. It checks `.sh` and `.bash` files with `bash -n`
 and ShellCheck (warnings and above), and `.zsh` files with `zsh -n`. If a check fails, the
 output is passed back to Claude, which can then fix the file. Without `jq` the hook does
-nothing; a missing `shellcheck` or `zsh` skips only that check. Run `make deploy` after
-updating the repo, because `settings.json` refers to the linked script.
+nothing; a missing `shellcheck` or `zsh` skips only that check.
+
+The hook runs that script only if `~/.claude/hooks` is not a symlink and the script is the
+one in the repo that `~/.claude/settings.json` is linked from. Otherwise it runs nothing and
+reports a non-blocking error. Run `make deploy` after updating the repo to create the link.
 
 The `gen-image` / `review-image` skills resolve their API keys at run time from
 1Password references in `claude/ai.env` (no secrets in the repo):

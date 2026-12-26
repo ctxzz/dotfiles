@@ -2,7 +2,7 @@
 
 | 項目 | 内容 |
 |---|---|
-| 版 | 第 2 版（Codex の 1 回目のレビューを反映） |
+| 版 | 第 3 版（PR #75 のコードレビューを反映） |
 | 基準 | `master` @ `9bd7025`（PR #74 マージ後） |
 | 位置づけ | `00-roadmap.md` の Phase 2a。課題 S-1、S-2、S-5 を解消する。調査で見つかった S-6、S-7、S-8 を加える |
 | 状態 | 実装待ち。判断事項は決定済み（6 章）。9 章の 2 と 3 が未回答 |
@@ -166,18 +166,28 @@ dotfiles リポジトリで作業している Claude がこのスクリプトを
 
 3 つの hook を、1 つのスクリプト `claude/hooks/check-shell.sh` にまとめる。
 `settings.json` の `PostToolUse` は、次の内容に置き換える。
-コマンドは入力に依存しない固定の文字列である。
+コマンドは hook の入力に依存しない固定の文字列である。
 
 ```json
 "PostToolUse": [
   {
     "matcher": "Write|Edit",
     "hooks": [
-      { "type": "command", "command": "bash \"$HOME/.claude/hooks/check-shell.sh\"", "timeout": 30 }
+      { "type": "command", "command": "d=\"$HOME/.claude\"; s=\"$d/hooks/check-shell.sh\"; r=\"$(readlink \"$d/settings.json\")\"; if [ ! -L \"$d/hooks\" ] && [ \"$s\" -ef \"${r%/*}/hooks/check-shell.sh\" ]; then bash \"$s\"; else echo \"check-shell.sh を実行しません。$d/hooks を確認し、make deploy を実行してください\" >&2; exit 1; fi", "timeout": 30 }
     ]
   }
 ]
 ```
+
+コマンドは、次の 2 つを満たすときだけスクリプトを実行する。
+
+- `~/.claude/hooks` がリンクではない。
+- `~/.claude/hooks/check-shell.sh` の実体が、`~/.claude/settings.json` のリンク元と同じリポジトリの `claude/hooks/check-shell.sh` である。
+
+`make deploy` は、`~/.claude/hooks` がリンクのときに hook の配置を飛ばすが、`settings.json` は配置する（3.2 節）。
+確かめずに実行すると、リンク先にある同名の別のスクリプトが、sandbox の外で実行される。
+2 つ目の条件は、`check-shell.sh` が別のファイルへのリンクや、別の実ファイルの場合も防ぐ。
+満たさないときは、何も実行せず、理由を標準エラーに書いて 1 で終わる。
 
 スクリプトの動作は次のとおりとする。
 
@@ -226,13 +236,17 @@ jq 1.7 で、15 種類の入力（正しいパス、途中や末尾に改行の�
 
 ShellCheck の重大度は `warning` 以上とする（6.5 節）。
 
-`~/.claude/hooks/check-shell.sh` が無いときは、`bash` が 0 でも 2 でもないコードで終わる。
-Claude Code はこれを「止めないエラー」として扱い、編集は続く。
+`~/.claude/hooks/check-shell.sh` が無いときも、上の条件を満たさないので 1 で終わる。
+Claude Code は 0 でも 2 でもない終了コードを「止めないエラー」として扱い、編集は続く。
 欠けていれば doctor の DOT-02 が報告する。
 
 ### 3.2 hook のスクリプトの配置
 
-`Makefile` に `CLAUDE_HOOKS := $(wildcard claude/hooks/*.sh)` を加える。
+`Makefile` に `CLAUDE_HOOKS := claude/hooks/check-shell.sh` を加え、`deploy`、`clean`、`list-links` で共用する。
+ワイルドカードは使わない。
+追跡していないファイルの名前がレシピに展開され、空白で分割されたり、シェルの構文として実行されたりするからである。
+スクリプトを追加するときは、この一覧にも書く。
+追跡しているスクリプトとの食い違いは、`deploy_test.sh` が検出する。
 `list-links` は、スクリプトごとに `file` の行を出す。
 これで doctor の DOT-02 は、仕組みを変えずに新しいリンクを扱える。
 
@@ -253,8 +267,12 @@ Claude Code はこれを「止めないエラー」として扱い、編集は�
 実ディレクトリの場合の配置には、`CLAUDE_FILES` と同じ `link` を使う（同じ場所の実ファイルは `.bak.<時刻>` に退避される）。
 hook の配置を飛ばしても、`CLAUDE_FILES` と skill の配置は続ける。
 
+Claude 関連のリンクは 1 つのシェルで扱うので、途中の失敗が後続の成功で隠れないようにする。
+リンクの作成や削除に失敗したら、残りを済ませてから、`make` の失敗として終わる。
+`link` は、既存の実ファイルを退避できなければ、そのファイルに触れずに失敗を返す。
+
 skill の配置は、`~/.claude/skills/<名前>` が実体として存在するときに飛ばす作りなので、同じ問題は起きない。
-今回は変更しない。
+今回は、失敗を伝えることのほかは変更しない。
 
 ディレクトリごとリンクしないのは、`~/.claude/hooks/` に利用者がほかのスクリプトを置いている場合に、それを隠さないためである。
 
@@ -430,7 +448,8 @@ macOS と、`claude` が無い環境では SKIP とする。
 | HK-09 | `shellcheck` と `zsh` が `PATH` に無い。その検査を飛ばし、`bash -n` の結果だけで終了コードが決まる |
 | HK-10 | `jq` が `PATH` に無い。終了コード 0、出力なし |
 | HK-11 | 次の入力では、終了コード 0、出力なしで、スタブが 1 度も呼ばれない。対象外の拡張子。存在しないパス。ディレクトリ。壊れた JSON。空の入力。JSON が 2 つ。最上位が配列や文字列。`tool_input` が文字列。`file_path` が無い、空文字列、数値、配列。パスの途中に改行、末尾に改行、復帰、NUL（`\u0000`）。改行を含む名前のファイルは実際に作り、取り除いた名前のファイルも置いて、どちらも検査されないことを確かめる |
-| HK-12 | `claude/settings.json` の `.hooks.PostToolUse` が、3.1 節の JSON と完全に一致する（`jq -S` で整形して比べる）。そのコマンドが指す `claude/hooks/check-shell.sh` が実在し、`make list-links` の出力にある。`hooks` 全体のどのコマンドにも `xargs`、`{}`、`sh -c` が含まれない |
+| HK-12 | `claude/settings.json` の `.hooks.PostToolUse` が、3.1 節の JSON と完全に一致する（`jq -S` で整形して比べる）。一致しなければ、そのコマンドは実行しない。一致したら、`make deploy` のあとの一時 `HOME` で実行し、構文エラーが報告されることを確かめる。コマンドが指す `claude/hooks/check-shell.sh` が実在し、`make list-links` の出力にある。`hooks` 全体のどのコマンドにも `xargs`、`{}`、`sh -c` が含まれない |
+| HK-13 | 設定のコマンドが、次の場合に何も実行せず、理由を標準エラーに出して 1 で終わる。`~/.claude/hooks` が、同名の別のスクリプトがあるディレクトリへのリンク、リポジトリの `claude/hooks` へのリンク、壊れたリンク。`check-shell.sh` が、別のファイルへのリンク、別の実ファイル、無い |
 
 `link_test.sh` に、`~/.claude/hooks` の状態の判定（無い、実ディレクトリ、ディレクトリへのリンク、リポジトリの `claude/hooks` へのリンク、壊れたリンク、通常のファイル）を加える。
 
@@ -444,6 +463,10 @@ macOS と、`claude` が無い環境では SKIP とする。
 | DH-04 | `~/.claude/hooks` がリポジトリの `claude/hooks` を指すリンクのとき、`deploy` は警告を出し、リポジトリの `claude/hooks/` に差分が無い（`.bak.*` が作られず、`check-shell.sh` が通常のファイルのままである）。`CLAUDE_FILES` と skill のリンクは張られる |
 | DH-05 | `~/.claude/hooks` が別のディレクトリへのリンク、壊れたリンク、通常のファイルのとき、`deploy` は警告を出し、リンク先やそのファイルに何も書かない |
 | DH-06 | DH-04 と DH-05 の状態で `clean` を実行しても、警告だけが出て、何も消えない |
+| DH-07 | 追跡していない `claude/hooks/` の `.sh`（空白、バッククォート、`$()`、`;`、引用符を含む名前）が、配置、削除、`list-links` の対象にならず、名前がコマンドとして実行されない |
+| DH-08 | 追跡している `claude/hooks/*.sh` と `CLAUDE_HOOKS` が一致する |
+| DH-09 | 設定、最初の skill、最後の skill、hook のどれかでリンクの作成や削除に失敗したら、`make` が失敗する。ほかのリンクは処理される。退避に失敗した実ファイルは残る |
+| DH-10 | DH-04 と DH-05 の状態では、`make -i` で途中の失敗を無視しても、リンク先に何も書かない |
 
 ### 4.2 権限設定（`etc/test/claude_settings_test.sh`、PR-6）
 
@@ -543,7 +566,7 @@ doctor の警告だけを加える。
 PR-5
 
 1. `claude/settings.json` の `hooks.PostToolUse` が、3.1 節の JSON と一致する。
-2. HK-01 から HK-12、DH-01 から DH-06、`link_test.sh` の追加分が、macOS と Linux の CI で成功する。
+2. HK-01 から HK-13、DH-01 から DH-10、`link_test.sh` の追加分が、macOS と Linux の CI で成功する。
 3. `make deploy` が `~/.claude/hooks/check-shell.sh` をリンクし、`make clean` が消す。`make list-links` に出る。
 4. `make test` が、TMPDIR に空白を含む環境でも成功する。
 5. `claude/settings.json` の `hooks.Stop`、`permissions`、`sandbox` に差分が無い。
@@ -619,3 +642,15 @@ PR-6 のマージ後に確認すること。
 | P3-1 終了コード 0 の説明 | 受け入れた（1.2 節）。方式は終了コード 2 のままとする |
 | P3-2 `find` の説明 | 受け入れた。ドキュメントで確認し、1.3 節を訂正した |
 | P3-3 CLD-06 | 受け入れた。断定しない文言にし、`claude` が無い場合のテストを加えた（3.4 節、4.2 節） |
+
+### 11.2 PR #75 のコードレビュー（`3e0ee52` に対して。Request changes）
+
+| 指摘 | 対応 |
+|---|---|
+| P1-1 `CLAUDE_HOOKS` のワイルドカード | 受け入れた。明示的な一覧にした（3.2 節、DH-07、DH-08） |
+| P1-2 `~/.claude/hooks` がリンクのとき、リンク先の同名のスクリプトが実行される | 受け入れた。呼び出し側で確かめる。`check-shell.sh` 自体が別のものである場合も、同じ条件で防ぐ（3.1 節、HK-13） |
+| P2-1 HK-12 が、一致しない設定のコマンドを実行する | 受け入れた。一致しなければ実行しない。実行するときの現在のディレクトリも、一時ディレクトリにした（4.1 節） |
+| P2-2 skill の失敗が成功として扱われる | 受け入れた。Claude 関連のリンクのどれが失敗しても、`make` が失敗する（3.2 節、DH-09、DH-10） |
+| P2-3 ask に、認証情報を受け取るスクリプト 2 件を加える | PR-6 で判断する。採用する場合は、3.3 節の ask を 9 件にし、ST-03 も変える |
+| P3-1 `~/.claude/hooks` がリンクや通常のファイルのときの doctor の案内 | PR-6 で対応する。`claude_hooks_state` を使い、状態を直してから `make deploy` するよう案内する |
+| P3-2 CI で jq を必須にする | 対応済み。`claude_hook_test.sh` は `test_require` を使っており、`CI=true` で jq が無ければ失敗する |
