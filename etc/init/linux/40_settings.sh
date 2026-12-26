@@ -7,6 +7,7 @@ trap 'echo Error: $0:$LINENO stopped; exit 1' ERR INT
 set -eu
 
 . "$DOTPATH"/etc/lib/vital.sh
+. "$DOTPATH"/etc/lib/config_file.sh
 
 if ! is_linux; then
     e_failure "error: this script is only supported on Linux"
@@ -48,8 +49,16 @@ fi
 
 # Create workspace directories (mirrors macOS ws_setup.sh structure)
 e_header "Creating workspace directories..."
-mkdir -p "$HOME/ws/local/sandbox"
-mkdir -p "$HOME/ws/local/work"
-e_success "Workspace directories created"
+for dir in "$HOME/ws/local/sandbox" "$HOME/ws/local/work"; do
+    if [ -d "$dir" ]; then
+        e_success "Already exists: $dir"
+    elif is_inside_repo "$dir" "$DOTPATH"; then
+        # ~/ws などがリポジトリの中を指すリンクの場合に、リポジトリの中に作らない
+        e_warning "$dir はリポジトリの中を指しているか、場所を確認できないため、作成しません"
+    else
+        mkdir -p "$dir"
+        e_success "Created directory: $dir"
+    fi
+done
 
 e_success "Linux settings completed"
