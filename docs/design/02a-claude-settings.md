@@ -2,7 +2,7 @@
 
 | 項目 | 内容 |
 |---|---|
-| 版 | 第 5 版（PR #76 の実装中に見つかった不足を反映） |
+| 版 | 第 6 版（PR #76 のコードレビューを反映） |
 | 基準 | `master` @ `9bd7025`（PR #74 マージ後） |
 | 位置づけ | `00-roadmap.md` の Phase 2a。課題 S-1、S-2、S-5 を解消する。調査で見つかった S-6、S-7、S-8 を加える |
 | 状態 | PR-5 は実装が完了し、利用者の Mac で動作を確かめた（PR #75、2026-12-27）。PR-6 は実装済みで、レビュー中（PR #76）。9 章の 2 が未回答 |
@@ -85,7 +85,7 @@ sandbox が有効なら、これらのコマンドの書き込み先は作業デ
 それでも、作業ディレクトリの中は守られない。
 dotfiles リポジトリで Claude Code を起動しているとき、`make uninstall` はリポジトリ自体を削除でき、`git clean -fdx` は追跡していないファイルを消せる。
 
-sandbox が起動できなかったときは、コマンドは制限なしで実行される（`sandbox-setup` の「Require a working sandbox」）。
+sandbox が起動できなかったときも、コマンドは実行され、sandbox による OS レベルの制限が適用されない（`sandbox-setup` の「Require a working sandbox」）。
 Linux では bubblewrap と socat が必要だが、`etc/init/linux/10_install.sh` はどちらも導入しない。
 この場合、上の規則がそのまま利用者の権限で通る。
 
@@ -314,8 +314,8 @@ Bash(make help)
 Bash(make list-links)
 Bash(make test)
 Bash(mkdir *)
-Bash(op run --env-file=$HOME/.claude/ai.env -- python3 $HOME/.claude/skills/gen-image/gen_image.py *)
-Bash(op run --env-file=$HOME/.claude/ai.env -- python3 $HOME/.claude/skills/review-image/describe_image.py *)
+Bash(op run --env-file=$HOME/.claude/ai.env -- python3 -I $HOME/.claude/skills/gen-image/gen_image.py *)
+Bash(op run --env-file=$HOME/.claude/ai.env -- python3 -I $HOME/.claude/skills/review-image/describe_image.py *)
 Bash(readlink *)
 Bash(shellcheck *)
 Bash(test *)
@@ -340,11 +340,17 @@ WebSearch
 | `Bash(find *)` | 削除 | 不要である（1.3 節） |
 | `Bash(mv *)`、`Bash(ln *)` | 削除 | 確認が出る |
 | `Write`、`Edit` | 削除 | 1.4 節。セッションで最初の編集のときに確認が出る |
-| `Bash(op run … python3 $HOME/.claude/skills/*)` | スクリプトごとの 2 件に置き換える | 末尾の `*` が `skills/../../任意のパス` にも一致するのを避ける |
+| `Bash(op run … python3 $HOME/.claude/skills/*)` | スクリプトごとの 2 件に置き換える | 末尾の `*` が `skills/../../任意のパス` にも一致するのを避ける。`python3` に `-I` を付ける（下記） |
 | そのほか | 残す | 読み取りか、作業ディレクトリの中でのディレクトリ作成である |
 
 `op run` の規則は 1 行の文字列なので、`SKILL.md` のコマンド例も、途中で折り返さない 1 行に書き直した。
 規則と文字として一致させるためである（ST-07 で確かめる）。
+
+`python3` には `-I`（isolated mode）を付ける。
+Python は通常、スクリプトと同じディレクトリをモジュールの探索先に加える。
+スクリプト自体は ask で守っていても、同じディレクトリに `argparse.py` のようなファイルが置かれると、API キーを渡された状態で読み込まれる。
+一時ディレクトリの写しで、`-I` が無いと置いた `argparse.py` が実行され、`-I` を付けると実行されないことを確かめた。
+2 つのスクリプトは標準ライブラリだけを使うので、`-I` を付けても動作は変わらない（`--help` の出力が同じであることを確かめた）。
 
 #### git の規則
 
@@ -357,7 +363,8 @@ WebSearch
 
 残した規則の危険は次のとおりで、許容する。
 
-- `git commit *`：`--amend` で直前のコミットを書き換えられる。reflog から戻せる。
+- `git commit *`：`--amend` で直前のコミットを書き換えられる。reflog から戻せる。`--no-verify` で `pre-commit` と `commit-msg` の検査を省略できる。
+- `git add *`：`-f` で、無視の対象になっているファイルもステージできる。
 - `git add *`、`git commit *`：そのリポジトリの hook やフィルタが動く。
 
 ブランチの切り替え、`pull`、`merge`、`rebase`、`stash`、`restore`、`checkout`、`branch -d` は確認が出る。
@@ -368,7 +375,7 @@ WebSearch
 文書（3.5 節）に次を書く。
 
 - `make doctor`、`make help`、`make list-links`、`make test`：実行される内容は、そのプロジェクトの Makefile が決める。信頼できないリポジトリで Claude Code を起動すれば、これらの名前のターゲットが確認なしで実行される。
-- `op run … gen_image.py *`、`… describe_image.py *`：スクリプトの引数は自由である。`-o` で出力先を指定できる。API キーは 1Password から渡される。
+- `op run … gen_image.py *`、`… describe_image.py *`：スクリプトの引数は自由である。どちらも、指定された入力ファイルを読み込み、外部の API に送る。`gen_image.py` は `-o` で出力先を指定できる。API キーは 1Password から渡される。
 - `brew info *` など：Homebrew と tap のコードが動く。
 - `git` の規則：上のとおり。
 
@@ -400,8 +407,11 @@ ask に書くのは、リポジトリごとの `settings.local.json` に広い�
 
 `Edit(**/claude/settings.json)` は、保護されたパスの仕組み（1.5 節）と重なる。
 多層の防御として残す。
-auto モードでは、保護されたパスへの書き込みは確認ではなく分類器の判断に回る。
-ask に一致するツールは、どのモードでも自動では承認されないので、auto モードではこの規則が確認を出す唯一の仕組みになる。
+auto モードでは、保護されたパスへの書き込みは、原則として確認ではなく分類器の判断に回る。
+ただし、リンクになっている設定ファイルのリンク先は例外で、auto モードでも確認が出ることがある（`permission-modes` の「Protected paths」）。
+このため、`claude/settings.json` について確認を出す仕組みは、この規則だけではない。
+ask に一致するツールは、どのモードでも自動では承認されない。
+Manual モードと auto モードでは確認が出て、`dontAsk` モードでは確認を出さずに拒否する。
 
 この 4 件が止めるのは Edit と Write のツールである。
 Bash のリダイレクトについて、ドキュメントが適用を明記しているのは `Edit` の allow と deny だけで、ask が効くことは保証されていない（10 章）。
@@ -456,8 +466,9 @@ macOS と、`claude` が無い環境では SKIP とする。
 - `denyRead` と `Read(...)` の deny を両方書いている理由。
 - `allowedDomains` に `github.com` を入れていることの危険。
 - 確認が出るようになった操作と、その理由。権限モードごとに分けて書く。
-  - Manual モード：allow に無い操作は、すべて確認が出る。
-  - auto モード（利用者がふだん使っている）：allow に無い操作は、確認ではなく分類器が判断する。分類器は、`git reset --hard` や `git clean` のような破棄、強制 push などを既定で止める。ask の 9 件は、auto モードでも必ず確認が出る。広い allow の一部は、auto モードに入ると外される。
+  - Manual モード：allow に無い操作は、読み取りなど規則なしで許可されるものを除き、すべて確認が出る。
+  - auto モード（利用者がふだん使っている）：規則に一致しない操作のうち、読み取りと、作業ディレクトリの中のファイルの編集は自動で承認され、それ以外は確認ではなく分類器が判断する。分類器は、`git reset --hard` や `git clean` のような破棄、強制 push などを既定で止める。ask の 9 件は、auto モードでも確認が出る。広い allow の一部は、auto モードに入ると外される（この設定では `Agent`）。
+  - `dontAsk` モード：ask の 9 件も含めて、確認が必要な操作は、確認を出さずに拒否する。
 - 許可した規則に残る危険（3.3 節）。
 - 「今後は確認しない」を選ぶと、規則がリポジトリの `.claude/settings.local.json` に保存されること。dotfiles リポジトリでは、このファイルがあると `make uninstall` が止まる（既存の動作で、git には無視される）。
 - hook を足すときの決まり。入力から取り出した値をコマンドの文字列に埋め込まない。スクリプトは `claude/hooks/` に置き、テストを書く。
@@ -518,7 +529,8 @@ macOS と、`claude` が無い環境では SKIP とする。
 | ST-04 | `permissions.deny` に、基準時点の規則がすべてある（`Write(...)` の 3 件は `Edit(...)` に読み替える）。`Write(` で始まる規則がどこにも無い |
 | ST-05 | `sandbox.enabled` が `true`、`sandbox.allowUnsandboxedCommands` が `false`、`sandbox.autoAllowBashIfSandboxed` が未設定か `false` |
 | ST-06 | `sandbox` 全体が、基準時点と完全に一致する（`jq -S` で整形して比べる） |
-| ST-07 | `gen-image` と `review-image` の `SKILL.md` にある `op run` で始まる行が、どれも allow の対応する規則の `*` より前の部分で始まる。`\` で終わる `op run` の行が無い |
+| ST-07 | `gen-image` と `review-image` の `SKILL.md` にある `op run` で始まる行が、どれも allow の対応する規則の `*` より前の部分で始まる。`\` で終わる `op run` の行が無い。`op run` で始まる行は、`gen-image` が 3 件、`review-image` が 2 件である |
+| ST-08 | `permissions` のキーが `allow`、`ask`、`deny` の 3 つだけである。`defaultMode` や `additionalDirectories` が足されると失敗する |
 
 完全一致で比べるので、`Bash(sh *)` や `Bash(make uninstall)` のような規則が足されると、どれであっても失敗する。
 規則を意図して変えるときは、テストの期待値も同じ PR で変える。
@@ -615,7 +627,7 @@ PR-5
 
 PR-6
 
-6. ST-01 から ST-07 が成功する。
+6. ST-01 から ST-08 が成功する。
 7. deny の規則が 1 件も減っていない。
 8. `sandbox` と `hooks` に差分が無い。
 9. doctor の CLD-06 と DOT-08 が、それぞれ 4 件のテストで成功する。
@@ -639,7 +651,7 @@ PR-6
 |---|---|---|
 | 1 | v2.1.332 | v2.1.228 以降なので、`Read` の deny は Write も止めている。v2.1.290 以降なので、設定ファイルのリンク先は保護されている。v2.1.341 より前なので、`sandbox.filesystem.denyRead` が実際に働いている。v2.1.354 より前なので、`sandbox.filesystem.ask` は使えない |
 | 2 | 未回答 | 規則の内容は、どの答えでも変わらない |
-| 3 | auto モード（hook の確認のときの画面に「auto mode on」と出ている） | allow を狭めても、確認の回数はほとんど増えない。allow に無い操作は分類器が判断する。必ず確認が出るのは ask の 9 件である。文書（3.5 節）と、PR-6 のあとの確認（下の 8 から 11）を、auto モードに合わせて書いた |
+| 3 | auto モード（hook の確認のときの画面に「auto mode on」と出ている） | allow を狭めても、確認の回数はほとんど増えない。規則に一致しない操作は、読み取りと作業ディレクトリの中の編集が自動で承認され、それ以外を分類器が判断する。確実に確認が出るのは ask の 9 件である。文書（3.5 節）と、PR-6 のあとの確認（下の 8 から 11）を、auto モードに合わせて書いた |
 | 4 | `~/.claude/settings.local.json` も `~/.dotfiles/.claude/settings.local.json` も無い | `settings.json` の規則がそのまま効く |
 | 5 | `~/.claude/hooks/` は無い | `make deploy` が新しく作る |
 
@@ -722,3 +734,15 @@ PR-6 のマージ後に確認すること。
 | S-6 の番号が、ロードマップの別の課題（`LSQuarantine`）と重なっている | この設計書の番号はそのままとし、`00-roadmap.md` に注記した |
 | 3.4 節で、hook のリンクの行を DOT-02 と書いていた | DOT-03 の誤りだったので直した。3.1 節と 3.2 節にも同じ誤りがあり、あわせて直した |
 | ST-05 と ST-06 が決まったキーしか見ておらず、`sandbox` を緩める別のキーが足されても検出しない | ST-06 を、`sandbox` 全体の完全一致に変えた（4.2 節） |
+
+### 11.5 PR #76 のコードレビュー（`3f586ab` に対して。Request changes）
+
+| 指摘 | 対応 |
+|---|---|
+| P1-1 画像 skill のスクリプトと同じディレクトリのファイルが、API キーを渡された状態で読み込まれる | 受け入れた。allow の 2 件と `SKILL.md` の 5 件を `python3 -I` にした（3.3 節） |
+| P2-1 `permissions` に想定外のキーが足されても検出しない | 受け入れた。ST-08 を足した |
+| P2-2 `op run` で始まらなくなったコマンド例を ST-07 が見落とす | 受け入れた。skill ごとの件数も確かめる |
+| P2-3 権限モードの説明が公式の仕様と合わない | 受け入れた。公式ドキュメントの原文で確かめ、`dontAsk` での拒否、auto モードで自動承認されるもの、`Agent` の allow が外されること、リンクになっている設定ファイルのリンク先の扱いを直した（3.3 節、3.5 節、9 章） |
+| P3-1 `git add -f` と `git commit --no-verify` | 受け入れた。残る危険として書いた（3.3 節）。allow は維持する |
+| P3-2 文書の細かい訂正 | 受け入れた（1.3 節、3.3 節、`docs/claude-settings.md`） |
+| P3-3 ShellCheck の SC2329 | 受け入れた。関数ごとに理由を書いて抑制した |
