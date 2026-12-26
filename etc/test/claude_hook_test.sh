@@ -317,6 +317,53 @@ hk11() {
     expect_ignored "パスの末尾に NUL" "{\"tool_input\": {\"file_path\": \"$WORK/nultail.sh\\u0000\"}}"
 }
 
+hk12() {
+    e_header "HK-12: claude/settings.json の hooks"
+    local settings="$DOTPATH/claude/settings.json" want got commands links word home
+    setup
+    jq -S . > "$IO/want" <<'JSON'
+[
+  {
+    "matcher": "Write|Edit",
+    "hooks": [
+      { "type": "command", "command": "bash \"$HOME/.claude/hooks/check-shell.sh\"", "timeout": 30 }
+    ]
+  }
+]
+JSON
+    want="$(cat "$IO/want")"
+    got="$(jq -S .hooks.PostToolUse "$settings")" || got=""
+    check "PostToolUse が設計書の JSON と一致する" [ "$got" = "$want" ]
+    check "hook のスクリプトが実在する" is_real_file "$HOOK"
+    links="$(run_make "$DOTPATH" /home-dir list-links)" || links=""
+    check "make list-links に出る" contains "$links" \
+        "file"$'\t'"$HOOK"$'\t'"/home-dir/.claude/hooks/check-shell.sh"
+
+    commands="$(jq -r '.hooks[][].hooks[].command' "$settings")" || commands=""
+    check "hooks のコマンドを取り出せる" contains "$commands" "check-shell.sh"
+    for word in xargs '{}' 'sh -c'; do
+        if contains "$commands" "$word"; then
+            ng "hooks のコマンドに $word が含まれる"
+        else
+            ok "hooks のどのコマンドにも $word が含まれない"
+        fi
+    done
+
+    # 設定のコマンドを、make deploy のあとの HOME で、そのまま実行する
+    new_tmp_dir; home="$NEW_DIR/ho me"
+    mkdir "$home"
+    run_make "$DOTPATH" "$home" deploy >/dev/null 2>&1 || ng "make deploy に失敗しました"
+    bad_file "b c.sh"
+    hook_json "$WORK/b c.sh" > "$IO/in"
+    got="$(jq -r '.hooks.PostToolUse[0].hooks[0].command' "$settings")"
+    RC=0
+    env -i PATH="$STUB:$BASE" HOME="$home" "$BASE/sh" -c "$got" \
+        < "$IO/in" > "$IO/out" 2> "$IO/err" || RC=$?
+    OUT="$(cat "$IO/out")"
+    ERRS="$(cat "$IO/err")"
+    check "deploy のあと、設定のコマンドが構文エラーを報告する" is_reported "$WORK/b c.sh" "syntax error"
+}
+
 main() {
     hk01_02
     hk03
@@ -327,6 +374,7 @@ main() {
     hk09
     hk10
     hk11
+    hk12
 
     if [ "$ERR" -eq 0 ]; then
         ok "すべての hook のテストが成功しました"

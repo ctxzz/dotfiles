@@ -102,15 +102,8 @@
         "hooks": [
           {
             "type": "command",
-            "command": "jq -r '.tool_input.file_path | select(endswith(\".sh\") or endswith(\".zsh\") or endswith(\".bash\"))' | grep . | xargs -I {} sh -c 'command -v shellcheck > /dev/null && shellcheck {} || true'"
-          },
-          {
-            "type": "command",
-            "command": "jq -r '.tool_input.file_path | select(endswith(\".zsh\"))' | grep . | xargs -I {} sh -c 'zsh -n {} 2>&1 || true'"
-          },
-          {
-            "type": "command",
-            "command": "jq -r '.tool_input.file_path | select(endswith(\".sh\") or endswith(\".bash\"))' | grep . | xargs -I {} sh -c 'bash -n {} 2>&1 || true'"
+            "command": "bash \"$HOME/.claude/hooks/check-shell.sh\"",
+            "timeout": 30
           }
         ]
       }
