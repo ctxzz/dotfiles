@@ -1,7 +1,10 @@
 #!/bin/bash
 
 # Linux package installation script
-# Installs essential developer tools via the system package manager (apt/dnf/pacman)
+# Installs missing developer tools via the system package manager (apt/dnf/pacman).
+#
+# 不足しているものだけを入れる。不足が無ければ、sudo も一覧の更新も実行しない。
+# 導入済みのパッケージは更新しない。設計: docs/design/05a-init-upgrade.md 3.9 節
 
 trap 'echo Error: $0:$LINENO stopped; exit 1' ERR INT
 set -eu
@@ -27,66 +30,162 @@ fi
 
 e_header "Package manager: $PM"
 
-# Update package lists
-e_header "Updating package lists..."
+# Essential build tools。gcc や make のコマンドの有無ではなく、このパッケージ名で判定する。
+# dnf でグループ（Development Tools）を使わないのは、導入済みかを個別のパッケージと同じ
+# 方法では確かめられないためである。
 case "$PM" in
-    apt)    sudo apt-get update -y ;;
-    dnf)    sudo dnf check-update -y || true ;;
-    pacman) sudo pacman -Sy --noconfirm ;;
+    apt)    REQUIRED=(build-essential) ;;
+    dnf)    REQUIRED=(gcc gcc-c++ make) ;;
+    pacman) REQUIRED=(base-devel) ;;
 esac
-
-# Helper: install a required package (failure is fatal)
-install_pkg() {
-    local pkg="$1"
-    e_header "Installing $pkg..."
-    case "$PM" in
-        apt)    sudo apt-get install -y "$pkg" || return 1 ;;
-        dnf)    sudo dnf install -y "$pkg" || return 1 ;;
-        pacman) sudo pacman -S --noconfirm "$pkg" || return 1 ;;
-    esac
-    e_success "Installed: $pkg"
-}
-
-# Helper: install an optional package (failure is non-fatal)
-install_pkg_optional() {
-    local pkg="$1"
-    if ! install_pkg "$pkg"; then
-        e_warning "Failed to install $pkg (skipping)"
-        return 1
-    fi
-}
-
-# Essential build tools
-e_header "Installing build tools..."
-case "$PM" in
-    apt)    sudo apt-get install -y build-essential ;;
-    dnf)    sudo dnf groupinstall -y "Development Tools" ;;
-    pacman) sudo pacman -S --noconfirm base-devel ;;
-esac
-
-# Base tools
-e_header "Installing base tools..."
-for pkg in git curl wget; do
-    install_pkg "$pkg"
-done
-
-# Shell and terminal utilities
 # NOTE: neovim / ripgrep / fd / bat / eza / delta / fzf / zoxide は、ディストリ
 # 標準パッケージが古い・名前が違う（fdfind / batcat）ことが多いため、
 # 20_mise.sh が mise で最新版を入れる（etc/init/linux/mise-tools.toml）。
-e_header "Installing shell and terminal utilities..."
-for pkg in zsh tmux; do
-    install_pkg "$pkg"
-done
-# mosh: ローミング対応のリモートシェル。既定リポジトリに無い環境もあるため optional 扱い
-install_pkg_optional "mosh" || true
+REQUIRED+=(git curl wget zsh tmux jq tree htop direnv)
+# 無くても続けられるもの。既定リポジトリに無い環境もある。
+# mosh: ローミング対応のリモートシェル / shellcheck: Claude Code の hook と make test が使う
+OPTIONAL=(mosh git-lfs shellcheck)
 
-# Other CLI tools
-e_header "Installing CLI tools..."
-install_pkg_optional "git-lfs" || true
-for pkg in jq tree htop direnv; do
-    install_pkg "$pkg"
+# query_pkg PKG: 導入済みなら 0、未導入なら 1、問い合わせ自体の失敗なら 2 を返す。
+# QUERY_OUT に問い合わせの出力を入れる。
+# 未導入だと分かる結果だけを 1 とし、それ以外はすべて 2 にする。取り違えて未導入とみなすと、
+# 原因の分からないまま sudo で導入を始めてしまうためである。
+#   apt    一致する記録が無ければ終了コード 1、データベースを読めないなどの致命的な失敗なら 2
+#          （dpkg-query(1)）。記録があれば 0 で、状態が出力される。削除後に設定だけが残った
+#          config-files や、not-installed もここに入るため、installed の行があるかで判定する
+#          （同じ名前で別のアーキテクチャの記録があると、複数の行になる）。
+#          なお、データベースのファイルが無い場合は、dpkg-query が空とみなすため区別できない。
+#   dnf    rpm は、データベースを開けないときも「no package provides ...」を出し、未導入と同じ
+#          終了コードで終わる（rpm の lib/query.cc と lib/rpmts.cc）。違いは、その前に「error: ...」が
+#          出ることである。名前だけでなく --whatprovides で問い合わせるのは、Fedora 40 以降の
+#          wget を wget2-wget が提供するように、別の名前のパッケージが入る場合があるためである。
+#          名前で問い合わせると、導入しても未導入のままになり、毎回 sudo が要る。
+#   pacman 未導入でも、データベースを開けないときでも、終了コードは 1 になる。未導入のときだけ
+#          出る「error: package '...' was not found」と、ほかの error の有無で区別する。
+# メッセージで判定するため、LC_ALL=C で翻訳を止める。
+QUERY_OUT=""
+query_pkg() {
+    local pkg="$1" rc=0
+    case "$PM" in
+        apt)
+            # shellcheck disable=SC2016
+            QUERY_OUT="$(LC_ALL=C dpkg-query -W -f='${db:Status-Status}\n' "$pkg" 2>&1)" || rc=$?
+            if [ "$rc" -eq 0 ] && [ -n "$QUERY_OUT" ]; then
+                if printf '%s\n' "$QUERY_OUT" | grep -Fxq "installed"; then return 0; fi
+                return 1
+            fi
+            if [ "$rc" -eq 1 ]; then return 1; fi
+            return 2
+            ;;
+        dnf)
+            QUERY_OUT="$(LC_ALL=C rpm -q --whatprovides "$pkg" 2>&1)" || rc=$?
+            if [ "$rc" -eq 0 ]; then return 0; fi
+            if [ "$rc" -eq 1 ] && printf '%s\n' "$QUERY_OUT" | grep -Fxq "no package provides $pkg" \
+                && ! printf '%s\n' "$QUERY_OUT" | grep -Fq "error: "; then
+                return 1
+            fi
+            return 2
+            ;;
+        pacman)
+            QUERY_OUT="$(LC_ALL=C pacman -Qi "$pkg" 2>&1)" || rc=$?
+            if [ "$rc" -eq 0 ]; then return 0; fi
+            if [ "$rc" -eq 1 ] && printf '%s\n' "$QUERY_OUT" | grep -Fxq "error: package '$pkg' was not found" \
+                && ! printf '%s\n' "$QUERY_OUT" | grep -Fxv "error: package '$pkg' was not found" | grep -Fq "error: "; then
+                return 1
+            fi
+            return 2
+            ;;
+    esac
+}
+
+# is_missing PKG: 未導入なら 0。問い合わせに失敗したら、sudo を呼ばずにスクリプトを終える
+is_missing() {
+    local rc=0
+    query_pkg "$1" || rc=$?
+    case "$rc" in
+        0) return 1 ;;
+        1) return 0 ;;
+    esac
+    e_failure "$1 が導入済みかを確認できないため、何も導入せずに中止します"
+    if [ -n "$QUERY_OUT" ]; then printf '%s\n' "$QUERY_OUT" | e_indent; fi
+    exit 1
+}
+
+# has_candidate PKG: 導入できる候補があれば 0。sudo は使わない
+has_candidate() {
+    # 入力を求められても待たないよう、標準入力を閉じる（dnf は鍵の取り込みを尋ねることがある）
+    case "$PM" in
+        apt)    apt-cache show "$1" ;;
+        dnf)    dnf info "$1" ;;
+        pacman) pacman -Si "$1" ;;
+    esac < /dev/null > /dev/null 2>&1
+}
+
+# refresh_lists: パッケージ一覧を、1 回の実行で 1 度だけ更新する。
+# pacman では更新しない。一覧だけを更新して個別に入れると、公式に非対応の部分更新になる
+LISTS_FRESH=0
+refresh_lists() {
+    if [ "$LISTS_FRESH" -eq 1 ]; then return 0; fi
+    case "$PM" in
+        apt)
+            e_header "Updating package lists..."
+            sudo apt-get update || return 1
+            ;;
+        dnf)
+            e_header "Updating package lists..."
+            # 更新できるパッケージがあると 100 を返す。取得の失敗は、続く導入の失敗で分かる
+            sudo dnf check-update -y || true
+            ;;
+    esac
+    LISTS_FRESH=1
+}
+
+# install_pkgs PKG...: 渡されたものだけを入れる
+install_pkgs() {
+    refresh_lists || return 1
+    e_header "Installing $*..."
+    case "$PM" in
+        apt)    sudo apt-get install -y "$@" || return 1 ;;
+        dnf)    sudo dnf install -y "$@" || return 1 ;;
+        pacman)
+            if ! sudo pacman -S --needed --noconfirm "$@"; then
+                e_warning "パッケージ一覧が古い可能性があります。システム全体を更新してから、make init を再実行してください"
+                e_warning "  sudo pacman -Syu"
+                return 1
+            fi
+            ;;
+    esac
+    e_success "Installed: $*"
+}
+
+# はじめにすべてを問い合わせる。確認できないものがあれば、sudo を使う前に止まる
+missing_required=()
+missing_optional=()
+for pkg in "${REQUIRED[@]}"; do
+    if is_missing "$pkg"; then missing_required+=("$pkg"); fi
 done
+for pkg in "${OPTIONAL[@]}"; do
+    if is_missing "$pkg"; then missing_optional+=("$pkg"); fi
+done
+
+if [ "${#missing_required[@]}" -eq 0 ]; then
+    e_success "Required packages: already installed"
+elif ! install_pkgs "${missing_required[@]}"; then
+    e_failure "必須のパッケージを導入できませんでした: ${missing_required[*]}"
+    exit 1
+fi
+
+if [ "${#missing_optional[@]}" -eq 0 ]; then
+    e_success "Optional packages: already installed"
+else
+    for pkg in "${missing_optional[@]}"; do
+        if ! has_candidate "$pkg"; then
+            e_warning "$pkg はこの環境のパッケージ一覧に無いため、導入を飛ばします"
+        elif ! install_pkgs "$pkg"; then
+            e_warning "Failed to install $pkg (skipping)"
+        fi
+    done
+fi
 
 # GitHub CLI
 if ! has "gh"; then
@@ -97,14 +196,15 @@ if ! has "gh"; then
                 | sudo dd of=/usr/share/keyrings/githubcli-archive-keyring.gpg
             echo "deb [arch=$(dpkg --print-architecture) signed-by=/usr/share/keyrings/githubcli-archive-keyring.gpg] https://cli.github.com/packages stable main" \
                 | sudo tee /etc/apt/sources.list.d/github-cli.list > /dev/null
-            sudo apt-get update -y
-            sudo apt-get install -y gh
+            # 追加したリポジトリの一覧を取得する
+            LISTS_FRESH=0
+            install_pkgs gh || exit 1
             ;;
         dnf)
-            sudo dnf install -y gh
+            install_pkgs gh || exit 1
             ;;
         pacman)
-            sudo pacman -S --noconfirm github-cli
+            install_pkgs github-cli || exit 1
             ;;
     esac
     e_success "GitHub CLI installed"
