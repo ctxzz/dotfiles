@@ -237,7 +237,8 @@ output is passed back to Claude, which can then fix the file. Without `jq` the h
 nothing; a missing `shellcheck` or `zsh` skips only that check.
 
 The hook runs that script only if `~/.claude/hooks` is not a symlink and the script is the
-one in the repo that `~/.claude/settings.json` is linked from. Otherwise it runs nothing and
+one in the repo that `~/.claude/settings.json` is linked from (by an absolute path, as
+`make deploy` does). Otherwise it runs nothing and
 reports a non-blocking error. Run `make deploy` after updating the repo to create the link.
 
 The `gen-image` / `review-image` skills resolve their API keys at run time from

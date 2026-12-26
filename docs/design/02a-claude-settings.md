@@ -173,20 +173,24 @@ dotfiles リポジトリで作業している Claude がこのスクリプトを
   {
     "matcher": "Write|Edit",
     "hooks": [
-      { "type": "command", "command": "d=\"$HOME/.claude\"; s=\"$d/hooks/check-shell.sh\"; r=\"$(readlink \"$d/settings.json\")\"; if [ ! -L \"$d/hooks\" ] && [ \"$s\" -ef \"${r%/*}/hooks/check-shell.sh\" ]; then bash \"$s\"; else echo \"check-shell.sh を実行しません。$d/hooks を確認し、make deploy を実行してください\" >&2; exit 1; fi", "timeout": 30 }
+      { "type": "command", "command": "d=\"$HOME/.claude\"; s=\"$d/hooks/check-shell.sh\"; r=\"$(readlink \"$d/settings.json\")\" || r=\"\"; case \"$r\" in /*) ;; *) echo \"check-shell.sh を実行しません。$d/settings.json のリンクを確認し、make deploy を実行してください\" >&2; exit 1 ;; esac; if [ ! -L \"$d/hooks\" ] && [ \"$s\" -ef \"${r%/*}/hooks/check-shell.sh\" ]; then bash \"$s\"; else echo \"check-shell.sh を実行しません。$d/hooks を確認し、make deploy を実行してください\" >&2; exit 1; fi", "timeout": 30 }
     ]
   }
 ]
 ```
 
-コマンドは、次の 2 つを満たすときだけスクリプトを実行する。
+コマンドは、次の 3 つを満たすときだけスクリプトを実行する。
 
+- `~/.claude/settings.json` が、絶対パスのリンクである。
 - `~/.claude/hooks` がリンクではない。
 - `~/.claude/hooks/check-shell.sh` の実体が、`~/.claude/settings.json` のリンク元と同じリポジトリの `claude/hooks/check-shell.sh` である。
 
 `make deploy` は、`~/.claude/hooks` がリンクのときに hook の配置を飛ばすが、`settings.json` は配置する（3.2 節）。
 確かめずに実行すると、リンク先にある同名の別のスクリプトが、sandbox の外で実行される。
-2 つ目の条件は、`check-shell.sh` が別のファイルへのリンクや、別の実ファイルの場合も防ぐ。
+3 つ目の条件は、`check-shell.sh` が別のファイルへのリンクや、別の実ファイルの場合も防ぐ。
+1 つ目の条件は、3 つ目の比較の相手を正しく決めるためにある。
+`readlink` はリンクに記録された文字列を返すので、相対リンクだと、リンクの場所ではなく、hook の実行時の作業ディレクトリから解決される。
+`make deploy` が作るのは絶対パスのリンクである。
 満たさないときは、何も実行せず、理由を標準エラーに書いて 1 で終わる。
 
 スクリプトの動作は次のとおりとする。
@@ -449,7 +453,7 @@ macOS と、`claude` が無い環境では SKIP とする。
 | HK-10 | `jq` が `PATH` に無い。終了コード 0、出力なし |
 | HK-11 | 次の入力では、終了コード 0、出力なしで、スタブが 1 度も呼ばれない。対象外の拡張子。存在しないパス。ディレクトリ。壊れた JSON。空の入力。JSON が 2 つ。最上位が配列や文字列。`tool_input` が文字列。`file_path` が無い、空文字列、数値、配列。パスの途中に改行、末尾に改行、復帰、NUL（`\u0000`）。改行を含む名前のファイルは実際に作り、取り除いた名前のファイルも置いて、どちらも検査されないことを確かめる |
 | HK-12 | `claude/settings.json` の `.hooks.PostToolUse` が、3.1 節の JSON と完全に一致する（`jq -S` で整形して比べる）。一致しなければ、そのコマンドは実行しない。一致したら、`make deploy` のあとの一時 `HOME` で実行し、構文エラーが報告されることを確かめる。コマンドが指す `claude/hooks/check-shell.sh` が実在し、`make list-links` の出力にある。`hooks` 全体のどのコマンドにも `xargs`、`{}`、`sh -c` が含まれない |
-| HK-13 | 設定のコマンドが、次の場合に何も実行せず、理由を標準エラーに出して 1 で終わる。`~/.claude/hooks` が、同名の別のスクリプトがあるディレクトリへのリンク、リポジトリの `claude/hooks` へのリンク、壊れたリンク。`check-shell.sh` が、別のファイルへのリンク、別の実ファイル、無い |
+| HK-13 | 設定のコマンドが、次の場合に何も実行せず、理由を標準エラーに出して 1 で終わる。`~/.claude/hooks` が、同名の別のスクリプトがあるディレクトリへのリンク、リポジトリの `claude/hooks` へのリンク、壊れたリンク。`check-shell.sh` が、別のファイルへのリンク、別の実ファイル、無い。`settings.json` が、相対リンク（作業ディレクトリに別のスクリプトがある場合を含む）、リンクではない |
 
 `link_test.sh` に、`~/.claude/hooks` の状態の判定（無い、実ディレクトリ、ディレクトリへのリンク、リポジトリの `claude/hooks` へのリンク、壊れたリンク、通常のファイル）を加える。
 
@@ -654,3 +658,10 @@ PR-6 のマージ後に確認すること。
 | P2-3 ask に、認証情報を受け取るスクリプト 2 件を加える | PR-6 で判断する。採用する場合は、3.3 節の ask を 9 件にし、ST-03 も変える |
 | P3-1 `~/.claude/hooks` がリンクや通常のファイルのときの doctor の案内 | PR-6 で対応する。`claude_hooks_state` を使い、状態を直してから `make deploy` するよう案内する |
 | P3-2 CI で jq を必須にする | 対応済み。`claude_hook_test.sh` は `test_require` を使っており、`CI=true` で jq が無ければ失敗する |
+
+### 11.3 PR #75 の再レビュー（`f532c52` に対して。条件付き承認）
+
+| 指摘 | 対応 |
+|---|---|
+| P2-1 `settings.json` が相対リンクのとき、比較の相手が作業ディレクトリで変わる | 受け入れた。絶対パスのリンクでなければ実行しない（3.1 節、HK-13） |
+| 以前からある 2 件（`CLAUDE_SKILLS` のワイルドカード、`DOTFILES` の途中の失敗） | この PR では直さない。`00-roadmap.md` の D-5 と D-6 に記録した |

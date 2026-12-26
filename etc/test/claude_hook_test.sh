@@ -366,7 +366,7 @@ hk12_13() {
     "hooks": [
       {
         "type": "command",
-        "command": "d=\"$HOME/.claude\"; s=\"$d/hooks/check-shell.sh\"; r=\"$(readlink \"$d/settings.json\")\"; if [ ! -L \"$d/hooks\" ] && [ \"$s\" -ef \"${r%/*}/hooks/check-shell.sh\" ]; then bash \"$s\"; else echo \"check-shell.sh を実行しません。$d/hooks を確認し、make deploy を実行してください\" >&2; exit 1; fi",
+        "command": "d=\"$HOME/.claude\"; s=\"$d/hooks/check-shell.sh\"; r=\"$(readlink \"$d/settings.json\")\" || r=\"\"; case \"$r\" in /*) ;; *) echo \"check-shell.sh を実行しません。$d/settings.json のリンクを確認し、make deploy を実行してください\" >&2; exit 1 ;; esac; if [ ! -L \"$d/hooks\" ] && [ \"$s\" -ef \"${r%/*}/hooks/check-shell.sh\" ]; then bash \"$s\"; else echo \"check-shell.sh を実行しません。$d/hooks を確認し、make deploy を実行してください\" >&2; exit 1; fi",
         "timeout": 30
       }
     ]
@@ -430,6 +430,24 @@ JSON
     cp "$outside/check-shell.sh" "$DHOME/.claude/hooks/check-shell.sh"
     run_command "$DHOME" "$json"
     check "check-shell.sh が別の実ファイル" is_refused
+
+    # 相対リンクの文字列は、リンクの場所ではなく、実行時の作業ディレクトリから解決される。
+    # そこに別のスクリプトを置き、check-shell.sh もそれを指すようにして、取り違えないことを見る
+    deploy_home
+    mkdir -p "$DHOME/repo" "$WORK/repo/hooks"
+    cp "$settings" "$DHOME/repo/settings.json"
+    cp "$outside/check-shell.sh" "$WORK/repo/hooks/check-shell.sh"
+    ln -sfn repo/settings.json "$DHOME/.claude/settings.json"
+    ln -sfn "$WORK/repo/hooks/check-shell.sh" "$DHOME/.claude/hooks/check-shell.sh"
+    run_command "$DHOME" "$json"
+    check "settings.json が相対リンク" is_refused
+    ln -sfn "$HOOK" "$DHOME/.claude/hooks/check-shell.sh"
+    run_command "$DHOME" "$json"
+    check "settings.json が相対リンクなら、正しい check-shell.sh でも実行しない" is_refused
+    rm "$DHOME/.claude/settings.json"
+    cp "$settings" "$DHOME/.claude/settings.json"
+    run_command "$DHOME" "$json"
+    check "settings.json がリンクではない" is_refused
 }
 
 main() {
