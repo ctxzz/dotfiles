@@ -686,6 +686,7 @@ up02() {
     expect_output "mise upgrade は実行していません"
     expect_output "$PRUNE_ALL"
     expect_output "make upgrade をやり直してください"
+    expect_no_output "更新のあとの片付けにも失敗しました"
     expect_no_output "更新が完了しました"
     e_header "make upgrade（macOS、brew upgrade が失敗）のスタブの記録（uname を除く）"
     calls | grep -v '^uname' | sed 's/^/    /'
