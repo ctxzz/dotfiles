@@ -92,6 +92,21 @@ unit3() {
     fi
 }
 
+# ほかのスクリプトや hook が、Brewfile で導入されることを前提にしている項目。
+# Brewfile から消えると、導入するものが無くなる。Brewfile の全項目は書かない。
+unit7() {
+    e_header "Brewfile だけが導入を担当する項目"
+    local entry
+    for entry in 'cask "font-sketchybar-app-font"' 'brew "shellcheck"'; do
+        if grep -qE "^${entry}([[:space:]]|\$)" "$BREWFILE"; then
+            e_success "Brewfile にあります: $entry"
+        else
+            e_failure "Brewfile にありません: $entry"
+            ERR=1
+        fi
+    done
+}
+
 # 外部コマンドの失敗を検出しているか。
 # PowerShell では外部コマンドが非ゼロで終了しても try/catch に入らないため、
 # 実行した次の行で $LASTEXITCODE を確認していることを検査する。
@@ -228,6 +243,7 @@ main() {
     unit4
     unit5
     unit6
+    unit7
 
     if [ "$ERR" -eq 0 ]; then
         e_success "失敗した静的テストはありません"
