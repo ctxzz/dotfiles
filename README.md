@@ -241,6 +241,10 @@ one in the repo that `~/.claude/settings.json` is linked from (by an absolute pa
 `make deploy` does). Otherwise it runs nothing and
 reports a non-blocking error. Run `make deploy` after updating the repo to create the link.
 
+[docs/claude-settings.md](docs/claude-settings.md)（日本語）explains what the permission rules,
+the sandbox and the hooks each protect, which operations ask for confirmation, and what
+remains risky.
+
 The `gen-image` / `review-image` skills resolve their API keys at run time from
 1Password references in `claude/ai.env` (no secrets in the repo):
 

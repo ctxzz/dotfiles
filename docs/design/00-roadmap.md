@@ -149,12 +149,17 @@ Actions は SHA 固定、権限は `contents: read`、Dependabot が Actions と
 
 | ID | 重要度 | 課題 | 根拠 |
 |---|---|---|---|
-| S-1 | 高 | Claude Code の hook がファイルパスを `sh -c` の文字列に埋め込む。空白を含むパスで誤動作し、細工されたファイル名でコマンドが実行されうる | `claude/settings.json` 105、109、113 行目の `xargs -I {} sh -c '... {}'` |
-| S-2 | 高 | `Bash(make *)` の自動許可により、Claude Code が確認なしで `make uninstall`（リポジトリ削除）や `make install` を実行できる。`Bash(git *)` は `git push` 以外の破壊的操作（`reset --hard`、`clean -fdx`、`push` を伴わない履歴改変）を含む | `claude/settings.json` 33–55 行目 |
+| S-1 | 高 | 【解消済み：`02a-claude-settings.md`、PR #75】Claude Code の hook がファイルパスを `sh -c` の文字列に埋め込む。空白を含むパスで誤動作し、細工されたファイル名でコマンドが実行されうる | `claude/settings.json` 105、109、113 行目の `xargs -I {} sh -c '... {}'` |
+| S-2 | 高 | 【解消済み：`02a-claude-settings.md`、PR-6】`Bash(make *)` の自動許可により、Claude Code が確認なしで `make uninstall`（リポジトリ削除）や `make install` を実行できる。`Bash(git *)` は `git push` 以外の破壊的操作（`reset --hard`、`clean -fdx`、`push` を伴わない履歴改変）を含む | `claude/settings.json` 33–55 行目 |
 | S-3 | 中 | 外部スクリプトをバージョン固定も検証もなしで実行する箇所がある | Homebrew `install/HEAD`（`10_brew.sh` 50 行目）、`curl https://mise.run \| sh`（`linux/20_mise.sh` 29 行目）、Chocolatey（`win/10_install.ps1`）、mise の `latest` zip（`win/20_mise.ps1`） |
 | S-4 | 中 | 対話シェルの初回起動時に zinit が、Neovim の初回起動時に lazy.nvim が、それぞれ `git clone` を実行する。zinit のプラグインはコミット固定なし | `.zsh/60_zinit.zsh` 4–10 行目、`nvim/lua/core/lazy.lua` 5–20 行目 |
-| S-5 | 低 | `Bash(source *)` `Bash(find *)` `Bash(mv *)` `Bash(ln *)` `Bash(brew *)` は用途に対して範囲が広い。sandbox が有効なため実害は限定されるが、役割分担が文書化されていない | `claude/settings.json` |
+| S-5 | 低 | 【解消済み：`02a-claude-settings.md`、PR-6】`Bash(source *)` `Bash(find *)` `Bash(mv *)` `Bash(ln *)` `Bash(brew *)` は用途に対して範囲が広い。sandbox が有効なため実害は限定されるが、役割分担が文書化されていない | `claude/settings.json` |
 | S-6 | 中 | 【解消済み：`05a-init-upgrade.md`】`macos_defaults.sh` が `LSQuarantine` を変更し、ダウンロードしたファイルを初めて開くときの確認を無効にする | `etc/init/osx/macos_defaults.sh` 22 行目 |
+| S-7 | 中 | 【解消済み：`02a-claude-settings.md`、PR #75】Claude Code の hook が常に終了コード 0 で終わり、見つけた問題が Claude に伝わらない | `claude/settings.json` の `hooks.PostToolUse` |
+| S-8 | 中 | 【解消済み：`02a-claude-settings.md`、PR-6】括弧のない `Write` と `Edit` の許可により、作業ディレクトリの外のファイルも確認なしで編集できる | `claude/settings.json` の `permissions.allow` |
+
+`02a-claude-settings.md` の S-6（hook のスクリプトの実体が、リポジトリの作業ディレクトリの中にある）は、この表の S-6 とは別の課題である。
+PR-6 で、Edit と Write のツールによる編集に確認を求めるようにした。
 
 ### 2.5 重複管理とデッドコード
 
@@ -409,6 +414,8 @@ flowchart TD
 ここでは方針だけを示す。
 
 ### Phase 2a Claude Code の権限と hook
+
+状態：PR-5 は完了（PR #75）、PR-6 は実装済み。設計と経緯は `02a-claude-settings.md` にある。以下は開始前の方針で、`make *` と `git *` を残す方式は採らなかった。
 
 - hook は、パスを標準入力から `jq` で取り出したあと、`sh -c '...' _ "$path"` の形で位置引数として渡す。hook の本体が長くなる場合は `claude/hooks/` にスクリプトとして置き、テストを書く。
 - `permissions` の評価順は deny、ask、allow の順で、先に一致した規則が結果を決める。この仕様に合わせて、`Bash(make *)` を残したまま `Bash(make uninstall*)` と `Bash(make install*)` を ask に、`Bash(git reset --hard*)` `Bash(git clean*)` などを ask に追加する方式を第一候補とする。

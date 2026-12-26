@@ -25,6 +25,9 @@
 ├── .zshenv            # zsh環境変数（常に読み込まれる）
 ├── .zshrc             # zsh設定（インタラクティブシェル用）
 ├── bin/               # 個人用スクリプト
+├── docs/              # 文書
+│   ├── claude-settings.md # Claude Code の権限規則、sandbox、hook の説明
+│   └── design/       # 設計書
 ├── etc/               # 初期化・テストスクリプト
 ├── Makefile           # デプロイとタスク管理
 └── README.md          # プロジェクトドキュメント
@@ -69,6 +72,7 @@ etc/test/
 ├── test.sh                 # メインテストランナー
 ├── test_lib.sh             # スキップの記録（test_skip、test_require）
 ├── claude_hook_test.sh     # Claude Code の hook（claude/hooks/、settings.json の hooks）のテスト
+├── claude_settings_test.sh # claude/settings.json の権限規則と sandbox の静的な検査
 ├── claude_migration_test.sh # README の ~/.claude 移行スクリプトのテスト（一時 HOME と fixture を使用）
 ├── deploy_helpers.sh       # deploy / clean / uninstall のテストの補助関数（run_make、fixture、安全確認）
 ├── deploy_test.sh          # deploy / clean / uninstall のテスト（一時 HOME と fixture を使用）
@@ -191,6 +195,9 @@ ln -sfn $(pwd)/nvim ~/.config/nvim
 `~/.claude` がリポジトリ内を指すリンクか、壊れたリンクの場合、`make deploy` と `make clean` は
 警告を表示してこれらのリンクに触れない。実ディレクトリに戻す手順は README の「`~/.claude` の移行」、
 設計は [docs/design/03a-deploy-targets.md](docs/design/03a-deploy-targets.md) を参照。
+
+権限規則、sandbox、hook の分担と、確認が出る操作は
+[docs/claude-settings.md](docs/claude-settings.md) を参照。
 
 #### 画像スキルの秘密管理（ai.env / 1Password）
 
