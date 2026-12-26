@@ -314,11 +314,50 @@ unit5() {
     fi
 }
 
+# check_existing_link ID LINK WARNS: ~/ws/assets が LINK を指すリンクとして既にある場合。
+# WARNS が yes なら警告が出て、no なら出ない。どちらもリンクは変わらない。
+check_existing_link() {
+    e_header "$1: ~/ws/assets が、$2 へのリンクとして既にある"
+    local test_home output warned=no
+    new_tmp_dir; test_home="$NEW_DIR"
+    mkdir -p "$test_home/ws/other"
+    ln -s "$2" "$test_home/ws/assets"
+
+    if ! output=$(HOME="$test_home" bash "$DOTPATH/etc/init/ws_setup.sh" 2>&1); then
+        e_failure "スクリプトの実行に失敗しました"
+        show_output_on_failure "$output"
+        ERR=1
+        return
+    fi
+    case "$output" in
+        *"points to different target: $test_home/ws/assets "*) warned=yes ;;
+    esac
+    if [ "$warned" = "$3" ]; then
+        e_success "リンク先が違うという警告: $3"
+    else
+        e_failure "リンク先が違うという警告: 期待 $3 / 実際 $warned"
+        show_output_on_failure "$output"
+        ERR=1
+    fi
+    if [ "$(readlink "$test_home/ws/assets")" = "$2" ]; then
+        e_success "リンクが変わらない"
+    else
+        e_failure "リンクが変わった: $(readlink "$test_home/ws/assets")"
+        ERR=1
+    fi
+}
+
+unit6() {
+    check_existing_link WS-03 "local/assets/" no
+    check_existing_link WS-04 "other" yes
+}
+
 # メイン処理
 main() {
     unit3
     unit4
     unit5
+    unit6
     
     if [ "$ERR" -eq 0 ]; then
         e_success "すべてのワークスペーステストが成功しました"

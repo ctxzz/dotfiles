@@ -68,6 +68,14 @@ ensure_dir() {
     fi
 }
 
+# same_directory A B: A と B がどちらもディレクトリとして存在し、物理的な場所が同じなら 0
+same_directory() {
+    local a b
+    a="$(unset CDPATH; cd -P "$1" 2>/dev/null && pwd -P)" || return 1
+    b="$(unset CDPATH; cd -P "$2" 2>/dev/null && pwd -P)" || return 1
+    [ "$a" = "$b" ]
+}
+
 ensure_symlink() {
     local target="$1"
     local linkpath="$2"
@@ -76,8 +84,9 @@ ensure_symlink() {
         # Already a symlink - check if it points to the correct target
         local current_target
         current_target="$(readlink "$linkpath")"
-        if [ "$current_target" = "$target" ]; then
-            e_success "Symlink already exists: $linkpath -> $target"
+        # 相対パスのリンクなど、文字列が違っても同じ場所を指していれば正しいリンクとみなす
+        if [ "$current_target" = "$target" ] || same_directory "$linkpath" "$target"; then
+            e_success "Symlink already exists: $linkpath -> $current_target"
         else
             e_warning "Symlink exists but points to different target: $linkpath -> $current_target"
             e_warning "Expected: $target"
