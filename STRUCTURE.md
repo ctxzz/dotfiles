@@ -68,6 +68,7 @@ etc/init/
 etc/test/
 ├── test.sh                 # メインテストランナー
 ├── test_lib.sh             # スキップの記録（test_skip、test_require）
+├── claude_hook_test.sh     # Claude Code の hook（claude/hooks/、settings.json の hooks）のテスト
 ├── claude_migration_test.sh # README の ~/.claude 移行スクリプトのテスト（一時 HOME と fixture を使用）
 ├── deploy_helpers.sh       # deploy / clean / uninstall のテストの補助関数（run_make、fixture、安全確認）
 ├── deploy_test.sh          # deploy / clean / uninstall のテスト（一時 HOME と fixture を使用）
@@ -76,7 +77,7 @@ etc/test/
 ├── init_linux_test.sh      # make init（Linux）のテスト（一時 HOME とスタブを使用。どの OS でも実行）
 ├── init_static_test.sh     # 全 OS 分の初期化スクリプトの静的検査（存在、構文、入力待ち、Brewfile の書式）
 ├── init_test.sh            # make init（macOS）、upgrade、macos-defaults、login-shell のテスト（一時 HOME とスタブを使用）
-├── link_test.sh            # リンクと ~/.claude の状態の判定（etc/lib/link.sh）のテスト
+├── link_test.sh            # リンクと ~/.claude、~/.claude/hooks の状態の判定（etc/lib/link.sh）のテスト
 ├── mise_config_test.sh     # mise 設定のリンク・旧設定からの移行テスト（etc/lib/mise.sh）
 ├── fixtures/               # テスト用の固定データ（mise の旧設定など）
 ├── skills_image_test.sh    # 画像スキルのスモークテスト（skills_image_check.py を実行）
@@ -177,11 +178,13 @@ ln -sfn $(pwd)/nvim ~/.config/nvim
 `~/.claude` には Claude Code のランタイム状態（`projects/`, `todos/`, `history/`,
 `shell-snapshots/`, `settings.local.json` 等）が同居するため、ディレクトリごと
 シンボリンクはしない。`make deploy` が本体と同じ `ln -sfnv` で（`Makefile` の
-`CLAUDE_FILES` / `CLAUDE_SKILLS` を用いて）次のように貼る：
+`CLAUDE_FILES` / `CLAUDE_SKILLS` / `CLAUDE_HOOKS` を用いて）次のように貼る：
 
 - `CLAUDE.md` / `settings.json` / `ai.env` … `~/.claude/` 直下に個別リンク
 - `skills/` … 実ディレクトリのまま、リポジトリの各スキルを `~/.claude/skills/<name>`
   に個別リンク（`session-start-hook` 等のランタイム/グローバルスキルと共存）
+- `hooks/` … 実ディレクトリのまま、リポジトリの各スクリプトを `~/.claude/hooks/<name>`
+  に個別リンク（`~/.claude/hooks` 自体がリンクなら、警告を表示して hook だけを飛ばす）
 
 `make clean` でこれらのリンク（と他の dotfile のリンク）が除去される。リポジトリ本体の削除は `make uninstall`。
 
