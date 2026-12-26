@@ -164,6 +164,7 @@ stub_brew_in_prefix() {
 }
 
 # stub_sudo: 渡されたコマンドは実行しない。状態 sudo_fail があれば sudo -v が失敗する。
+# 状態 sudo_fail_on があれば、その内容（正規表現）に引数が一致したときに失敗する。
 # tee への標準入力は、別の行に記録する
 stub_sudo() {
     make_stub sudo <<'STUB'
@@ -171,16 +172,22 @@ case "${1:-}" in
     -v) if has_state sudo_fail; then exit 1; fi ;;
     tee) while IFS= read -r line; do record "sudo-stdin $line"; done ;;
 esac
+if has_state sudo_fail_on; then
+    fail_on="$(< "$SB_STATE/sudo_fail_on")"
+    if [[ "$*" =~ $fail_on ]]; then exit 1; fi
+fi
 exit 0
 STUB
 }
 
 # stub_curl: ネットワークには出ない。-o で指定された場所に、URL に応じた内容を書く。
 # 状態 curl_fail があれば失敗する。Homebrew のインストーラは、疑似プレフィックスに
-# brew のスタブを置くスクリプトである。
+# brew のスタブを置くスクリプトである。mise のインストーラ（標準出力に書く）は、
+# ~/.local/bin に mise のスタブを置くスクリプトである。
 stub_curl() {
     mkdir -p "$SB/installer"
     stub_brew "$SB/installer"
+    stub_mise "$SB/installer"
     make_stub curl <<'STUB'
 if has_state curl_fail; then exit 22; fi
 out="" url=""
@@ -192,7 +199,17 @@ while [ "$#" -gt 0 ]; do
     esac
     shift
 done
-[ -n "$out" ] || exit 1
+if [ -z "$out" ]; then
+    case "$url" in
+        https://mise.run)
+            printf 'mise_stub=%q\n' "${SB_STATE%/state}/installer/mise"
+            echo 'mkdir -p "$HOME/.local/bin" && cp "$mise_stub" "$HOME/.local/bin/mise"'
+            ;;
+        https://cli.github.com/packages/*) echo "stub-key" ;;
+        *) exit 1 ;;
+    esac
+    exit 0
+fi
 case "$url" in
     */Homebrew/install/*)
         {
@@ -228,6 +245,58 @@ stub_npm() {
 case "$*" in
     "ls -g --depth=0 @antfu/ni") has_state ni || exit 1 ;;
     "install -g @antfu/ni") : > "$SB_STATE/ni" ;;
+    *) exit 1 ;;
+esac
+STUB
+}
+
+# Linux のパッケージの状態は、パッケージごとの状態で切り替える（set_pkg、unset_pkg）。
+#   pkg_NAME        導入の状態。内容は dpkg の状態名で、installed なら導入済み。無ければ未導入
+#   candidate_NAME  導入できる候補がある
+#   query_fail      問い合わせ自体が失敗する（データベースを読めないなど）
+set_pkg() { set_state "pkg_$1" "${2:-installed}"; }
+unset_pkg() { clear_state "pkg_$1"; }
+
+# 次の 3 つは、どのパッケージマネージャーのマシンにするかで選ぶ。更新と導入は sudo を通すため、
+# apt-get、dnf、pacman が直接呼ばれるのは問い合わせだけで、それ以外は失敗する。
+# 未導入と失敗の出力と終了コードは、実物に合わせる（10_install.sh の query_pkg を参照）。
+stub_apt() {
+    forbid apt-get
+    make_stub dpkg-query <<'STUB'
+if has_state query_fail; then echo "dpkg-query: error: cannot read the database" >&2; exit 2; fi
+for pkg in "$@"; do :; done
+if ! has_state "pkg_$pkg"; then echo "dpkg-query: no packages found matching $pkg" >&2; exit 1; fi
+echo "$(< "$SB_STATE/pkg_$pkg")"
+STUB
+    make_stub apt-cache <<'STUB'
+[ "${1:-}" = show ] && has_state "candidate_${2:-}" || exit 100
+STUB
+    make_stub dpkg <<'STUB'
+[ "$*" = "--print-architecture" ] || exit 1
+echo amd64
+STUB
+}
+
+stub_dnf() {
+    make_stub dnf <<'STUB'
+[ "${1:-}" = info ] && has_state "candidate_${2:-}" || exit 1
+STUB
+    make_stub rpm <<'STUB'
+[ "${1:-} ${2:-}" = "-q --whatprovides" ] || exit 1
+if has_state query_fail; then echo "error: cannot open Packages database in /var/lib/rpm" >&2; fi
+if has_state query_fail || ! has_state "pkg_$3"; then echo "no package provides $3"; exit 1; fi
+echo "$3-1.0-1.x86_64"
+STUB
+}
+
+stub_pacman() {
+    make_stub pacman <<'STUB'
+case "${1:-}" in
+    -Qi)
+        if has_state query_fail; then echo "error: failed to initialize alpm library:" >&2; exit 1; fi
+        if ! has_state "pkg_$2"; then echo "error: package '$2' was not found" >&2; exit 1; fi
+        ;;
+    -Si) has_state "candidate_$2" || exit 1 ;;
     *) exit 1 ;;
 esac
 STUB
