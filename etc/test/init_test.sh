@@ -650,13 +650,16 @@ expect_steps() {
     fi
 }
 
+UPGRADE_STEPS="brew update,brew cleanup,brew upgrade,brew cleanup,"
+PRUNE_ALL="brew cleanup --prune=all"
+
 up01() {
     e_header "UP-01: macOS で make upgrade"
     setup_satisfied
     run_target upgrade
     expect_success
-    expect_steps "brew update,brew upgrade,brew cleanup,mise upgrade,"
-    expect_not_called "sudo" "curl"
+    expect_steps "${UPGRADE_STEPS}mise upgrade,"
+    expect_not_called "sudo" "curl" "$PRUNE_ALL"
     expect_output "make doctor"
     e_header "make upgrade（macOS）のスタブの記録（uname を除く）"
     calls | grep -v '^uname' | sed 's/^/    /'
@@ -667,7 +670,7 @@ up01() {
     stub_brew_in_prefix
     run_target upgrade
     expect_success
-    expect_steps "brew shellenv,brew update,brew upgrade,brew cleanup,"
+    expect_steps "brew shellenv,$UPGRADE_STEPS"
     expect_brew_in_prefix
     expect_output "mise が見つからないため"
 }
@@ -678,8 +681,24 @@ up02() {
     set_state upgrade_fail
     run_target upgrade
     expect_failure
-    expect_steps "brew update,brew upgrade,"
-    expect_not_called "brew cleanup" "mise upgrade"
+    expect_steps "$UPGRADE_STEPS"
+    expect_not_called "mise upgrade" "$PRUNE_ALL"
+    expect_output "mise upgrade は実行していません"
+    expect_output "$PRUNE_ALL"
+    expect_output "make upgrade をやり直してください"
+    expect_no_output "更新が完了しました"
+    e_header "make upgrade（macOS、brew upgrade が失敗）のスタブの記録（uname を除く）"
+    calls | grep -v '^uname' | sed 's/^/    /'
+
+    e_header "UP-02 の補足: brew upgrade も、そのあとの brew cleanup も失敗する"
+    setup_satisfied
+    set_state upgrade_fail
+    set_state cleanup_fail 2
+    run_target upgrade
+    expect_failure
+    expect_steps "$UPGRADE_STEPS"
+    expect_output "更新のあとの片付けにも失敗しました"
+    expect_output "$PRUNE_ALL"
 }
 
 up03() {
@@ -705,13 +724,42 @@ up04() {
     expect_not_called "sudo" "curl" "mise upgrade"
 }
 
-up06() {
-    e_header "UP-06: mise upgrade が失敗する"
+up06_up07() {
+    e_header "UP-06: 更新の前の brew cleanup が失敗する"
+    setup_satisfied
+    set_state cleanup_fail 1
+    run_target upgrade
+    expect_success
+    expect_steps "${UPGRADE_STEPS}mise upgrade,"
+    expect_output "更新の前の片付けに失敗しました"
+
+    e_header "UP-07: brew upgrade は成功し、更新のあとの brew cleanup が失敗する"
+    setup_satisfied
+    set_state cleanup_fail 2
+    run_target upgrade
+    expect_failure
+    expect_steps "$UPGRADE_STEPS"
+    expect_not_called "mise upgrade"
+    expect_no_output "更新が完了しました"
+}
+
+up08() {
+    e_header "UP-08: brew update が失敗する"
+    setup_satisfied
+    set_state update_fail
+    run_target upgrade
+    expect_failure
+    expect_steps "brew update,"
+    expect_not_called "brew cleanup" "brew upgrade" "mise upgrade"
+}
+
+up09() {
+    e_header "UP-09: mise upgrade が失敗する"
     setup_satisfied
     echo "exit 1" | make_stub mise
     run_target upgrade
     expect_failure
-    expect_steps "brew update,brew upgrade,brew cleanup,mise upgrade,"
+    expect_steps "${UPGRADE_STEPS}mise upgrade,"
     expect_no_output "更新が完了しました"
 }
 
@@ -823,7 +871,9 @@ main() {
     up02
     up03
     up04
-    up06
+    up06_up07
+    up08
+    up09
     md01
     md02
     ls01

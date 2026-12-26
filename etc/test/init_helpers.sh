@@ -150,7 +150,15 @@ case "${1:-} ${2:-}" in
     "bundle check") has_state bundle_ok || { echo "stub-package needs to be installed"; exit 1; } ;;
     "bundle install") has_state bundle_fixable || exit 1; : > "$SB_STATE/bundle_ok" ;;
     "services list") echo "sketchybar started" ;;
-    "install git"|"install zsh"|"update "|"cleanup ") ;;
+    "install git"|"install zsh") ;;
+    "update ") if has_state update_fail; then exit 1; fi ;;
+    "cleanup ")
+        # 状態 cleanup_fail があれば、その内容の回数目の呼び出しだけが失敗する
+        n=1
+        if has_state cleanup_count; then n=$(($(< "$SB_STATE/cleanup_count") + 1)); fi
+        echo "$n" > "$SB_STATE/cleanup_count"
+        if has_state cleanup_fail && [ "$(< "$SB_STATE/cleanup_fail")" = "$n" ]; then exit 1; fi
+        ;;
     "upgrade ") if has_state upgrade_fail; then exit 1; fi ;;
     *) exit 1 ;;
 esac

@@ -25,6 +25,17 @@ run_step() {
     fi
 }
 
+# show_upgrade_failure: brew upgrade が失敗したときの案内
+show_upgrade_failure() {
+    e_failure "brew upgrade が失敗したため、中止します。mise upgrade は実行していません"
+    echo "    空き容量が原因の場合は、次のコマンドでキャッシュをすべて消せます"
+    echo "        brew cleanup --prune=all"
+    echo "    原因を取り除いたあと、make upgrade をやり直してください"
+}
+
+# 片付けは更新の前後に行う。前の片付けは、更新に使える容量を増やすためである。後の片付けは、
+# 容量不足で更新に失敗したときに飛ばさないよう、更新の成否にかかわらず実行する。
+# キャッシュをすべて消すかどうか（--prune=all）は、利用者が決める。
 upgrade_brew() {
     local rc=0
     find_brew_prefix || rc=$?
@@ -38,7 +49,15 @@ upgrade_brew() {
         activate_brew || exit 1
     fi
     run_step brew update
-    run_step brew upgrade
+    e_header "brew cleanup（更新の前）"
+    brew cleanup || e_warning "更新の前の片付けに失敗しました。更新は続けます: brew cleanup"
+    e_header "brew upgrade"
+    if ! brew upgrade; then
+        e_header "brew cleanup（更新のあと）"
+        brew cleanup || e_warning "更新のあとの片付けにも失敗しました: brew cleanup"
+        show_upgrade_failure
+        exit 1
+    fi
     run_step brew cleanup
 }
 
