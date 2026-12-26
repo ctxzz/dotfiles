@@ -43,7 +43,7 @@ cd ~/.dotfiles
 # Deploy dotfiles (create symlinks)
 make deploy
 
-# Run initialization scripts (macOS)
+# Run initialization scripts
 make init
 
 # Or do everything at once
@@ -78,16 +78,16 @@ make install
 | `make macos-defaults` | Writes macOS system settings, then restarts Finder, Dock and the menu bar (macOS only). |
 | `make login-shell` | Changes the login shell to zsh with `chsh`; uses `sudo` only to add zsh to `/etc/shells`. |
 
-On macOS, whatever the state of the machine, the scripts run by `make init`:
+On macOS and Linux, whatever the state of the machine, the scripts run by `make init`:
 
 - do not ask for input, and do not update packages or tools that are already installed;
-- do not quit apps, and do not change system settings or the login shell;
+- do not quit apps, and do not change the login shell or macOS system settings;
 - do not create or change files in this repo;
 - do not overwrite existing config files, even if their contents differ.
 
 If nothing is missing, `make init` also does not ask for administrator rights, does not
 download anything, and does not reload AeroSpace or SketchyBar. If a script other than
-`10_brew.sh` fails, the rest still run; the failed ones are listed at the end and the
+`10_brew.sh` (macOS) or `10_install.sh` (Linux) fails, the rest still run; the failed ones are listed at the end and the
 exit status is non-zero.
 
 `make init FORCE=1` overwrites AeroSpace and SketchyBar files that differ from the repo,
@@ -101,7 +101,19 @@ Not covered by these guarantees:
 - `node = "lts"` in the mise config installs a new major version once a new LTS is out.
 - Homebrew, mise and npm may use the network to check what is installed, and maintain
   their own caches.
-- On Linux, `make init` still uses `sudo` and changes GNOME settings and the login shell.
+- On Linux, `make init` still writes GNOME settings each time, if `gsettings` is available.
+
+On Linux:
+
+- `sudo` is used only when a package is missing. Only the missing packages are installed.
+- mosh, git-lfs and shellcheck are optional: if the distribution does not provide one, it
+  is skipped with a warning and without `sudo`.
+- If the package database cannot be read, `make init` stops before using `sudo`.
+- On Arch, the package lists are not refreshed (`pacman -Sy` would lead to a partial
+  upgrade). If an install fails, run `sudo pacman -Syu` yourself and try again.
+- On Fedora, `gcc`, `gcc-c++` and `make` are installed instead of the whole
+  "Development Tools" group.
+- The login shell is not changed. To use zsh, run `make login-shell` once.
 
 Older versions of `make init` left two things behind. Neither is cleaned up automatically.
 

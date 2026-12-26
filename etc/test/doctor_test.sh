@@ -976,6 +976,17 @@ unit39() {
     teardown
 }
 
+unit40() {
+    e_header "T-35: Linux で shellcheck が無い場合の案内"
+    setup
+    rm "$TMP/stub/shellcheck"
+    run_doctor -- --only claude
+    expect_out "! hook が使うコマンドがありません: shellcheck" "CLD-03 が WARN"
+    expect_out "→ make init\$" "make init を案内する"
+    reject_out "手動で導入してください" "手動での導入を案内しない"
+    teardown
+}
+
 main() {
     unit1
     unit2
@@ -1016,6 +1027,7 @@ main() {
     unit37
     unit38
     unit39
+    unit40
 
     if [ "$ERR" -eq 0 ]; then
         e_success "すべての doctor テストが成功しました"

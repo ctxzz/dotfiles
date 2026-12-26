@@ -55,6 +55,43 @@ run_script() {
     fi
 }
 
+# run_numbered_scripts DIR BASE: DIR の番号付きスクリプトを名前順に実行する。
+# 土台の BASE が失敗したら、そこで止める。それ以外は、失敗しても残りを実行し、
+# 最後に失敗の一覧を出して終了コード 1 で終わる。
+run_numbered_scripts() {
+    local dir="$1" base="$2" i name failed=""
+    for i in "$dir"/[0-9][0-9]_*.sh; do
+        [ -f "$i" ] || continue
+        name="$(basename "$i")"
+        if run_script "$i"; then
+            # 10_brew.sh が入れた直後の Homebrew は、このプロセスの PATH にまだ無い
+            # （各スクリプトは別プロセス）。後続の 20_bundle.sh / 40_mise.sh などが
+            # brew とそのパッケージを使えるよう、PATH に通す。使えなければ止める。
+            # DEBUG=1 では 10_brew.sh を実行していないため、無くても続ける。
+            if [ "$name" = "10_brew.sh" ] && [ "${DEBUG:-}" != 1 ]; then
+                if ! use_brew || ! has "brew"; then
+                    e_failure "Homebrew を使えるようにできないため、残りのスクリプトを実行せずに中止します"
+                    exit 1
+                fi
+            fi
+            continue
+        fi
+        # 土台が使えないまま続けると、後続が中途半端な設定を行うため、ここで止める
+        if [ "$name" = "$base" ]; then
+            e_failure "$name が失敗したため、残りのスクリプトを実行せずに中止します"
+            exit 1
+        fi
+        failed="$failed $name"
+    done
+    if [ -n "$failed" ]; then
+        e_header "失敗したスクリプトがあります"
+        for name in $failed; do
+            e_failure "$name"
+        done
+        exit 1
+    fi
+}
+
 # Define PowerShell script execution function (for Windows)
 run_ps1_script() {
     local script="$1"
@@ -96,45 +133,11 @@ case "$OS" in
             exit 1
         fi
 
-        failed=""
-        for i in "$DOTPATH"/etc/init/osx/[0-9][0-9]_*.sh; do
-            [ -f "$i" ] || continue
-            name="$(basename "$i")"
-            if run_script "$i"; then
-                # 10_brew.sh が入れた直後の Homebrew は、このプロセスの PATH にまだ無い
-                # （各スクリプトは別プロセス）。後続の 20_bundle.sh / 40_mise.sh などが
-                # brew とそのパッケージを使えるよう、PATH に通す。使えなければ止める。
-                # DEBUG=1 では 10_brew.sh を実行していないため、無くても続ける。
-                if [ "$name" = "10_brew.sh" ] && [ "${DEBUG:-}" != 1 ]; then
-                    if ! use_brew || ! has "brew"; then
-                        e_failure "Homebrew を使えるようにできないため、残りのスクリプトを実行せずに中止します"
-                        exit 1
-                    fi
-                fi
-                continue
-            fi
-            # 土台が使えないまま続けると、後続が中途半端な設定を行うため、ここで止める
-            if [ "$name" = "10_brew.sh" ]; then
-                e_failure "$name が失敗したため、残りのスクリプトを実行せずに中止します"
-                exit 1
-            fi
-            failed="$failed $name"
-        done
-        if [ -n "$failed" ]; then
-            e_header "失敗したスクリプトがあります"
-            for name in $failed; do
-                e_failure "$name"
-            done
-            exit 1
-        fi
+        run_numbered_scripts "$DOTPATH/etc/init/osx" 10_brew.sh
         ;;
     "linux")
         # Linux scripts
-        for i in "$DOTPATH"/etc/init/linux/[0-9][0-9]_*.sh; do
-            if [ -f "$i" ]; then
-                run_script "$i"
-            fi
-        done
+        run_numbered_scripts "$DOTPATH/etc/init/linux" 10_install.sh
         ;;
     "win")
         # Windows scripts (executed via PowerShell)
