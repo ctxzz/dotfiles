@@ -66,12 +66,13 @@ new_tmp_dir() {
 }
 
 # make_fixture REPO: 最小構成のリポジトリを REPO に作る。
-# Makefile と etc/lib/ だけが本物の写しで、ほかは空のファイルかディレクトリにする。
+# Makefile、etc/lib/、claude/hooks/ だけが本物の写しで、ほかは空のファイルかディレクトリにする。
 make_fixture() {
     local repo="$1" name
     mkdir -p "$repo/etc" "$repo/nvim" "$repo/claude/skills/sample" || return 1
     cp "$DOTPATH/Makefile" "$repo/Makefile" || return 1
     cp -R "$DOTPATH/etc/lib" "$repo/etc/lib" || return 1
+    cp -R "$DOTPATH/claude/hooks" "$repo/claude/hooks" || return 1
     while IFS= read -r name; do
         if [ -d "$DOTPATH/$name" ]; then
             mkdir "$repo/$name" || return 1

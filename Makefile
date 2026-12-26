@@ -20,9 +20,10 @@ NOT_DEPLOYED := .config .dockerignore .github .gitignore .gitmodules
 # claude/ (dot-less so Claude Code ignores it while editing this repo) is
 # linked item-by-item into ~/.claude so Claude Code's runtime state there
 # (projects/, history/, settings.local.json, global skills, ...) is preserved.
-# Skills are linked per-directory for the same reason.
+# Skills are linked per-directory for the same reason, and hook scripts per-file.
 CLAUDE_FILES  := CLAUDE.md settings.json ai.env
 CLAUDE_SKILLS := $(wildcard claude/skills/*/)
+CLAUDE_HOOKS  := $(wildcard claude/hooks/*.sh)
 
 # link SRC DST: replace DST with a symlink to SRC. A real file/dir already at DST
 # is moved aside to DST.bak.<timestamp> instead of being overwritten or, for a
@@ -59,6 +60,20 @@ CLAUDE_UNSAFE = claude_unsafe() { \
 	esac; \
 }
 
+# claude_hooks_unsafe: ~/.claude/hooks がリンクか、ディレクトリでなければ、理由を標準エラーに
+# 出して 0 を返す。リポジトリの claude/hooks を指していると、配置先が追跡しているファイル
+# そのものになり、自分自身へのリンクに置き換わる。ほかの場所を指していても、利用者が
+# 別の仕組みで管理しているディレクトリなので、deploy と clean は触れない。
+CLAUDE_HOOKS_UNSAFE = claude_hooks_unsafe() { \
+	state="$$(bash -c '. "$$1/etc/lib/link.sh" && claude_hooks_state "$$2/.claude/hooks"' _ '$(DOTPATH)' '$(HOME)')"; \
+	case "$$state" in \
+		dir|absent) return 1 ;; \
+		link) echo "warning: ~/.claude/hooks がリンクです。" >&2 ;; \
+		other) echo "warning: ~/.claude/hooks がディレクトリではありません。" >&2 ;; \
+		*) echo "error: ~/.claude/hooks の状態を確認できません。" >&2; exit 1 ;; \
+	esac; \
+}
+
 all: install
 
 help:
@@ -88,7 +103,7 @@ deploy:
 	@echo ''
 	@$(LINK); $(foreach val, $(DOTFILES), link "$(abspath $(val))" "$(HOME)/$(val)";)
 	@echo ''
-	@$(LINK); $(CLAUDE_UNSAFE); \
+	@$(LINK); $(CLAUDE_UNSAFE); $(CLAUDE_HOOKS_UNSAFE); \
 	if claude_unsafe; then \
 		echo '         Claude Code の設定と skill のリンクは更新しません。' >&2; \
 		echo '         README の「~/.claude の移行」を参照してください。' >&2; \
@@ -102,6 +117,13 @@ deploy:
 			else \
 				ln -sfnv "$(abspath $(d))" "$(HOME)/.claude/skills/$$name"; \
 			fi;) \
+		if claude_hooks_unsafe; then \
+			echo '         hook のスクリプトのリンクは更新しません。' >&2; \
+			echo '         実ディレクトリに変えてから、make deploy をやり直してください。' >&2; \
+		else \
+			mkdir -p "$(HOME)/.claude/hooks" || exit 1; \
+			$(foreach h, $(CLAUDE_HOOKS), link "$(abspath $(h))" "$(HOME)/.claude/hooks/$(notdir $(h))";) \
+		fi; \
 	fi
 	@echo ''
 	@# nvim config lives under ~/.config, which is excluded from DOTFILES
@@ -138,6 +160,7 @@ list-links:
 	@$(foreach val, $(DOTFILES), printf 'file\t%s\t%s\n' '$(abspath $(val))' '$(HOME)/$(val)';)
 	@$(foreach f, $(CLAUDE_FILES), printf 'file\t%s\t%s\n' '$(abspath claude/$(f))' '$(HOME)/.claude/$(f)';)
 	@$(foreach d, $(CLAUDE_SKILLS), printf 'skill\t%s\t%s\n' '$(abspath $(d))' '$(HOME)/.claude/skills/$(notdir $(patsubst %/,%,$(d)))';)
+	@$(foreach h, $(CLAUDE_HOOKS), printf 'file\t%s\t%s\n' '$(abspath $(h))' '$(HOME)/.claude/hooks/$(notdir $(h))';)
 	@printf 'file\t%s\t%s\n' '$(abspath nvim)' '$(HOME)/.config/nvim'
 
 # テスト用。$HOME へリンクしない直下の名前を 1 行 1 件で出力する。
@@ -167,12 +190,17 @@ install: update deploy init
 clean:
 	@echo 'Remove symlinks created by deploy from your home directory...'
 	@$(UNLINK); $(foreach val, $(DOTFILES), unlink_own "$(HOME)/$(val)";)
-	@$(UNLINK); $(CLAUDE_UNSAFE); \
+	@$(UNLINK); $(CLAUDE_UNSAFE); $(CLAUDE_HOOKS_UNSAFE); \
 	if claude_unsafe; then \
 		echo '         Claude Code の設定と skill のリンクは削除しません。' >&2; \
 	else \
 		$(foreach f, $(CLAUDE_FILES), unlink_own "$(HOME)/.claude/$(f)";) \
 		$(foreach d, $(CLAUDE_SKILLS), unlink_own "$(HOME)/.claude/skills/$(notdir $(patsubst %/,%,$(d)))";) \
+		if claude_hooks_unsafe; then \
+			echo '         hook のスクリプトのリンクは削除しません。' >&2; \
+		else \
+			:; $(foreach h, $(CLAUDE_HOOKS), unlink_own "$(HOME)/.claude/hooks/$(notdir $(h))";) \
+		fi; \
 	fi
 	@$(UNLINK); unlink_own "$(HOME)/.config/nvim"
 
