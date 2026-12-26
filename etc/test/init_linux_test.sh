@@ -520,6 +520,27 @@ lx31_lx32() {
     done
 }
 
+lx33() {
+    local rc
+    for rc in 0 100 1; do
+        e_header "LX-33: gcc が未導入で、dnf check-update の終了コードが $rc"
+        setup_linux dnf
+        stub_sudo
+        unset_pkg gcc
+        set_state check_update_rc "$rc"
+        run_target init
+        expect_calls 1 "sudo dnf check-update"
+        if [ "$rc" -eq 1 ]; then
+            expect_failure
+            expect_installs
+            expect_not_ran 20_mise.sh 30_zsh.sh 40_settings.sh
+        else
+            expect_success
+            expect_installs "sudo dnf install -y gcc"
+        fi
+    done
+}
+
 required_failure() {
     e_header "補足: 必須のパッケージの導入に失敗したら、残りを実行しない（apt、空白を含む場所）"
     setup_linux apt "sand box"
@@ -559,6 +580,7 @@ main() {
     lx28_lx29
     lx30
     lx31_lx32
+    lx33
     required_failure
 
     if [ "$ERR" -eq 0 ]; then

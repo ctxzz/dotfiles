@@ -165,6 +165,7 @@ stub_brew_in_prefix() {
 
 # stub_sudo: 渡されたコマンドは実行しない。状態 sudo_fail があれば sudo -v が失敗する。
 # 状態 sudo_fail_on があれば、その内容（正規表現）に引数が一致したときに失敗する。
+# 状態 check_update_rc があれば、dnf check-update がその終了コードになる。
 # tee への標準入力は、別の行に記録する
 stub_sudo() {
     make_stub sudo <<'STUB'
@@ -175,6 +176,9 @@ esac
 if has_state sudo_fail_on; then
     fail_on="$(< "$SB_STATE/sudo_fail_on")"
     if [[ "$*" =~ $fail_on ]]; then exit 1; fi
+fi
+if [ "${1:-} ${2:-}" = "dnf check-update" ] && has_state check_update_rc; then
+    exit "$(< "$SB_STATE/check_update_rc")"
 fi
 exit 0
 STUB

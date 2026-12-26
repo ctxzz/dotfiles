@@ -127,6 +127,7 @@ has_candidate() {
 # pacman では更新しない。一覧だけを更新して個別に入れると、公式に非対応の部分更新になる
 LISTS_FRESH=0
 refresh_lists() {
+    local rc=0
     if [ "$LISTS_FRESH" -eq 1 ]; then return 0; fi
     case "$PM" in
         apt)
@@ -135,8 +136,12 @@ refresh_lists() {
             ;;
         dnf)
             e_header "Updating package lists..."
-            # 更新できるパッケージがあると 100 を返す。取得の失敗は、続く導入の失敗で分かる
-            sudo dnf check-update -y || true
+            # 更新できるパッケージがあると 100 を返す。それ以外の 0 でない値は失敗である
+            sudo dnf check-update -y || rc=$?
+            if [ "$rc" -ne 0 ] && [ "$rc" -ne 100 ]; then
+                e_failure "パッケージ一覧を更新できませんでした（dnf check-update の終了コード ${rc}）"
+                return 1
+            fi
             ;;
     esac
     LISTS_FRESH=1
