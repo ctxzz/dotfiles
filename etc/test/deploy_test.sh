@@ -747,6 +747,313 @@ unit25() {
     check "リポジトリが変わらない" [ "$repo_before" = "$repo_after" ]
 }
 
+# 以下の番号（DH-NN）は docs/design/02a-claude-settings.md 4.1 節に対応する。
+# ~/.claude/hooks に置く hook のスクリプトを扱う。
+
+HOOK_NAME="check-shell.sh"
+
+# commit_fixture: fixture の今の内容を git に記録する。以後の変更を fixture_is_clean で調べる
+fixture_git() {
+    env -i PATH="$PATH" HOME="$(dirname "$FIXTURE")" GIT_CONFIG_NOSYSTEM=1 \
+        git -C "$FIXTURE" -c user.name=test -c user.email=test@example.invalid "$@"
+}
+commit_fixture() {
+    fixture_git init -q && fixture_git add -A && fixture_git commit -q -m fixture
+}
+# check に名前で渡して呼ぶため、ShellCheck には呼び出しが見えない（is_repo_hook も同じ）
+# shellcheck disable=SC2329
+fixture_is_clean() {
+    local status
+    status="$(fixture_git status --porcelain --ignored)" && [ -z "$status" ]
+}
+
+# is_repo_hook: fixture の hook のスクリプトが、元の内容の通常のファイルのままである
+# shellcheck disable=SC2329
+is_repo_hook() {
+    is_real_file "$FIXTURE/claude/hooks/$HOOK_NAME" \
+        && cmp -s "$DOTPATH/claude/hooks/$HOOK_NAME" "$FIXTURE/claude/hooks/$HOOK_NAME"
+}
+
+dh01() {
+    e_header "DH-01: hook のスクリプトの配置と削除"
+    local links hooks
+    setup_fixture
+    hooks="$FHOME/.claude/hooks"
+    links="$(run_make "$FIXTURE" "$FHOME" list-links)"
+    check "list-links に出る" contains "$links" \
+        "file"$'\t'"$FIXTURE/claude/hooks/$HOOK_NAME"$'\t'"$hooks/$HOOK_NAME"
+    make_target clean
+    check "何も無い状態の clean は、終了コード 0" [ "$RC" -eq 0 ]
+    check "clean は ~/.claude を作らない" is_absent "$FHOME/.claude"
+    make_target deploy
+    check "終了コード 0" [ "$RC" -eq 0 ]
+    check "~/.claude/hooks は実ディレクトリ" is_real_dir "$hooks"
+    check "リンクが張られる" links_to "$hooks/$HOOK_NAME" "$FIXTURE/claude/hooks/$HOOK_NAME"
+    check "hook の警告が出ない" [ "$(printf '%s\n' "$OUT" | grep -c 'warning: ')" -eq 0 ]
+
+    # 利用者のファイルとリンクは、もう一度の deploy でも clean でも変わらない
+    echo "mine" > "$hooks/mine.sh"
+    ln -s /dev/null "$hooks/other.sh"
+    make_target deploy
+    check "2 回目も終了コード 0" [ "$RC" -eq 0 ]
+    check "2 回目もリンクのまま" links_to "$hooks/$HOOK_NAME" "$FIXTURE/claude/hooks/$HOOK_NAME"
+    check ".bak. を作らない" no_backup "$FHOME"
+    make_target clean
+    check "clean の終了コード 0" [ "$RC" -eq 0 ]
+    check "clean でリンクが消える" is_absent "$hooks/$HOOK_NAME"
+    check "利用者のファイルは残る" has_content "$hooks/mine.sh" "mine"
+    check "利用者のリンクは残る" links_to "$hooks/other.sh" /dev/null
+    check "リポジトリのスクリプトは変わらない" is_repo_hook
+}
+
+dh02() {
+    e_header "DH-02: 同じ場所に実ファイルがある"
+    local hooks bak
+    setup_fixture
+    hooks="$FHOME/.claude/hooks"
+    mkdir -p "$hooks"
+    echo "mine" > "$hooks/$HOOK_NAME"
+    make_target clean
+    check "clean は実ファイルを消さない" has_content "$hooks/$HOOK_NAME" "mine"
+    make_target deploy
+    check "終了コード 0" [ "$RC" -eq 0 ]
+    check "リンクが張られる" links_to "$hooks/$HOOK_NAME" "$FIXTURE/claude/hooks/$HOOK_NAME"
+    bak="$(find "$hooks" -name "$HOOK_NAME.bak.*")"
+    check "元のファイルが退避される" has_content "$bak" "mine"
+}
+
+dh03() {
+    e_header "DH-03: ~/.claude がリポジトリ内を指す"
+    local name before
+    for name in .claude claude; do
+        setup_fixture
+        mkdir -p "$FIXTURE/$name"
+        ln -s "$FIXTURE/$name" "$FHOME/.claude"
+        before="$(list_tree "$FIXTURE")"
+        make_target deploy
+        check "$name: deploy の終了コード 0" [ "$RC" -eq 0 ]
+        check "$name: deploy で何も増えない" [ "$before" = "$(list_tree "$FIXTURE")" ]
+        make_target clean
+        check "$name: clean の終了コード 0" [ "$RC" -eq 0 ]
+        check "$name: clean で何も消えない" [ "$before" = "$(list_tree "$FIXTURE")" ]
+        check "$name: リポジトリのスクリプトは変わらない" is_repo_hook
+    done
+}
+
+# check_hooks_skipped WARNING: deploy が警告を出して hook だけを飛ばし、ほかは配置したこと
+check_hooks_skipped() {
+    local name
+    check "deploy の終了コード 0" [ "$RC" -eq 0 ]
+    check "deploy が警告を出す" contains "$OUT" "$1"
+    check "deploy が hook を更新しないと伝える" contains "$OUT" "hook のスクリプトのリンクは更新しません"
+    for name in CLAUDE.md settings.json ai.env skills/sample; do
+        check "~/.claude/$name のリンク" links_to "$FHOME/.claude/$name" "$FIXTURE/claude/$name"
+    done
+}
+
+# check_clean_skipped WARNING: clean が警告を出し、ほかのリンクは消したこと
+check_clean_skipped() {
+    check "DH-06: clean の終了コード 0" [ "$RC" -eq 0 ]
+    check "DH-06: clean が警告を出す" contains "$OUT" "$1"
+    check "DH-06: clean が hook を削除しないと伝える" contains "$OUT" "hook のスクリプトのリンクは削除しません"
+    check "DH-06: ほかのリンクは消える" is_absent "$FHOME/.claude/settings.json"
+}
+
+dh04() {
+    e_header "DH-04、DH-06: ~/.claude/hooks がリポジトリの claude/hooks を指す"
+    test_require git "DH-04" || return 0
+    local hooks warning="warning: ~/.claude/hooks がリンクです"
+    setup_fixture
+    commit_fixture || { ng "fixture を git に記録できない"; return; }
+    hooks="$FHOME/.claude/hooks"
+    mkdir "$FHOME/.claude"
+    ln -s "$FIXTURE/claude/hooks" "$hooks"
+    make_target deploy
+    check_hooks_skipped "$warning"
+    check "リポジトリに .bak. が無い" no_backup "$FIXTURE"
+    check "スクリプトが通常のファイルのまま" is_repo_hook
+    check "git status に差分が無い" fixture_is_clean
+    make_target clean
+    check_clean_skipped "$warning"
+    check "DH-06: ~/.claude/hooks のリンクが残る" links_to "$hooks" "$FIXTURE/claude/hooks"
+    check "DH-06: スクリプトが通常のファイルのまま" is_repo_hook
+    check "DH-06: git status に差分が無い" fixture_is_clean
+}
+
+dh05() {
+    e_header "DH-05、DH-06: ~/.claude/hooks が別のディレクトリへのリンク"
+    local hooks outside before warning="warning: ~/.claude/hooks がリンクです"
+    setup_fixture
+    new_tmp_dir; outside="$NEW_DIR"
+    hooks="$FHOME/.claude/hooks"
+    mkdir "$FHOME/.claude"
+    echo "mine" > "$outside/$HOOK_NAME"
+    # リンク先にあるものは、このリポジトリを指すリンクでも消さない
+    ln -s "$FIXTURE/claude/hooks/$HOOK_NAME" "$outside/link.sh"
+    ln -s "$outside" "$hooks"
+    before="$(list_tree "$outside")"
+    make_target deploy
+    check_hooks_skipped "$warning"
+    make_target clean
+    check_clean_skipped "$warning"
+    check "リンクが変わらない" links_to "$hooks" "$outside"
+    check "リンク先の一覧が変わらない" [ "$before" = "$(list_tree "$outside")" ]
+    check "リンク先のファイルが変わらない" has_content "$outside/$HOOK_NAME" "mine"
+
+    # clean が、リンク先にある同名のリンクも消さないこと
+    rm "$outside/$HOOK_NAME"
+    ln -s "$FIXTURE/claude/hooks/$HOOK_NAME" "$outside/$HOOK_NAME"
+    make_target clean
+    check "DH-06: リンク先の同名のリンクも残る" \
+        links_to "$outside/$HOOK_NAME" "$FIXTURE/claude/hooks/$HOOK_NAME"
+
+    e_header "DH-05、DH-06: ~/.claude/hooks が壊れたリンク"
+    setup_fixture
+    hooks="$FHOME/.claude/hooks"
+    mkdir "$FHOME/.claude"
+    ln -s "$FHOME/none" "$hooks"
+    make_target deploy
+    check_hooks_skipped "$warning"
+    make_target clean
+    check_clean_skipped "$warning"
+    check "リンクが変わらない" links_to "$hooks" "$FHOME/none"
+    check "リンク先を作らない" is_absent "$FHOME/none"
+
+    e_header "DH-05、DH-06: ~/.claude/hooks が通常のファイル"
+    warning="warning: ~/.claude/hooks がディレクトリではありません"
+    setup_fixture
+    hooks="$FHOME/.claude/hooks"
+    mkdir "$FHOME/.claude"
+    echo "mine" > "$hooks"
+    make_target deploy
+    check_hooks_skipped "$warning"
+    make_target clean
+    check_clean_skipped "$warning"
+    check "ファイルが変わらない" has_content "$hooks" "mine"
+}
+
+dh07() {
+    e_header "DH-07: 追跡されていない hook のスクリプトを扱わない"
+    local before name hooks
+    setup_fixture
+    hooks="$FHOME/.claude/hooks"
+    before="$(run_make "$FIXTURE" "$FHOME" list-links)"
+    # コマンドを含む名前は、make が空白で分割しないよう、空白を使わずに書く
+    # shellcheck disable=SC2016
+    for name in extra.sh "a b.sh" '`pwd>BACKQUOTE`.sh' 'x$(pwd>DOLLAR).sh' 'y;pwd>SEMICOLON;.sh' \
+        "z';pwd>SQUOTE;'.sh" 'w";pwd>DQUOTE;".sh'; do
+        printf 'echo extra\n' > "$FIXTURE/claude/hooks/$name"
+    done
+    check "list-links の出力が変わらない" [ "$before" = "$(run_make "$FIXTURE" "$FHOME" list-links)" ]
+    make_target deploy
+    check "deploy の終了コード 0" [ "$RC" -eq 0 ]
+    check "配置されるのは $HOOK_NAME だけ" [ "$(list_tree "$hooks")" = "."$'\n'"./$HOOK_NAME" ]
+    ln -s "$FIXTURE/claude/hooks/extra.sh" "$hooks/extra.sh"
+    make_target clean
+    check "clean の終了コード 0" [ "$RC" -eq 0 ]
+    check "clean は一覧に無いリンクを消さない" [ "$(list_tree "$hooks")" = "."$'\n'"./extra.sh" ]
+    for name in BACKQUOTE DOLLAR SEMICOLON SQUOTE DQUOTE; do
+        check "ファイル名がコマンドとして実行されない: $name" \
+            [ -z "$(find "$FIXTURE" "$FHOME" -name "$name")" ]
+    done
+}
+
+dh08() {
+    e_header "DH-08: 追跡している hook のスクリプトが、すべて一覧にある"
+    local tracked listed
+    if [ ! -e "$DOTPATH/.git" ] || ! has git; then
+        test_skip "DH-08" ".git または git が無いため、追跡対象を確認できない"
+        return 0
+    fi
+    tracked="$(git -C "$DOTPATH" ls-files 'claude/hooks/*.sh' | LC_ALL=C sort)" || tracked=""
+    listed="$(run_make "$DOTPATH" /home-dir list-links | cut -f 3 \
+        | sed -n 's|^/home-dir/\.claude/hooks/|claude/hooks/|p' | LC_ALL=C sort)" || listed=""
+    if [ -n "$tracked" ] && [ "$tracked" = "$listed" ]; then
+        ok "追跡対象と CLAUDE_HOOKS が一致する"
+    else
+        ng "Makefile の CLAUDE_HOOKS に、claude/hooks/ のスクリプトを追加または削除してください"
+        diff <(printf '%s\n' "$tracked") <(printf '%s\n' "$listed") | e_indent
+    fi
+}
+
+# make_failing CMD TARGET: 引数に TARGET があるときだけ失敗し、ほかは本物を実行する CMD を
+# 新しいディレクトリ FAIL_BIN に置く
+FAIL_BIN=""
+make_failing() {
+    local real
+    real="$(command -v "$1")"
+    new_tmp_dir; FAIL_BIN="$NEW_DIR"
+    {
+        printf '#!/bin/bash\nTARGET=%q\nREAL=%q\n' "$2" "$real"
+        cat <<'STUB'
+for arg in "$@"; do
+    [ "$arg" != "$TARGET" ] || { echo "stub: failed: $arg" >&2; exit 1; }
+done
+exec "$REAL" "$@"
+STUB
+    } > "$FAIL_BIN/$1"
+    chmod +x "$FAIL_BIN/$1"
+}
+
+dh09() {
+    e_header "DH-09: リンクの作成や削除の失敗を、make の失敗として返す"
+    local name other
+    # settings.json は設定、aaa は最初の skill、sample は最後の skill
+    for name in settings.json skills/aaa skills/sample "hooks/$HOOK_NAME"; do
+        case "$name" in skills/sample) other="hooks/$HOOK_NAME" ;; *) other="skills/sample" ;; esac
+        setup_fixture
+        mkdir "$FIXTURE/claude/skills/aaa"
+        make_failing ln "$FHOME/.claude/$name"
+        PATH="$FAIL_BIN:$PATH" make_target deploy
+        check "deploy: $name のリンクに失敗すると、終了コードが 0 でない" [ "$RC" -ne 0 ]
+        check "deploy: $name の失敗を実際に起こした" contains "$OUT" "stub: failed: "
+        check "deploy: ほかのリンク（${other}）は張る" links_to "$FHOME/.claude/$other" "$FIXTURE/claude/$other"
+
+        make_target deploy
+        check "前提: 失敗しなければ終了コード 0" [ "$RC" -eq 0 ]
+        make_failing rm "$FHOME/.claude/$name"
+        PATH="$FAIL_BIN:$PATH" make_target clean
+        check "clean: $name の削除に失敗すると、終了コードが 0 でない" [ "$RC" -ne 0 ]
+        check "clean: ほかのリンク（${other}）は消す" is_absent "$FHOME/.claude/$other"
+    done
+
+    # 退避に失敗したら、元のファイルをリンクで上書きしない
+    setup_fixture
+    mkdir "$FHOME/.claude"
+    echo "mine" > "$FHOME/.claude/settings.json"
+    make_failing mv "$FHOME/.claude/settings.json"
+    PATH="$FAIL_BIN:$PATH" make_target deploy
+    check "deploy: 退避に失敗すると、終了コードが 0 でない" [ "$RC" -ne 0 ]
+    check "deploy: 退避できなかったファイルが残る" has_content "$FHOME/.claude/settings.json" "mine"
+}
+
+dh10() {
+    e_header "DH-10: make -i でも、~/.claude/hooks のリンク先に書き込まない"
+    local outside before target
+    test_require git "DH-10" || return 0
+    setup_fixture
+    commit_fixture || { ng "fixture を git に記録できない"; return; }
+    mkdir "$FHOME/.claude"
+    ln -s "$FIXTURE/claude/hooks" "$FHOME/.claude/hooks"
+    # 途中の失敗を無視して進んでも、保護が外れないこと
+    make_failing ln "$FHOME/.claude/skills/sample"
+    for target in deploy clean; do
+        PATH="$FAIL_BIN:$PATH" make_target -i "$target"
+        check "$target: リポジトリを指すとき、git status に差分が無い" fixture_is_clean
+        check "$target: スクリプトが通常のファイルのまま" is_repo_hook
+    done
+
+    new_tmp_dir; outside="$NEW_DIR"
+    echo "mine" > "$outside/$HOOK_NAME"
+    ln -sfn "$outside" "$FHOME/.claude/hooks"
+    before="$(list_tree "$outside")"
+    for target in deploy clean; do
+        PATH="$FAIL_BIN:$PATH" make_target -i "$target"
+        check "$target: 別の場所を指すとき、リンク先の一覧が変わらない" [ "$before" = "$(list_tree "$outside")" ]
+        check "$target: リンク先のファイルが変わらない" has_content "$outside/$HOOK_NAME" "mine"
+    done
+}
+
 # テストの実行
 main() {
     printf '一時 HOME: %s\n' "$TEST_HOME"
@@ -770,6 +1077,15 @@ main() {
     unit20
     unit21
     unit22
+    dh01
+    dh02
+    dh03
+    dh04
+    dh05
+    dh07
+    dh08
+    dh09
+    dh10
 
     # 自分自身を実行するテストは、入れ子の実行では行わない
     if [ -z "${DEPLOY_TEST_NESTED:-}" ]; then

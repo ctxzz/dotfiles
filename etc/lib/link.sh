@@ -61,6 +61,24 @@ claude_home_state() {
     esac
 }
 
+# claude_hooks_state PATH
+# PATH（通常は $HOME/.claude/hooks）の状態を 1 語で標準出力に返す。
+# ファイルシステムは変更しない。戻り値は常に 0。
+#   absent  存在しない
+#   dir     リンクではない実ディレクトリ
+#   link    リンク（リンク先が何であっても。壊れたリンクを含む）
+#   other   それ以外（通常のファイルなど）
+# リンクの場合は、リンク先によらず書き込まない。リポジトリの claude/hooks を指していると、
+# 中のファイルは追跡しているファイルそのものだからである。
+claude_hooks_state() {
+    if [ -L "$1" ]; then echo link
+    elif [ -d "$1" ]; then echo dir
+    elif [ -e "$1" ]; then echo other
+    else echo absent
+    fi
+    return 0
+}
+
 # uninstall_guard HOME_DIR REPO
 # REPO を削除してよければ 0 を返す。Claude Code の状態を失うおそれがあれば、
 # 理由を標準エラーに出して 1 を返す。ファイルシステムは変更しない。

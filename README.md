@@ -176,6 +176,10 @@ make doctor
 - If `~/.claude` points into the repo or is broken, `deploy` and `clean` print a
   warning and leave the Claude Code links alone. See
   [`~/.claude` の移行](#claude-の移行).
+- Claude Code hook scripts (`CLAUDE_HOOKS` in the `Makefile`) are linked one by one into
+  `~/.claude/hooks/`, so your own files there are kept. If `~/.claude/hooks` is
+  itself a symlink (or not a directory), `deploy` and `clean` print a warning and
+  skip only the hook scripts; everything else is still handled.
 
 ### Tests
 
@@ -220,11 +224,22 @@ any non-zero code becomes `2`.
 
 `make deploy` also symlinks `claude/` into `~/.claude` directly from the Makefile,
 using the same `ln -sfnv` convention as the rest. Config files (`CLAUDE.md`,
-`settings.json`, `ai.env`) and each skill under `skills/` are linked individually,
-so Claude Code's runtime state (`projects/`, `history/`, `settings.local.json`,
+`settings.json`, `ai.env`), each skill under `skills/` and each script under `hooks/`
+are linked individually, so Claude Code's runtime state (`projects/`, `history/`, `settings.local.json`,
 global skills, …) is left untouched. The source directory is deliberately
 dot-less so Claude Code does not pick it up as project config while you are
 editing the dotfiles repo itself.
+
+After Claude writes or edits a shell script, the `PostToolUse` hook in `settings.json`
+runs `~/.claude/hooks/check-shell.sh`. It checks `.sh` and `.bash` files with `bash -n`
+and ShellCheck (warnings and above), and `.zsh` files with `zsh -n`. If a check fails, the
+output is passed back to Claude, which can then fix the file. Without `jq` the hook does
+nothing; a missing `shellcheck` or `zsh` skips only that check.
+
+The hook runs that script only if `~/.claude/hooks` is not a symlink and the script is the
+one in the repo that `~/.claude/settings.json` is linked from (by an absolute path, as
+`make deploy` does). Otherwise it runs nothing and
+reports a non-blocking error. Run `make deploy` after updating the repo to create the link.
 
 The `gen-image` / `review-image` skills resolve their API keys at run time from
 1Password references in `claude/ai.env` (no secrets in the repo):
