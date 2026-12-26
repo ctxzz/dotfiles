@@ -157,6 +157,7 @@ Actions は SHA 固定、権限は `contents: read`、Dependabot が Actions と
 | S-6 | 中 | 【解消済み：`05a-init-upgrade.md`】`macos_defaults.sh` が `LSQuarantine` を変更し、ダウンロードしたファイルを初めて開くときの確認を無効にする | `etc/init/osx/macos_defaults.sh` 22 行目 |
 | S-7 | 中 | 【解消済み：`02a-claude-settings.md`、PR #75】Claude Code の hook が常に終了コード 0 で終わり、見つけた問題が Claude に伝わらない | `claude/settings.json` の `hooks.PostToolUse` |
 | S-8 | 中 | 【解消済み：`02a-claude-settings.md`、PR-6】括弧のない `Write` と `Edit` の許可により、作業ディレクトリの外のファイルも確認なしで編集できる | `claude/settings.json` の `permissions.allow` |
+| S-9 | 中 | 画像の skill のスクリプトが、画像ではないファイルも読み込んで外部の API に送る。`gen_image.py` は既にある出力先を上書きし、リンクならリンク先に書き込む。利用者が sandbox の外で実行する。手順の側の対策は PR #77 で `SKILL.md` に書いた | `gen_image.py` の `_read_b64` と `_save`、`describe_image.py` の画像の読み込み。PR #77 のレビューでの指摘 |
 
 `02a-claude-settings.md` の S-6（hook のスクリプトの実体が、リポジトリの作業ディレクトリの中にある）は、この表の S-6 とは別の課題である。
 PR-6 で、Edit と Write のツールによる編集に確認を求めるようにした。
