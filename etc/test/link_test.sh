@@ -16,6 +16,7 @@ export ERR
 # etc/lib/link.sh のテスト。一時ディレクトリだけを使う。
 # L-NN は docs/design/01-doctor.md 15.2 節、S-NN と U-NN は
 # docs/design/03a-deploy-targets.md 4.4 節と 4.6 節に対応する。
+# claude_hooks_state の仕様は docs/design/02a-claude-settings.md 3.2 節にある。
 
 TMP=""
 
@@ -274,6 +275,42 @@ U-08 outside data 1
 CASES
 }
 
+unit12() {
+    e_header "claude_hooks_state"
+    local state want before after got rc path
+    while read -r state want; do
+        setup
+        mkdir -p "$TMP/ho me/.claude" "$TMP/repo/claude/hooks" "$TMP/outside"
+        path="$TMP/ho me/.claude/hooks"
+        case "$state" in
+            absent) ;;
+            dir)      mkdir "$path" ;;
+            to-dir)   ln -s "$TMP/outside" "$path" ;;
+            to-repo)  ln -s "$TMP/repo/claude/hooks" "$path" ;;
+            dangling) ln -s "$TMP/none" "$path" ;;
+            file)     echo "x" > "$path" ;;
+        esac
+        before="$(ls -lAR "$TMP")"
+        rc=0
+        got="$(claude_hooks_state "$path")" || rc=$?
+        after="$(ls -lAR "$TMP")"
+        if [ "$got" = "$want" ] && [ "$rc" -eq 0 ] && [ "$before" = "$after" ]; then
+            e_success "$state: $want"
+        else
+            e_failure "$state: 期待 $want / 実際 ${got}（戻り値 ${rc}）、または内容が変わった"
+            ERR=1
+        fi
+        teardown
+    done <<'CASES'
+absent absent
+dir dir
+to-dir link
+to-repo link
+dangling link
+file other
+CASES
+}
+
 main() {
     unit1
     unit2
@@ -286,6 +323,7 @@ main() {
     unit9
     unit10
     unit11
+    unit12
 
     if [ "$ERR" -eq 0 ]; then
         e_success "すべての link.sh のテストが成功しました"
