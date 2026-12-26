@@ -445,6 +445,7 @@ Gatekeeper 全体の有効と無効を切り替える設定ではない。
 
 対話が無いことは、実行ではなく静的に確かめる。
 `init_static_test.sh` に、「`etc/init/` 配下の bash スクリプトに、標準入力から読む `read` が無い」ことを確かめる検査を足す（IN-20）。
+Brewfile に `cask "font-sketchybar-app-font"` と `brew "shellcheck"` があることも確かめる（PR-A2）。ほかに導入するものが無く、消えても IN-25 などでは気付けないためである。
 ファイルから読む `while read ... done < FILE` の形は対象外とする。
 
 ### 4.3 新しいターゲット（MD と LS は PR-A1、UP は PR-A2）
@@ -459,6 +460,7 @@ Gatekeeper 全体の有効と無効を切り替える設定ではない。
 | UP-03 | Linux として `make upgrade`。`mise` は `PATH` に無く、`~/.local/bin/mise` にある | 記録に `sudo`、`apt-get` が無い。`mise upgrade` がある |
 | UP-04 | macOS として `make upgrade`。`brew` がどこにも無い | 終了コードが 0 以外。記録に `sudo` と `curl` が無い |
 | UP-05 | 充足している状態で `make init` を実行 | 記録に `brew update`、`brew upgrade`、`mise upgrade` が無い |
+| UP-06 | macOS として `make upgrade`。`mise upgrade` のスタブが失敗を返す | 終了コードが 0 以外。記録に `brew update`、`brew upgrade`、`brew cleanup`、`mise upgrade` が、この順である。「更新が完了しました」が表示されない |
 | MD-01 | macOS として `make macos-defaults` | 記録に `defaults write` と `killall` がある。`LSQuarantine` が無い |
 | MD-02 | Linux として `make macos-defaults` | 終了コードが 0 以外。記録に `defaults` と `killall` が無い |
 | LS-01 | macOS として `make login-shell`。`dscl` のスタブが zsh と答える。`SHELL=/bin/bash` | 終了コード 0。記録に `sudo` と `chsh` が無い |
@@ -628,7 +630,7 @@ Linux では、PR-B まで、最初の失敗で止まる動作を保つ（3.2 �
 **PR-A2**
 
 11. `make test` が両 OS の CI で成功する。
-12. UP-01 から UP-05、WS-01 から WS-04 が実行されて成功する。UP は両 OS の CI で、WS は macos-latest の CI で実行される（`init_workspace_test.sh` は `osx/` にあるため）。
+12. UP-01 から UP-06、WS-01 から WS-04 が実行されて成功する。UP は両 OS の CI で、WS は macos-latest の CI で実行される（`init_workspace_test.sh` は `osx/` にあるため）。
 13. README、`make help`、`00-roadmap.md`（I-7 を解消済みに）が更新されている。
 
 **PR-B**
@@ -745,6 +747,14 @@ mise に関する警告はすべて消えた。
 
 8 章の条件 17 と条件 18 は満たされた。
 条件 19 は、PR-A2 のマージ後に利用者が確かめる。
+
+### 10.6 PR-A2 のコードレビュー（`c33935f` に対して。承認）
+
+| 指摘 | 対応 |
+|---|---|
+| P2-1 `mise upgrade` の失敗を無視する変更をテストが検出できない | 採用。UP-06 を足す（4.3 節） |
+| P3-1 `same_directory` が、末尾に改行のあるパスを誤って同じ場所と判定する | 今回は見送る（任意の指摘）。影響は表示だけで、既存のリンクは変わらない。直す場合は `-ef` で比べる |
+| P3-2 フォントの cask が Brewfile から消えたことをテストが検出できない | 採用。`shellcheck` とあわせて静的テストで確かめる（4.2 節） |
 
 ---
 
