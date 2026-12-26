@@ -65,6 +65,7 @@ help:
 	@echo "make list			#=> Show dot files linked into your home directory"
 	@echo "make deploy			#=> Create symlink to home directory"
 	@echo "make init			#=> Install what is missing and place config files (safe to re-run; FORCE=1 overwrites)"
+	@echo "make upgrade			#=> Upgrade Homebrew packages and mise tools (does not upgrade Linux OS packages)"
 	@echo "make macos-defaults		#=> Write macOS system settings, then restart Finder, Dock and the menu bar"
 	@echo "make login-shell		#=> Change the login shell to zsh"
 	@echo "make test			#=> Test dotfils and init scripts"
@@ -110,6 +111,10 @@ deploy:
 
 init:
 	@DOTPATH="$(DOTPATH)" bash "$(DOTPATH)/etc/init/init.sh"
+
+# 導入済みのものの更新。make init と make install には含めない。
+upgrade:
+	@DOTPATH="$(DOTPATH)" bash "$(DOTPATH)/etc/init/upgrade.sh"
 
 # make init から分けたもの。OS の設定を変えるため、明示的に頼まれたときだけ実行する。
 macos-defaults:

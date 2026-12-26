@@ -37,6 +37,7 @@ OSX_SCRIPTS=(
 COMMON_SCRIPTS=(
     "$INIT/init.sh"
     "$INIT/login_shell.sh"
+    "$INIT/upgrade.sh"
     "$INIT/ws_setup.sh"
 )
 WIN_SCRIPTS=(
