@@ -134,7 +134,7 @@ STUB
 
 # stub_brew [DIR]: 状態 bundle_ok があれば、Brewfile は充足している。
 # bundle_fixable があれば、bundle install で充足する。shellenv_once があれば、
-# brew shellenv は 1 回目だけ成功する。
+# brew shellenv は 1 回目だけ成功する。upgrade_fail があれば、brew upgrade が失敗する。
 stub_brew() {
     make_stub brew "${1:-$SB_STUB}" <<'STUB'
 case "${1:-} ${2:-}" in
@@ -150,7 +150,8 @@ case "${1:-} ${2:-}" in
     "bundle check") has_state bundle_ok || { echo "stub-package needs to be installed"; exit 1; } ;;
     "bundle install") has_state bundle_fixable || exit 1; : > "$SB_STATE/bundle_ok" ;;
     "services list") echo "sketchybar started" ;;
-    "install git"|"install zsh") ;;
+    "install git"|"install zsh"|"update "|"cleanup ") ;;
+    "upgrade ") if has_state upgrade_fail; then exit 1; fi ;;
     *) exit 1 ;;
 esac
 STUB
@@ -201,18 +202,17 @@ case "$url" in
             echo 'mkdir -p "$prefix/bin" && cp "$brew_stub" "$prefix/bin/brew"'
         } > "$out"
         ;;
-    *sketchybar-app-font.ttf) echo "font" > "$out" ;;
     *) exit 1 ;;
 esac
 STUB
 }
 
-# stub_mise: activate は何も出力しない。状態 activate_fail があれば activate が失敗し、
+# stub_mise [DIR]: activate は何も出力しない。状態 activate_fail があれば activate が失敗し、
 # activate_bad があれば、評価すると失敗する内容を出力する
 stub_mise() {
-    make_stub mise <<'STUB'
+    make_stub mise "${1:-$SB_STUB}" <<'STUB'
 case "${1:-}" in
-    install|where|which|list) ;;
+    install|where|which|list|upgrade) ;;
     activate)
         if has_state activate_fail; then exit 13; fi
         if has_state activate_bad; then echo "false"; fi

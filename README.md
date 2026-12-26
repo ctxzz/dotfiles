@@ -74,6 +74,7 @@ make install
 | Command | What it does |
 |---|---|
 | `make init` | Installs what is missing and places config files. Safe to run again at any time. |
+| `make upgrade` | Upgrades installed Homebrew packages and mise tools; see [Upgrade](#upgrade). |
 | `make macos-defaults` | Writes macOS system settings, then restarts Finder, Dock and the menu bar (macOS only). |
 | `make login-shell` | Changes the login shell to zsh with `chsh`; uses `sudo` only to add zsh to `/etc/shells`. |
 
@@ -120,6 +121,25 @@ Older versions of `make init` left two things behind. Neither is cleaned up auto
 
   How far this setting still takes effect on current macOS has not been verified. It is
   not the switch that turns Gatekeeper as a whole on or off.
+
+### Upgrade
+
+`make upgrade` upgrades what is already installed. `make init` and `make install` never
+do this. Run `make doctor` before and after it, so that you can tell what the upgrade
+changed:
+
+```bash
+make doctor
+make upgrade
+make doctor
+```
+
+- On macOS it runs `brew update`, `brew upgrade` and `brew cleanup`, then `mise upgrade`.
+- On Linux it runs only `mise upgrade`. It does not upgrade OS packages; it prints the
+  command to run (such as `sudo apt-get update && sudo apt-get upgrade`).
+- It stops at the first step that fails. If mise is not installed, that step is skipped.
+- The script itself never uses `sudo` and never asks for input, but Homebrew may ask for
+  a password while upgrading some casks.
 
 ### Deploy / uninstall
 

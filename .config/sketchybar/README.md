@@ -68,7 +68,7 @@ alt-shift-1 = 'move-node-to-workspace 1 --focus-follows-window'
 
 - [SketchyBar](https://github.com/FelixKratz/SketchyBar): `brew install sketchybar`
 - [AeroSpace](https://github.com/nikitabobko/AeroSpace): `brew install --cask nikitabobko/tap/aerospace`
-- [sketchybar-app-font](https://github.com/kvndrsslr/sketchybar-app-font): `curl -L https://github.com/kvndrsslr/sketchybar-app-font/releases/download/v2.0.32/sketchybar-app-font.ttf -o $HOME/Library/Fonts/sketchybar-app-font.ttf`
+- [sketchybar-app-font](https://github.com/kvndrsslr/sketchybar-app-font): `brew install --cask font-sketchybar-app-font`
 - SF Pro フォント (macOS 標準搭載)
 
 ## 参考

@@ -37,6 +37,7 @@ OSX_SCRIPTS=(
 COMMON_SCRIPTS=(
     "$INIT/init.sh"
     "$INIT/login_shell.sh"
+    "$INIT/upgrade.sh"
     "$INIT/ws_setup.sh"
 )
 WIN_SCRIPTS=(
@@ -89,6 +90,21 @@ unit3() {
     else
         e_warning "Brewfileに有効なコマンドが見つかりません"
     fi
+}
+
+# ほかのスクリプトや hook が、Brewfile で導入されることを前提にしている項目。
+# Brewfile から消えると、導入するものが無くなる。Brewfile の全項目は書かない。
+unit7() {
+    e_header "Brewfile だけが導入を担当する項目"
+    local entry
+    for entry in 'cask "font-sketchybar-app-font"' 'brew "shellcheck"'; do
+        if grep -qE "^${entry}([[:space:]]|\$)" "$BREWFILE"; then
+            e_success "Brewfile にあります: $entry"
+        else
+            e_failure "Brewfile にありません: $entry"
+            ERR=1
+        fi
+    done
 }
 
 # 外部コマンドの失敗を検出しているか。
@@ -227,6 +243,7 @@ main() {
     unit4
     unit5
     unit6
+    unit7
 
     if [ "$ERR" -eq 0 ]; then
         e_success "失敗した静的テストはありません"

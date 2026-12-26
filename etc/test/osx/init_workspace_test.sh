@@ -172,8 +172,10 @@ unit3() {
 }
 
 # Google Drive検出関数のテスト（モック環境）
-unit4() {
-    e_header "Google Drive検出関数のテスト（モック環境）"
+# check_google_drive ID HOME_NAME: HOME_NAME という名前の一時 HOME で確かめる。
+# TMPDIR に空白があるかどうかに頼らず、空白を含む HOME を確かめるためである。
+check_google_drive() {
+    e_header "$1: Google Drive検出関数のテスト（モック環境、HOME の名前は「$2」）"
     
     # Google Drive detection pattern (matches the pattern in ws_setup.sh)
     local gd_pattern="GoogleDrive-omata"
@@ -181,7 +183,7 @@ unit4() {
     
     # テスト用の一時ディレクトリを作成
     local test_home
-    new_tmp_dir; test_home="$NEW_DIR"
+    new_tmp_dir; test_home="$NEW_DIR/$2"
     mkdir -p "$test_home/Library/CloudStorage/${test_email}/My Drive/01document"
     mkdir -p "$test_home/Library/CloudStorage/${test_email}/My Drive/03slide"
     mkdir -p "$test_home/Library/CloudStorage/${test_email}/My Drive/02thesis"
@@ -206,7 +208,9 @@ unit4() {
                 ERR=1
             fi
         else
-            e_warning "~/Cloud/GoogleDrive シンボリックリンクが作成されていません"
+            e_failure "~/Cloud/GoogleDrive シンボリックリンクが作成されていません"
+            show_output_on_failure "$output"
+            ERR=1
         fi
         
         if [ -L "$test_home/ws/document" ]; then
@@ -220,7 +224,9 @@ unit4() {
                 ERR=1
             fi
         else
-            e_warning "~/ws/document シンボリックリンクが作成されていません"
+            e_failure "~/ws/document シンボリックリンクが作成されていません"
+            show_output_on_failure "$output"
+            ERR=1
         fi
 
         # iCloud symlink check
@@ -250,7 +256,9 @@ unit4() {
                 ERR=1
             fi
         else
-            e_warning "~/ws/slide シンボリックリンクが作成されていません"
+            e_failure "~/ws/slide シンボリックリンクが作成されていません"
+            show_output_on_failure "$output"
+            ERR=1
         fi
         
         # Obsidian symlink check
@@ -273,6 +281,11 @@ unit4() {
         show_output_on_failure "$output"
         ERR=1
     fi
+}
+
+unit4() {
+    check_google_drive WS-01 "home dir"
+    check_google_drive WS-02 "home"
 }
 
 # 冪等性のテスト（複数回実行）
@@ -301,11 +314,50 @@ unit5() {
     fi
 }
 
+# check_existing_link ID LINK WARNS: ~/ws/assets が LINK を指すリンクとして既にある場合。
+# WARNS が yes なら警告が出て、no なら出ない。どちらもリンクは変わらない。
+check_existing_link() {
+    e_header "$1: ~/ws/assets が、$2 へのリンクとして既にある"
+    local test_home output warned=no
+    new_tmp_dir; test_home="$NEW_DIR"
+    mkdir -p "$test_home/ws/other"
+    ln -s "$2" "$test_home/ws/assets"
+
+    if ! output=$(HOME="$test_home" bash "$DOTPATH/etc/init/ws_setup.sh" 2>&1); then
+        e_failure "スクリプトの実行に失敗しました"
+        show_output_on_failure "$output"
+        ERR=1
+        return
+    fi
+    case "$output" in
+        *"points to different target: $test_home/ws/assets "*) warned=yes ;;
+    esac
+    if [ "$warned" = "$3" ]; then
+        e_success "リンク先が違うという警告: $3"
+    else
+        e_failure "リンク先が違うという警告: 期待 $3 / 実際 $warned"
+        show_output_on_failure "$output"
+        ERR=1
+    fi
+    if [ "$(readlink "$test_home/ws/assets")" = "$2" ]; then
+        e_success "リンクが変わらない"
+    else
+        e_failure "リンクが変わった: $(readlink "$test_home/ws/assets")"
+        ERR=1
+    fi
+}
+
+unit6() {
+    check_existing_link WS-03 "local/assets/" no
+    check_existing_link WS-04 "other" yes
+}
+
 # メイン処理
 main() {
     unit3
     unit4
     unit5
+    unit6
     
     if [ "$ERR" -eq 0 ]; then
         e_success "すべてのワークスペーステストが成功しました"

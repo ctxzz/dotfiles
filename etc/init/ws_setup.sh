@@ -68,6 +68,14 @@ ensure_dir() {
     fi
 }
 
+# same_directory A B: A と B がどちらもディレクトリとして存在し、物理的な場所が同じなら 0
+same_directory() {
+    local a b
+    a="$(unset CDPATH; cd -P "$1" 2>/dev/null && pwd -P)" || return 1
+    b="$(unset CDPATH; cd -P "$2" 2>/dev/null && pwd -P)" || return 1
+    [ "$a" = "$b" ]
+}
+
 ensure_symlink() {
     local target="$1"
     local linkpath="$2"
@@ -76,8 +84,9 @@ ensure_symlink() {
         # Already a symlink - check if it points to the correct target
         local current_target
         current_target="$(readlink "$linkpath")"
-        if [ "$current_target" = "$target" ]; then
-            e_success "Symlink already exists: $linkpath -> $target"
+        # 相対パスのリンクなど、文字列が違っても同じ場所を指していれば正しいリンクとみなす
+        if [ "$current_target" = "$target" ] || same_directory "$linkpath" "$target"; then
+            e_success "Symlink already exists: $linkpath -> $current_target"
         else
             e_warning "Symlink exists but points to different target: $linkpath -> $current_target"
             e_warning "Expected: $target"
@@ -107,26 +116,18 @@ ensure_symlink() {
 }
 
 detect_google_drive_root() {
-    local pattern="$HOME/Library/CloudStorage/${GD_PREFIX}"'*'
     local first_match
-    
+
     # Find first matching directory
-    # Intentional word splitting for glob expansion:
-    # pattern is safely controlled ($HOME, GD_PREFIX, and a literal '*')
-    # and does not contain spaces.
-    # shellcheck disable=SC2231
-    for first_match in $pattern; do
-        # Check if glob expansion failed (first_match equals the pattern)
-        if [ "$first_match" = "$pattern" ]; then
-            # No matching directory found
-            return 1
-        fi
+    # * だけを引用符の外に出す（HOME に空白があっても分割されない）。一致するものが
+    # 無ければパターンの文字列がそのまま残るが、ディレクトリではないため、見つからない扱いになる
+    for first_match in "$HOME/Library/CloudStorage/${GD_PREFIX}"*; do
         if [ -d "$first_match" ]; then
-            printf "%s" "$first_match"
+            printf '%s' "$first_match"
             return 0
         fi
     done
-    
+
     # Not found
     return 1
 }

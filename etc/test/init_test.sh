@@ -15,7 +15,7 @@ trap 'echo Error: $0: stopped; exit 1' ERR INT
 #
 # -- END
 
-# make init（macOS）、make macos-defaults、make login-shell のテスト。
+# make init（macOS）、make upgrade、make macos-defaults、make login-shell のテスト。
 # 番号は docs/design/05a-init-upgrade.md 4.2 節と 4.3 節に対応する（IN-20 は
 # init_static_test.sh にある）。スタブと使い捨ての環境だけを使い、どの OS でも同じ内容を実行する。
 # 隔離の方法は init_helpers.sh を参照。
@@ -115,7 +115,7 @@ NOT_IN_INIT="sudo killall defaults chsh curl"
 
 in01_to_04() {
     local home repo cmd
-    e_header "IN-01 〜 IN-04、IN-12: 充足している状態"
+    e_header "IN-01 〜 IN-04、IN-12、UP-05: 充足している状態"
     setup_satisfied
     home="$(snapshot "$SB_HOME")"
     repo="$(snapshot "$SB_REPO")"
@@ -135,6 +135,8 @@ in01_to_04() {
     expect_no_output "macos_defaults.sh"
     expect_no_output "login_shell.sh"
     expect_not_called "defaults" "killall" "dscl" "getent" "chsh"
+    echo "UP-05"
+    expect_not_called "brew update" "brew upgrade" "mise upgrade"
     # 記録の全文（PR の説明に使う）
     e_header "充足している状態での、スタブの記録（uname を除く）"
     calls | grep -v '^uname' | sed 's/^/    /'
@@ -153,9 +155,9 @@ in06() {
     local home repo
     e_header "IN-06: 何も配置していない HOME で、2 回続けて実行"
     setup_empty
-    stub_curl
     run_target init
     expect_success
+    expect_not_called "curl"
     expect_calls 1 "mise install\$"
     expect_calls 1 "mise which node\$"
     expect_calls 1 "npm ls -g --depth=0 @antfu/ni\$"
@@ -455,15 +457,20 @@ in24() {
 }
 
 in25() {
-    e_header "IN-25: フォントがリンク切れのリンクである"
-    setup_satisfied
-    stub_curl
-    rm "${SB_HOME:?}/${FONT_REL:?}"
-    ln -s "$SB_HOME/nowhere" "$SB_HOME/$FONT_REL"
-    run_target init
-    expect_success
-    expect_not_called "curl"
-    if is_absent "$SB_HOME/nowhere"; then ok "リンク先が作られない"; else ng "リンク先が作られた"; fi
+    local state before
+    e_header "IN-25: フォントが無い（ファイルが無い場合と、リンク切れのリンクである場合）"
+    for state in absent dangling; do
+        setup_satisfied
+        rm "${SB_HOME:?}/${FONT_REL:?}"
+        if [ "$state" = dangling ]; then ln -s "$SB_HOME/nowhere" "$SB_HOME/$FONT_REL"; fi
+        before="$(snapshot "$SB_HOME")"
+        run_target init
+        expect_success
+        expect_not_called "curl" "sketchybar --reload"
+        expect_output "sketchybar-app-font がありません"
+        expect_output "brew install --cask font-sketchybar-app-font"
+        expect_unchanged "一時 HOME（フォントもリンク先も作られない）" "$before" "$SB_HOME"
+    done
 }
 
 in28() {
@@ -631,6 +638,83 @@ empty_prefix() {
     expect_not_ran 10_brew.sh
 }
 
+# expect_steps EXPECTED: 記録にある brew と mise の呼び出しが、この順で、ほかには無い
+expect_steps() {
+    local steps
+    steps="$(calls | grep -E '^(brew|mise) ' | tr '\n' ',')" || steps=""
+    if [ "$steps" = "$1" ]; then
+        ok "この順に呼ばれる: $1"
+    else
+        ng "呼び出しの順序が違う: 期待 ${1} 実際 $steps"
+        show_run
+    fi
+}
+
+up01() {
+    e_header "UP-01: macOS で make upgrade"
+    setup_satisfied
+    run_target upgrade
+    expect_success
+    expect_steps "brew update,brew upgrade,brew cleanup,mise upgrade,"
+    expect_not_called "sudo" "curl"
+    expect_output "make doctor"
+    e_header "make upgrade（macOS）のスタブの記録（uname を除く）"
+    calls | grep -v '^uname' | sed 's/^/    /'
+
+    e_header "UP-01 の補足: brew が PATH に無く、疑似プレフィックスにある。mise は無い"
+    setup_satisfied
+    remove_stub brew mise
+    stub_brew_in_prefix
+    run_target upgrade
+    expect_success
+    expect_steps "brew shellenv,brew update,brew upgrade,brew cleanup,"
+    expect_brew_in_prefix
+    expect_output "mise が見つからないため"
+}
+
+up02() {
+    e_header "UP-02: brew upgrade が失敗する"
+    setup_satisfied
+    set_state upgrade_fail
+    run_target upgrade
+    expect_failure
+    expect_steps "brew update,brew upgrade,"
+    expect_not_called "brew cleanup" "mise upgrade"
+}
+
+up03() {
+    e_header "UP-03: Linux で make upgrade。mise は ~/.local/bin にだけある"
+    setup_satisfied
+    stub_uname Linux x86_64
+    remove_stub mise
+    mkdir -p "$SB_HOME/.local/bin"
+    stub_mise "$SB_HOME/.local/bin"
+    run_target upgrade
+    expect_success
+    expect_steps "mise upgrade,"
+    expect_not_called "sudo" "apt-get"
+    expect_output "sudo apt-get update && sudo apt-get upgrade"
+}
+
+up04() {
+    e_header "UP-04: macOS で make upgrade。brew がどこにも無い"
+    setup_no_brew
+    run_target upgrade
+    expect_failure
+    expect_output "Homebrew が見つかりません"
+    expect_not_called "sudo" "curl" "mise upgrade"
+}
+
+up06() {
+    e_header "UP-06: mise upgrade が失敗する"
+    setup_satisfied
+    echo "exit 1" | make_stub mise
+    run_target upgrade
+    expect_failure
+    expect_steps "brew update,brew upgrade,brew cleanup,mise upgrade,"
+    expect_no_output "更新が完了しました"
+}
+
 md01() {
     e_header "MD-01: macOS で make macos-defaults"
     setup_satisfied
@@ -735,6 +819,11 @@ main() {
     in32
     in33
     empty_prefix
+    up01
+    up02
+    up03
+    up04
+    up06
     md01
     md02
     ls01

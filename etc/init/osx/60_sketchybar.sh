@@ -38,27 +38,13 @@ WROTE=0   # ファイルを 1 つでも書いたら 1（再読み込みの判定
 FAILED=0  # 失敗があれば 1。残りは続け、最後に終了コード 1 で終わる
 
 # sketchybar-app-fontのインストール確認
-# 通常は Brewfile の cask "font-sketchybar-app-font" が入れる。以下は cask が
-# 使えなかった場合のフォールバック（固定バージョンを直接ダウンロード）。
-FONT_DIR="$HOME/Library/Fonts"
-FONT="$FONT_DIR/sketchybar-app-font.ttf"
-if [ -L "$FONT" ]; then
-  # リンク切れのときに取得すると、リンク先に書き込んでしまう
-  e_warning "$FONT はシンボリックリンクのため、フォントを取得しません"
-elif [ -e "$FONT" ]; then
+# フォントは Brewfile の cask "font-sketchybar-app-font" が入れる。ここで直接ダウンロードすると、
+# cask が「別の内容のフォントがある」として導入を拒否するため、案内だけを行う。
+if [ -e "$HOME/Library/Fonts/sketchybar-app-font.ttf" ]; then
   e_success "sketchybar-app-fontは既にインストール済みです"
-elif is_inside_repo "$FONT_DIR" "$DOTPATH"; then
-  e_warning "$FONT_DIR はリポジトリの中を指しているか、場所を確認できないため、フォントを取得しません"
 else
-  e_header "sketchybar-app-fontをインストールしています..."
-  if mkdir -p "$FONT_DIR" \
-    && curl -fsSL https://github.com/kvndrsslr/sketchybar-app-font/releases/download/v2.0.32/sketchybar-app-font.ttf -o "$FONT"; then
-    e_success "sketchybar-app-fontをインストールしました"
-    WROTE=1
-  else
-    e_warning "sketchybar-app-fontのインストールに失敗しました"
-    e_warning "手動でインストールしてください: https://github.com/kvndrsslr/sketchybar-app-font"
-  fi
+  e_warning "sketchybar-app-font がありません。Brewfile の cask（make init の 20_bundle.sh）で導入されます"
+  e_warning "手で入れる場合: brew install --cask font-sketchybar-app-font"
 fi
 
 CONFIG_SRC="$DOTPATH/.config/sketchybar"

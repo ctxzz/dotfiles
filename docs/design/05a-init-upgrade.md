@@ -223,7 +223,7 @@ macOS と Homebrew 本体での実行は、誰も確かめていない。
 
 - `plugins/` と `items/` のファイルにも、上の規則を適用する。現在は無条件に上書きしている。
 - 実行権限は、このスクリプトがコピーしたファイルにだけ付ける。`~/.config/sketchybar/*.sh` のすべてに付ける処理（113–115 行目）は削除する。
-- フォントの取得（43–53 行目）は、ファイルが無いときだけ行う（現状どおり）。ただし、取得先のパスがシンボリックリンクの場合（リンク切れを含む）と、`~/Library/Fonts` の物理的な場所がリポジトリの中にある場合は、取得しない。
+- フォントは Brewfile の cask（`font-sketchybar-app-font`）だけが入れる。このスクリプトはダウンロードしない。ファイルが無い場合（リンク切れを含む）は、警告として、cask で導入されることと、手で入れるコマンドを案内する。失敗にはしない。直接ダウンロードした別の版があると、cask が導入を拒否するためである（10.5 節の (b)）。
 
 ### 3.6 `make macos-defaults`
 
@@ -297,6 +297,8 @@ dnf で入るパッケージは、これまでより少なくなる。
 `detect_google_drive_root`（95–118 行目）は、パターンを変数に入れ、引用符なしで展開している。
 `HOME` に空白があると、パターンが空白で分割される。
 この修正は PR-A2 で行う。
+
+既にあるリンクは、`readlink` の文字列だけでなく、物理的な場所でも比べる（PR-A2）。リンクの指す先と期待する先がどちらもディレクトリとして存在し、`cd -P` と `pwd -P` の結果が同じなら、正しいリンクとみなす。相対パスで作られたリンクに警告しないためである（10.5 節の (d)）。文字列が同じ場合は、指す先が存在しなくても、従来どおり正しいリンクとみなす。どの場合も、既にあるリンクは作り直さない。
 
 パターンの固定部分を引用符で囲み、`*` だけを外に出して展開する。
 
@@ -390,7 +392,7 @@ Gatekeeper 全体の有効と無効を切り替える設定ではない。
 - 呼ばれてはならないコマンド（その ID の期待で「呼ばれない」としたもの）のスタブは、記録したうえで、終了コード 1 を返す。テストは、記録に呼び出しが 1 件も無いことも確かめる。
 - `sudo` のスタブは、記録するだけで、渡されたコマンドを実行しない。
 - `brew shellenv` と `mise activate` のスタブは、何も出力しないか、テストが用意した内容だけを出力する。疑似プレフィックスの `brew shellenv` は、疑似プレフィックスの `bin` を `PATH` に足す 1 行を出力する。
-- `curl` のスタブは、ネットワークに出ない。SketchyBar のフォントの取得（`60_sketchybar.sh`）もこれで受ける。
+- `curl` のスタブは、ネットワークに出ない。Homebrew のインストーラの取得だけを受け、それ以外の URL では失敗する。
 - `uname` のスタブは、引数なし、`-s`、`-m` に答える。OS の切り替えに使う。これにより、macOS の経路も Linux の経路も、どちらの CI でも実行できる。
 - 状態を持つスタブを使う。たとえば `npm install -g @antfu/ni` のスタブは目印のファイルを作り、`npm ls -g` のスタブはその目印があれば 0 を返す。「1 回目に導入し、2 回目には導入しない」ことを確かめるためである。
 
@@ -412,7 +414,7 @@ Gatekeeper 全体の有効と無効を切り替える設定ではない。
 | IN-03 | 同上 | 記録に `sudo`、`killall`、`defaults`、`chsh`、`curl`、`npm install` が無い |
 | IN-04 | 同上 | リポジトリの写しと一時 `HOME` の一覧（内容、権限、リンク先）が、実行の前後で同じ |
 | IN-05 | 同上。`SHELL=/bin/bash` | IN-03 と同じ（`sudo` と `chsh` が無い） |
-| IN-06 | 何も配置していない一時 `HOME` で 2 回続けて実行 | 1 回目の記録に、`mise install`、`mise which node`、`npm ls -g --depth=0 @antfu/ni`、`npm install -g @antfu/ni` が 1 回ずつある。2 回目の前後で一覧が同じ。2 回目の記録に `npm install`、`aerospace reload-config`、`sketchybar --reload` が無い |
+| IN-06 | 何も配置していない一時 `HOME` で 2 回続けて実行 | 1 回目の記録に、`mise install`、`mise which node`、`npm ls -g --depth=0 @antfu/ni`、`npm install -g @antfu/ni` が 1 回ずつある。`curl` は無い。2 回目の前後で一覧が同じ。2 回目の記録に `npm install`、`aerospace reload-config`、`sketchybar --reload` が無い |
 | IN-07 | `PATH` に `ni` のスタブがあるが、`npm ls -g` は未導入と答える | 記録に `npm install -g @antfu/ni` がある |
 | IN-08 | `aerospace` と `sketchybar` のスタブが無い | 終了コード 0。警告が出る。`70_zsh.sh` が実行される |
 | IN-09 | `~/.config/aerospace/aerospace.toml` と、`~/.config/sketchybar/plugins/` の 1 ファイルに、別の内容がある | どちらも内容が変わらない。警告が出る。`FORCE=1` では上書きされ、バックアップが残る |
@@ -431,7 +433,7 @@ Gatekeeper 全体の有効と無効を切り替える設定ではない。
 | IN-22 | `~/.config/sketchybar/plugins` が、別のディレクトリへのリンクである。`FORCE=1` | リンク先のディレクトリの一覧が、実行の前後で同じ。警告が出る |
 | IN-23 | `~/.config/aerospace/aerospace.toml` の内容が違う。バックアップの名前の場所に、別のファイルへのリンクを置く（時刻は `date` のスタブで固定する）。`FORCE=1` | リンク先のファイルも、`aerospace.toml` も変わらない |
 | IN-24 | `~/.config/aerospace/aerospace.toml` が、リンク切れのリンクである | リンクが残り、リンク先が作られない |
-| IN-25 | `~/Library/Fonts/sketchybar-app-font.ttf` が、リンク切れのリンクである | 記録に `curl` が無い。リンク先が作られない |
+| IN-25 | `~/Library/Fonts/sketchybar-app-font.ttf` が無い。ファイルが無い場合と、リンク切れのリンクである場合の両方で確かめる | 終了コード 0。記録に `curl` と `sketchybar --reload` が無い。cask での導入の案内が出る。一時 `HOME` の一覧が、実行の前後で同じ |
 | IN-26 | 既にある `~/.zprofile` がある状態で、IN-19 の条件を実行する | `~/.zprofile` の内容が変わらない |
 | IN-27 | `sudo -v` は成功し、`10_brew.sh` の中でインストーラの取得に失敗する（IN-18 の条件） | 終了コードが 0 以外。`10_brew.sh` が実行されている。`20_bundle.sh` 以降が 1 つも実行されない |
 | IN-28 | `~/.config` が、リポジトリの写しの中のディレクトリへのリンクである | リポジトリの写しの一覧が、実行の前後で同じ。mise の設定もリンクされない。警告が出る |
@@ -443,6 +445,7 @@ Gatekeeper 全体の有効と無効を切り替える設定ではない。
 
 対話が無いことは、実行ではなく静的に確かめる。
 `init_static_test.sh` に、「`etc/init/` 配下の bash スクリプトに、標準入力から読む `read` が無い」ことを確かめる検査を足す（IN-20）。
+Brewfile に `cask "font-sketchybar-app-font"` と `brew "shellcheck"` があることも確かめる（PR-A2）。ほかに導入するものが無く、消えても IN-25 などでは気付けないためである。
 ファイルから読む `while read ... done < FILE` の形は対象外とする。
 
 ### 4.3 新しいターゲット（MD と LS は PR-A1、UP は PR-A2）
@@ -455,6 +458,9 @@ Gatekeeper 全体の有効と無効を切り替える設定ではない。
 | UP-01 | macOS として `make upgrade` | 記録に `brew update`、`brew upgrade`、`brew cleanup`、`mise upgrade` が、この順である |
 | UP-02 | `brew upgrade` のスタブが失敗を返す | 終了コードが 0 以外。記録に `brew cleanup` と `mise upgrade` が無い |
 | UP-03 | Linux として `make upgrade`。`mise` は `PATH` に無く、`~/.local/bin/mise` にある | 記録に `sudo`、`apt-get` が無い。`mise upgrade` がある |
+| UP-04 | macOS として `make upgrade`。`brew` がどこにも無い | 終了コードが 0 以外。記録に `sudo` と `curl` が無い |
+| UP-05 | 充足している状態で `make init` を実行 | 記録に `brew update`、`brew upgrade`、`mise upgrade` が無い |
+| UP-06 | macOS として `make upgrade`。`mise upgrade` のスタブが失敗を返す | 終了コードが 0 以外。記録に `brew update`、`brew upgrade`、`brew cleanup`、`mise upgrade` が、この順である。「更新が完了しました」が表示されない |
 | MD-01 | macOS として `make macos-defaults` | 記録に `defaults write` と `killall` がある。`LSQuarantine` が無い |
 | MD-02 | Linux として `make macos-defaults` | 終了コードが 0 以外。記録に `defaults` と `killall` が無い |
 | LS-01 | macOS として `make login-shell`。`dscl` のスタブが zsh と答える。`SHELL=/bin/bash` | 終了コード 0。記録に `sudo` と `chsh` が無い |
@@ -493,12 +499,14 @@ Gatekeeper 全体の有効と無効を切り替える設定ではない。
 
 `gsettings` のスタブは記録だけを行う。`40_settings.sh` は変更しないため、LX-18 を除いて、呼び出しがあることは期待にも禁止にも含めない。
 
-### 4.5 `ws_setup.sh`（PR-A2）
+### 4.5 `ws_setup.sh`（`etc/test/osx/init_workspace_test.sh`、PR-A2）
 
 | ID | 条件 | 期待 |
 |---|---|---|
 | WS-01 | テストが自分で作った、空白を含む一時 `HOME` に、Google Drive のディレクトリを作る | Google Drive へのリンクが作られる |
 | WS-02 | 空白を含まない一時 `HOME` で同じ | 同上（従来の動作が変わらない） |
+| WS-03 | `~/ws/assets` が、相対パス（`local/assets/`）のリンクとして既にある | 警告が出ない。リンクが変わらない |
+| WS-04 | `~/ws/assets` が、別のディレクトリを指すリンクとして既にある | 警告が出る。リンクが変わらない |
 
 `TMPDIR` に空白があるかどうかに頼らず、テストが `new_tmp_dir` の下に `home dir` のような名前のディレクトリを作る。
 
@@ -593,6 +601,7 @@ Linux では、PR-B まで、最初の失敗で止まる動作を保つ（3.2 �
 | `make init` | ni を毎回入れ直す | mise の Node の環境に無いときだけ入れる |
 | `make macos-defaults` | （`make init` の一部） | 独立したターゲット。`LSQuarantine` を変更しない |
 | `make login-shell` | （`make init` の一部） | 独立したターゲット。現在のログインシェルを OS に問い合わせて判定する |
+| `make init`（macOS） | SketchyBar のフォントが無いと、固定の版を直接ダウンロードする | ダウンロードしない。cask での導入を案内する |
 | `make upgrade` | なし | Homebrew のパッケージと mise のツールを更新する |
 | `make update` | 常に master を取り込み、submodule を最新へ動かす | 現在のブランチを取り込み、submodule は記録どおりにする |
 | `make -j` | ターゲットが並列に実行されうる | 直列に実行される |
@@ -621,7 +630,7 @@ Linux では、PR-B まで、最初の失敗で止まる動作を保つ（3.2 �
 **PR-A2**
 
 11. `make test` が両 OS の CI で成功する。
-12. UP-01 から UP-03、WS-01、WS-02 が、両 OS の CI で実行されて成功する。
+12. UP-01 から UP-06、WS-01 から WS-04 が実行されて成功する。UP は両 OS の CI で、WS は macos-latest の CI で実行される（`init_workspace_test.sh` は `osx/` にあるため）。
 13. README、`make help`、`00-roadmap.md`（I-7 を解消済みに）が更新されている。
 
 **PR-B**
@@ -644,7 +653,7 @@ PR-A1 のマージ後に初めて `make init` を実行すると、次のこと�
 
 - mise の設定がリンクされる。`node = "lts"` の指す版が導入済みの版より新しければ、新しい Node が追加される。
 - doctor が不足と報告しているツール（`go`、`uv` など）が導入される。
-- Brewfile にあって未導入のもの（`zoxide`、`tree-sitter-cli`、`shellcheck` など）が導入される。
+- Brewfile にあって未導入のもの（`zoxide`、`tree-sitter-cli` など）が導入される。
 - `~/.config/sketchybar/` と `~/.config/aerospace/` のファイルは、リポジトリと内容が違っていても変更されず、警告が出る。リポジトリの内容にしたい場合は、`FORCE=1 make init` を実行する。
 
 ---
@@ -717,6 +726,36 @@ PR-A1 のマージ後に初めて `make init` を実行すると、次のこと�
 | P2-3 `mise install` の削除をテストが検出できない | 採用。IN-06 で呼び出しの回数を確かめる |
 | P3-1 `macos_defaults.sh` が設定の失敗を成功として扱う | 今回は見送る（任意の指摘）。既存の動作である |
 
+### 10.5 Mac での確認で見つかった問題（2026-12-26）
+
+利用者が、PR-A1 のマージ後に自分の Mac で `make init` を実行した。
+パスワードも質問も求められず、更新も始まらず、不足分だけが導入され、失敗があっても残りが実行された。
+ただし、`20_bundle.sh` が 4 件の不足（`font-sketchybar-app-font`、`google-chrome`、`github.copilot`、`github.copilot-chat`）で失敗し、ほかにも直すべき表示があった。
+
+| 問題 | 原因 | 対応 |
+|---|---|---|
+| (a) VS Code の拡張 `github.copilot` と `github.copilot-chat` を導入できない | `github.copilot-chat` は現在の VS Code に組み込まれており、拡張としては導入できない。`github.copilot` も同じエラーで失敗する | PR-A2 で Brewfile から 2 行を削除 |
+| (b) cask の `font-sketchybar-app-font` を導入できない | `60_sketchybar.sh` のフォールバックが以前に直接ダウンロードした別の版（v2.0.32）が `~/Library/Fonts` にあり、cask（3.0.56）が導入を拒否した | 利用者が cask で入れ直した。PR-A2 でフォールバックを削除（3.5 節、IN-25） |
+| (c) cask の `google-chrome` を導入できない | Homebrew を通さずに導入した Chrome があり、cask が引き取れなかった | 利用者が Homebrew で入れ直した。Brewfile は変更しない |
+| (d) `~/ws` の下の正しいリンク 4 件に警告が出る | リンク先が相対パスで作られているのに、`ensure_symlink` が `readlink` の文字列と絶対パスを比べている | PR-A2 で、物理的な場所でも比べる（3.10 節、WS-03、WS-04） |
+| (e) Homebrew が、信頼されていないタップとして `muesli/tap` を警告する | Brewfile に登録されているが、どの行にも使われていない | PR-A2 で Brewfile から削除 |
+| (f) `make doctor` に、hook が使う `shellcheck` が無いという警告が残る | `claude/settings.json` の hook が使うが、Brewfile に無かった | PR-A2 で Brewfile に追加。Linux で導入の対象にするかは PR-B で決める |
+
+利用者による対処のあとの `make doctor` は、44 passed、2 warnings、0 failed、4 skipped だった。
+残った警告は、tmux のプラグイン 2 件（利用者が tmux の中で導入する）と、(f) である。
+mise に関する警告はすべて消えた。
+
+8 章の条件 17 と条件 18 は満たされた。
+条件 19 は、PR-A2 のマージ後に利用者が確かめる。
+
+### 10.6 PR-A2 のコードレビュー（`c33935f` に対して。承認）
+
+| 指摘 | 対応 |
+|---|---|
+| P2-1 `mise upgrade` の失敗を無視する変更をテストが検出できない | 採用。UP-06 を足す（4.3 節） |
+| P3-1 `same_directory` が、末尾に改行のあるパスを誤って同じ場所と判定する | 今回は見送る（任意の指摘）。影響は表示だけで、既存のリンクは変わらない。直す場合は `-ef` で比べる |
+| P3-2 フォントの cask が Brewfile から消えたことをテストが検出できない | 採用。`shellcheck` とあわせて静的テストで確かめる（4.2 節） |
+
 ---
 
 ## 11. 実装担当への申し送り
@@ -728,4 +767,5 @@ PR-A1 のマージ後に初めて `make init` を実行すると、次のこと�
 - `npm ls -g` の結果は、可能な範囲で、「未導入」と「問い合わせ自体の失敗」を区別する。区別できない場合は、その旨をコメントに書く。
 - `apt-cache show` が成功しても、導入できるとは限らない。成功したのに導入に失敗した場合は、警告にとどめる（LX-07）。
 - mise のツールの導入に失敗した場合、現在は警告を出し、Node だけを必須として確かめている（`40_mise.sh` 45–52 行目）。この扱いは変えない。変えるべきだと判断した場合は、実装せずに報告する。
+- PR-B では、Linux でも `shellcheck` を導入の対象にするかを決める（10.5 節の (f)）。
 - PR-B では、`linux/40_settings.sh` が `~/ws/local` の下にディレクトリを作る処理にも、`is_inside_repo` による保護（3.10 節）を加える。`~/ws` と `~/ws/local` がリポジトリの中を指す場合のテストも追加する（PR-A1 の再レビューの申し送り）。
