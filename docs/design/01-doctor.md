@@ -797,6 +797,7 @@ Intel Mac と Apple Silicon の違いは OSX-02 だけで扱う。
 | T-32 | WARN が 1 件の場合と 2 件の場合の集計行 | `1 warning`、`2 warnings` |
 | T-33 | `~/.claude/skills/commit` だけを実ディレクトリに置き換える | 終了コード 0。skill の WARN と対処方法。「リンク: N 件中 M 件が正常」が既定の出力に PASS で出る |
 | T-34 | `~/.gitconfig` を実ファイルに置き換え、既定と `--verbose` で実行 | 終了コード 1。リンクの集計行は既定では出ず、`--verbose` では INFO で出る |
+| T-35 | Linux で `shellcheck` だけが無い | CLD-03 の対処方法が `make init` になり、手動での導入を案内しない |
 
 T-09、T-10、T-23、T-27、T-28 以外のテストは、実行環境の OS で結果が変わらないよう、スタブの `uname` で OS を Linux に固定する。
 T-23 は、CI の macos-latest で bash 3.2 による実行を保証するためのものである。

@@ -164,9 +164,8 @@ doc_install_hint() {
             continue
         fi
         case "$cmd" in
-            # make 自体が無いと make init は実行できない。ghq と shellcheck は
-            # etc/init/linux/ が導入しない
-            git|make|ghq|shellcheck) manual="$manual $cmd" ;;
+            # make 自体が無いと make init は実行できない。ghq は etc/init/linux/ が導入しない
+            git|make|ghq) manual="$manual $cmd" ;;
             *) init=1 ;;
         esac
     done

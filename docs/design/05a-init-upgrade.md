@@ -352,7 +352,7 @@ update:
 
 ### 3.12 文書
 
-- doctor の案内文（`make init` を勧める箇所）は変えない。`make init` が安全になるためである。
+- doctor の案内文（`make init` を勧める箇所）は変えない。`make init` が安全になるためである。例外として、Linux の `shellcheck` の分類だけは PR-B で直す（10.8 節）。
 - README の「`init` runs `brew update` / `brew upgrade`」（54 行目）を改め、各ターゲットの役割を書く。更新の前後に `make doctor` を実行する手順も書く。
 - `make help` に新しいターゲットを足す。
 - `STRUCTURE.md` と `00-roadmap.md` を更新する。
@@ -788,6 +788,7 @@ mise に関する警告はすべて消えた。
 | 問題 | 対応 |
 |---|---|
 | apt での GitHub CLI の導入は、`curl` の出力を `sudo dd` に直接渡すため、署名鍵の取得に失敗しても止まらない。空の鍵とリポジトリの設定が残り、以後の `apt-get update` が失敗し続ける（以前からの問題） | 鍵を一時ファイルに取得し、確かめてから置く（3.9 節、LX-08、LX-28、LX-29） |
+| doctor は、「Linux の初期化は `shellcheck` を導入しない」という前提で、手動での導入を案内する。PR-B で `shellcheck` を任意のパッケージに加えたため、実態と合わない | `shellcheck` を、`make init` が導入を試みるものとして扱う（`doctor_test.sh` の T-35）。`git`、`make`、`ghq` の扱いは変えない |
 
 ---
 
