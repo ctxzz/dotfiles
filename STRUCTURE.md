@@ -41,10 +41,10 @@ etc/init/
 ├── upgrade.sh              # Homebrew のパッケージと mise のツールを更新（make upgrade）
 ├── ws_setup.sh             # ワークスペース（ws）セットアップ
 ├── linux/                  # Linux固有の初期化
-│   ├── 10_install.sh      # パッケージインストール
+│   ├── 10_install.sh      # OSのパッケージの不足分を導入（apt / dnf / pacman）
 │   ├── 20_mise.sh         # miseセットアップ
-│   ├── 30_zsh.sh          # zshセットアップ
-│   ├── 40_settings.sh     # システム設定
+│   ├── 30_zsh.sh          # zshがあることの確認（導入は10_install.sh、ログインシェルの変更はmake login-shell）
+│   ├── 40_settings.sh     # GNOMEの設定とワークスペースのディレクトリの作成
 │   └── mise-tools.toml    # Linuxで追加するmiseのツール
 ├── osx/                    # macOS固有の初期化
 │   ├── 10_brew.sh         # Homebrewが無ければ導入
@@ -73,6 +73,7 @@ etc/test/
 ├── deploy_test.sh          # deploy / clean / uninstall のテスト（一時 HOME と fixture を使用）
 ├── doctor_test.sh          # make doctor / make list-links のテスト（一時 HOME とスタブを使用）
 ├── init_helpers.sh         # 初期化スクリプトを隔離して実行する補助関数（スタブ、リポジトリの写し、一覧の比較）
+├── init_linux_test.sh      # make init（Linux）のテスト（一時 HOME とスタブを使用。どの OS でも実行）
 ├── init_static_test.sh     # 全 OS 分の初期化スクリプトの静的検査（存在、構文、入力待ち、Brewfile の書式）
 ├── init_test.sh            # make init（macOS）、upgrade、macos-defaults、login-shell のテスト（一時 HOME とスタブを使用）
 ├── link_test.sh            # リンクと ~/.claude の状態の判定（etc/lib/link.sh）のテスト
