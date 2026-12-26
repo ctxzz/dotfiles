@@ -264,13 +264,15 @@ unset_pkg() { clear_state "pkg_$1"; }
 # 次の 3 つは、どのパッケージマネージャーのマシンにするかで選ぶ。更新と導入は sudo を通すため、
 # apt-get、dnf、pacman が直接呼ばれるのは問い合わせだけで、それ以外は失敗する。
 # 未導入と失敗の出力と終了コードは、実物に合わせる（10_install.sh の query_pkg を参照）。
-# 状態 query_fail があれば、問い合わせが失敗する。dnf と pacman では、状態 query_error_NAME が
+# 状態 query_fail があれば、問い合わせが失敗する（query_fail_NAME なら NAME だけ）。dnf と pacman では、状態 query_error_NAME が
 # あれば、NAME の問い合わせで error を出して成功し、query_warning があれば、warning も出す。
 stub_apt() {
     forbid apt-get
     make_stub dpkg-query <<'STUB'
-if has_state query_fail; then echo "dpkg-query: error: cannot read the database" >&2; exit 2; fi
 for pkg in "$@"; do :; done
+if has_state query_fail || has_state "query_fail_$pkg"; then
+    echo "dpkg-query: error: cannot read the database" >&2; exit 2
+fi
 if ! has_state "pkg_$pkg"; then echo "dpkg-query: no packages found matching $pkg" >&2; exit 1; fi
 echo "$(< "$SB_STATE/pkg_$pkg")"
 STUB
@@ -289,7 +291,7 @@ stub_dnf() {
 STUB
     make_stub rpm <<'STUB'
 [ "${1:-} ${2:-}" = "-q --whatprovides" ] || exit 1
-if has_state query_fail; then echo "error: cannot open Packages database in /var/lib/rpm" >&2; fi
+if has_state query_fail || has_state "query_fail_$3"; then echo "error: cannot open Packages database in /var/lib/rpm" >&2; fi
 if has_state query_warning; then echo "warning: stub" >&2; fi
 if has_state "query_error_$3"; then echo "error: rpmdb: damaged header" >&2; fi
 if has_state query_fail || ! has_state "pkg_$3"; then echo "no package provides $3"; exit 1; fi
@@ -301,7 +303,7 @@ stub_pacman() {
     make_stub pacman <<'STUB'
 case "${1:-}" in
     -Qi)
-        if has_state query_fail; then echo "error: failed to initialize alpm library:" >&2; exit 1; fi
+        if has_state query_fail || has_state "query_fail_$2"; then echo "error: failed to initialize alpm library:" >&2; exit 1; fi
         if has_state query_warning; then echo "warning: database file for 'core' does not exist" >&2; fi
         if ! has_state "pkg_$2"; then echo "error: package '$2' was not found" >&2; exit 1; fi
         if has_state "query_error_$2"; then

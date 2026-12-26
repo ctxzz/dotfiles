@@ -113,7 +113,7 @@ lx01() {
     echo "LX-01"
     expect_success
     expect_ran 10_install.sh 20_mise.sh 30_zsh.sh 40_settings.sh
-    expect_not_called "sudo" "apt-get" "curl" "chsh"
+    expect_not_called "sudo" "apt-get" "curl" "chsh" "dpkg-query .* gh\$"
     expect_output "make login-shell"
     echo "LX-09"
     expect_calls 1 "npm ls -g --depth=0 @antfu/ni\$"
@@ -491,6 +491,35 @@ lx30() {
     done
 }
 
+lx31_lx32() {
+    local pm pkg
+    for pm in apt dnf pacman; do
+        pkg=gh
+        if [ "$pm" = pacman ]; then pkg=github-cli; fi
+        e_header "LX-31: gh のコマンドだけが無く、パッケージは導入済み（${pm}）"
+        setup_linux "$pm"
+        remove_stub gh
+        set_pkg "$pkg"
+        run_target init
+        expect_success
+        expect_output "$pkg は導入済みですが、gh コマンドが見つかりません"
+        expect_not_called "sudo" "curl"
+        expect_ran 20_mise.sh 30_zsh.sh 40_settings.sh
+
+        e_header "LX-32: gh のコマンドが無く、パッケージの問い合わせに失敗する（${pm}）。tmux は未導入"
+        setup_linux "$pm"
+        remove_stub gh
+        stub_sudo
+        unset_pkg tmux
+        set_state "query_fail_$pkg"
+        run_target init
+        expect_failure
+        expect_output "$pkg が導入済みかを確認できないため、何も導入せずに中止します"
+        expect_not_called "sudo" "curl"
+        expect_not_ran 20_mise.sh 30_zsh.sh 40_settings.sh
+    done
+}
+
 required_failure() {
     e_header "補足: 必須のパッケージの導入に失敗したら、残りを実行しない（apt、空白を含む場所）"
     setup_linux apt "sand box"
@@ -529,6 +558,7 @@ main() {
     lx27
     lx28_lx29
     lx30
+    lx31_lx32
     required_failure
 
     if [ "$ERR" -eq 0 ]; then

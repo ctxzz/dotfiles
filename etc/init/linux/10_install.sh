@@ -195,6 +195,14 @@ done
 for pkg in "${OPTIONAL[@]}"; do
     if is_missing "$pkg"; then missing_optional+=("$pkg"); fi
 done
+# GitHub CLI は、コマンドがあれば何もしない（mise など、ほかの方法で入れている場合もある）。
+# コマンドが無くても、パッケージが導入済みなら入れ直さない。install が更新になりうるためである
+GH_PKG="gh"
+if [ "$PM" = "pacman" ]; then GH_PKG="github-cli"; fi
+gh_state="command"
+if ! has "gh"; then
+    if is_missing "$GH_PKG"; then gh_state="missing"; else gh_state="package_only"; fi
+fi
 
 if [ "${#missing_required[@]}" -eq 0 ]; then
     e_success "Required packages: already installed"
@@ -216,22 +224,16 @@ else
 fi
 
 # GitHub CLI
-if ! has "gh"; then
+if [ "$gh_state" = "package_only" ]; then
+    e_warning "$GH_PKG は導入済みですが、gh コマンドが見つかりません。PATH を確認するか、パッケージを入れ直してください"
+elif [ "$gh_state" = "missing" ]; then
     e_header "Installing GitHub CLI..."
-    case "$PM" in
-        apt)
-            add_gh_apt_repo || exit 1
-            # 追加したリポジトリの一覧を取得する
-            LISTS_FRESH=0
-            install_pkgs gh || exit 1
-            ;;
-        dnf)
-            install_pkgs gh || exit 1
-            ;;
-        pacman)
-            install_pkgs github-cli || exit 1
-            ;;
-    esac
+    if [ "$PM" = "apt" ]; then
+        add_gh_apt_repo || exit 1
+        # 追加したリポジトリの一覧を取得する
+        LISTS_FRESH=0
+    fi
+    install_pkgs "$GH_PKG" || exit 1
     e_success "GitHub CLI installed"
 fi
 
