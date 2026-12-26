@@ -932,6 +932,128 @@ dh05() {
     check "ファイルが変わらない" has_content "$hooks" "mine"
 }
 
+dh07() {
+    e_header "DH-07: 追跡されていない hook のスクリプトを扱わない"
+    local before name hooks
+    setup_fixture
+    hooks="$FHOME/.claude/hooks"
+    before="$(run_make "$FIXTURE" "$FHOME" list-links)"
+    # コマンドを含む名前は、make が空白で分割しないよう、空白を使わずに書く
+    # shellcheck disable=SC2016
+    for name in extra.sh "a b.sh" '`pwd>BACKQUOTE`.sh' 'x$(pwd>DOLLAR).sh' 'y;pwd>SEMICOLON;.sh' \
+        "z';pwd>SQUOTE;'.sh" 'w";pwd>DQUOTE;".sh'; do
+        printf 'echo extra\n' > "$FIXTURE/claude/hooks/$name"
+    done
+    check "list-links の出力が変わらない" [ "$before" = "$(run_make "$FIXTURE" "$FHOME" list-links)" ]
+    make_target deploy
+    check "deploy の終了コード 0" [ "$RC" -eq 0 ]
+    check "配置されるのは $HOOK_NAME だけ" [ "$(list_tree "$hooks")" = "."$'\n'"./$HOOK_NAME" ]
+    ln -s "$FIXTURE/claude/hooks/extra.sh" "$hooks/extra.sh"
+    make_target clean
+    check "clean の終了コード 0" [ "$RC" -eq 0 ]
+    check "clean は一覧に無いリンクを消さない" [ "$(list_tree "$hooks")" = "."$'\n'"./extra.sh" ]
+    for name in BACKQUOTE DOLLAR SEMICOLON SQUOTE DQUOTE; do
+        check "ファイル名がコマンドとして実行されない: $name" \
+            [ -z "$(find "$FIXTURE" "$FHOME" -name "$name")" ]
+    done
+}
+
+dh08() {
+    e_header "DH-08: 追跡している hook のスクリプトが、すべて一覧にある"
+    local tracked listed
+    if [ ! -e "$DOTPATH/.git" ] || ! has git; then
+        test_skip "DH-08" ".git または git が無いため、追跡対象を確認できない"
+        return 0
+    fi
+    tracked="$(git -C "$DOTPATH" ls-files 'claude/hooks/*.sh' | LC_ALL=C sort)" || tracked=""
+    listed="$(run_make "$DOTPATH" /home-dir list-links | cut -f 3 \
+        | sed -n 's|^/home-dir/\.claude/hooks/|claude/hooks/|p' | LC_ALL=C sort)" || listed=""
+    if [ -n "$tracked" ] && [ "$tracked" = "$listed" ]; then
+        ok "追跡対象と CLAUDE_HOOKS が一致する"
+    else
+        ng "Makefile の CLAUDE_HOOKS に、claude/hooks/ のスクリプトを追加または削除してください"
+        diff <(printf '%s\n' "$tracked") <(printf '%s\n' "$listed") | e_indent
+    fi
+}
+
+# make_failing CMD TARGET: 引数に TARGET があるときだけ失敗し、ほかは本物を実行する CMD を
+# 新しいディレクトリ FAIL_BIN に置く
+FAIL_BIN=""
+make_failing() {
+    local real
+    real="$(command -v "$1")"
+    new_tmp_dir; FAIL_BIN="$NEW_DIR"
+    {
+        printf '#!/bin/bash\nTARGET=%q\nREAL=%q\n' "$2" "$real"
+        cat <<'STUB'
+for arg in "$@"; do
+    [ "$arg" != "$TARGET" ] || { echo "stub: failed: $arg" >&2; exit 1; }
+done
+exec "$REAL" "$@"
+STUB
+    } > "$FAIL_BIN/$1"
+    chmod +x "$FAIL_BIN/$1"
+}
+
+dh09() {
+    e_header "DH-09: リンクの作成や削除の失敗を、make の失敗として返す"
+    local name other
+    # settings.json は設定、aaa は最初の skill、sample は最後の skill
+    for name in settings.json skills/aaa skills/sample "hooks/$HOOK_NAME"; do
+        case "$name" in skills/sample) other="hooks/$HOOK_NAME" ;; *) other="skills/sample" ;; esac
+        setup_fixture
+        mkdir "$FIXTURE/claude/skills/aaa"
+        make_failing ln "$FHOME/.claude/$name"
+        PATH="$FAIL_BIN:$PATH" make_target deploy
+        check "deploy: $name のリンクに失敗すると、終了コードが 0 でない" [ "$RC" -ne 0 ]
+        check "deploy: $name の失敗を実際に起こした" contains "$OUT" "stub: failed: "
+        check "deploy: ほかのリンク（${other}）は張る" links_to "$FHOME/.claude/$other" "$FIXTURE/claude/$other"
+
+        make_target deploy
+        check "前提: 失敗しなければ終了コード 0" [ "$RC" -eq 0 ]
+        make_failing rm "$FHOME/.claude/$name"
+        PATH="$FAIL_BIN:$PATH" make_target clean
+        check "clean: $name の削除に失敗すると、終了コードが 0 でない" [ "$RC" -ne 0 ]
+        check "clean: ほかのリンク（${other}）は消す" is_absent "$FHOME/.claude/$other"
+    done
+
+    # 退避に失敗したら、元のファイルをリンクで上書きしない
+    setup_fixture
+    mkdir "$FHOME/.claude"
+    echo "mine" > "$FHOME/.claude/settings.json"
+    make_failing mv "$FHOME/.claude/settings.json"
+    PATH="$FAIL_BIN:$PATH" make_target deploy
+    check "deploy: 退避に失敗すると、終了コードが 0 でない" [ "$RC" -ne 0 ]
+    check "deploy: 退避できなかったファイルが残る" has_content "$FHOME/.claude/settings.json" "mine"
+}
+
+dh10() {
+    e_header "DH-10: make -i でも、~/.claude/hooks のリンク先に書き込まない"
+    local outside before target
+    test_require git "DH-10" || return 0
+    setup_fixture
+    commit_fixture || { ng "fixture を git に記録できない"; return; }
+    mkdir "$FHOME/.claude"
+    ln -s "$FIXTURE/claude/hooks" "$FHOME/.claude/hooks"
+    # 途中の失敗を無視して進んでも、保護が外れないこと
+    make_failing ln "$FHOME/.claude/skills/sample"
+    for target in deploy clean; do
+        PATH="$FAIL_BIN:$PATH" make_target -i "$target"
+        check "$target: リポジトリを指すとき、git status に差分が無い" fixture_is_clean
+        check "$target: スクリプトが通常のファイルのまま" is_repo_hook
+    done
+
+    new_tmp_dir; outside="$NEW_DIR"
+    echo "mine" > "$outside/$HOOK_NAME"
+    ln -sfn "$outside" "$FHOME/.claude/hooks"
+    before="$(list_tree "$outside")"
+    for target in deploy clean; do
+        PATH="$FAIL_BIN:$PATH" make_target -i "$target"
+        check "$target: 別の場所を指すとき、リンク先の一覧が変わらない" [ "$before" = "$(list_tree "$outside")" ]
+        check "$target: リンク先のファイルが変わらない" has_content "$outside/$HOOK_NAME" "mine"
+    done
+}
+
 # テストの実行
 main() {
     printf '一時 HOME: %s\n' "$TEST_HOME"
@@ -960,6 +1082,10 @@ main() {
     dh03
     dh04
     dh05
+    dh07
+    dh08
+    dh09
+    dh10
 
     # 自分自身を実行するテストは、入れ子の実行では行わない
     if [ -z "${DEPLOY_TEST_NESTED:-}" ]; then

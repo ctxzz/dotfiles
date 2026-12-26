@@ -23,14 +23,17 @@ NOT_DEPLOYED := .config .dockerignore .github .gitignore .gitmodules
 # Skills are linked per-directory for the same reason, and hook scripts per-file.
 CLAUDE_FILES  := CLAUDE.md settings.json ai.env
 CLAUDE_SKILLS := $(wildcard claude/skills/*/)
-CLAUDE_HOOKS  := $(wildcard claude/hooks/*.sh)
+# 追跡されていないファイルの名前がレシピに展開されるのを防ぐため、hook のスクリプトも
+# ワイルドカードでは決めない。追加したら、ここに書く（deploy_test.sh が食い違いを検出する）。
+CLAUDE_HOOKS  := claude/hooks/check-shell.sh
 
 # link SRC DST: replace DST with a symlink to SRC. A real file/dir already at DST
 # is moved aside to DST.bak.<timestamp> instead of being overwritten or, for a
-# directory, having the link created inside it.
+# directory, having the link created inside it. If it cannot be moved aside, link
+# fails and leaves it alone.
 LINK = link() { \
 	if [ -e "$$2" ] && [ ! -L "$$2" ]; then \
-		mv -v "$$2" "$$2.bak.$$(date +%Y%m%d%H%M%S)"; \
+		mv -v "$$2" "$$2.bak.$$(date +%Y%m%d%H%M%S)" || return 1; \
 	fi; \
 	ln -sfnv "$$1" "$$2"; \
 }
@@ -98,6 +101,8 @@ help:
 list:
 	@$(foreach val, $(DOTFILES), /bin/ls -dF $(val);)
 
+# Claude Code 関連のリンクは 1 つのシェルで扱う。途中の失敗が後続の成功で隠れないよう、
+# failed に記録し、残りを済ませてから失敗として終わる（clean も同じ）。
 deploy:
 	@echo '==> Start to deploy dotfiles to home directory.'
 	@echo ''
@@ -109,21 +114,23 @@ deploy:
 		echo '         README の「~/.claude の移行」を参照してください。' >&2; \
 	else \
 		mkdir -p "$(HOME)/.claude/skills" || exit 1; \
-		$(foreach f, $(CLAUDE_FILES), link "$(abspath claude/$(f))" "$(HOME)/.claude/$(f)";) \
+		failed=0; \
+		$(foreach f, $(CLAUDE_FILES), link "$(abspath claude/$(f))" "$(HOME)/.claude/$(f)" || failed=1;) \
 		$(foreach d, $(CLAUDE_SKILLS), \
 			name=$(notdir $(patsubst %/,%,$(d))); \
 			if [ -e "$(HOME)/.claude/skills/$$name" ] && [ ! -L "$(HOME)/.claude/skills/$$name" ]; then \
 				echo "skip (coexists with global skill): $$name"; \
 			else \
-				ln -sfnv "$(abspath $(d))" "$(HOME)/.claude/skills/$$name"; \
+				ln -sfnv "$(abspath $(d))" "$(HOME)/.claude/skills/$$name" || failed=1; \
 			fi;) \
 		if claude_hooks_unsafe; then \
 			echo '         hook のスクリプトのリンクは更新しません。' >&2; \
 			echo '         実ディレクトリに変えてから、make deploy をやり直してください。' >&2; \
 		else \
 			mkdir -p "$(HOME)/.claude/hooks" || exit 1; \
-			$(foreach h, $(CLAUDE_HOOKS), link "$(abspath $(h))" "$(HOME)/.claude/hooks/$(notdir $(h))";) \
+			$(foreach h, $(CLAUDE_HOOKS), link "$(abspath $(h))" "$(HOME)/.claude/hooks/$(notdir $(h))" || failed=1;) \
 		fi; \
+		[ "$$failed" -eq 0 ] || { echo 'error: Claude Code 関連のリンクの一部を張れませんでした。' >&2; exit 1; }; \
 	fi
 	@echo ''
 	@# nvim config lives under ~/.config, which is excluded from DOTFILES
@@ -194,13 +201,15 @@ clean:
 	if claude_unsafe; then \
 		echo '         Claude Code の設定と skill のリンクは削除しません。' >&2; \
 	else \
-		$(foreach f, $(CLAUDE_FILES), unlink_own "$(HOME)/.claude/$(f)";) \
-		$(foreach d, $(CLAUDE_SKILLS), unlink_own "$(HOME)/.claude/skills/$(notdir $(patsubst %/,%,$(d)))";) \
+		failed=0; \
+		$(foreach f, $(CLAUDE_FILES), unlink_own "$(HOME)/.claude/$(f)" || failed=1;) \
+		$(foreach d, $(CLAUDE_SKILLS), unlink_own "$(HOME)/.claude/skills/$(notdir $(patsubst %/,%,$(d)))" || failed=1;) \
 		if claude_hooks_unsafe; then \
 			echo '         hook のスクリプトのリンクは削除しません。' >&2; \
 		else \
-			:; $(foreach h, $(CLAUDE_HOOKS), unlink_own "$(HOME)/.claude/hooks/$(notdir $(h))";) \
+			$(foreach h, $(CLAUDE_HOOKS), unlink_own "$(HOME)/.claude/hooks/$(notdir $(h))" || failed=1;) \
 		fi; \
+		[ "$$failed" -eq 0 ] || { echo 'error: Claude Code 関連のリンクの一部を削除できませんでした。' >&2; exit 1; }; \
 	fi
 	@$(UNLINK); unlink_own "$(HOME)/.config/nvim"
 
