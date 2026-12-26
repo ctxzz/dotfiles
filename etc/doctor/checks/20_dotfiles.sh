@@ -24,11 +24,27 @@ dotfiles_claude_home() {
     esac
 }
 
+# DOT-08: ~/.claude/hooks の状態。引数は claude_hooks_state の結果
+# 無いときは、hook のリンクの判定（DOT-03）が make deploy を案内する。
+dotfiles_claude_hooks() {
+    local title
+    case "$1" in
+        dir) doc_pass "~/.claude/hooks" "実ディレクトリ"; return 0 ;;
+        absent) return 0 ;;
+        link) title="~/.claude/hooks がリンクです" ;;
+        *) title="~/.claude/hooks がディレクトリではありません" ;;
+    esac
+    doc_warn "$title" "" \
+        "この状態では hook のスクリプトが配置されず、Claude Code の hook は何も実行しません。実ディレクトリに変えてから make deploy を実行してください"
+}
+
 # DOT-02, DOT-03
-# 引数は claude_home_state の結果。inside と broken では make deploy が ~/.claude/ 配下の
-# リンクを張らないため、その判定（と DOT-04）を 1 件の SKIP にまとめる。
+# 引数は claude_home_state と claude_hooks_state の結果。
+# inside と broken では make deploy が ~/.claude/ 配下のリンクを張らないため、その判定
+# （と DOT-04、DOT-08）を 1 件の SKIP にまとめる。
+# ~/.claude/hooks がリンクなどのときも hook のリンクは張られないため、DOT-08 だけで報告する。
 dotfiles_links() {
-    local claude_state="$1" links rc=0 kind src dst state shown total=0 ok=0 fails=0 skill_conflicts=0
+    local claude_state="$1" hooks_state="$2" links rc=0 kind src dst state shown total=0 ok=0 fails=0 skill_conflicts=0
     links="$(make -s --no-print-directory -C "$DOTPATH" list-links 2>/dev/null)" || rc=$?
     if [ "$rc" -ne 0 ] || [ -z "$links" ]; then
         doc_fail "リンク対象の一覧を取得できません（make list-links）" "" "make が必要です"
@@ -39,6 +55,9 @@ dotfiles_links() {
     while IFS=$'\t' read -r kind src dst; do
         case "$claude_state:$dst" in
             "inside:$HOME/.claude/"*|"broken:$HOME/.claude/"*) continue ;;
+        esac
+        case "$hooks_state:$dst" in
+            "link:$HOME/.claude/hooks/"*|"other:$HOME/.claude/hooks/"*) continue ;;
         esac
         total=$((total + 1))
         shown="$(doc_tilde "$dst")"
@@ -138,16 +157,20 @@ dotfiles_repo_info() {
 }
 
 check_dotfiles() {
-    local claude_state
+    local claude_state hooks_state
     if is_win; then
         doc_skip "リンク" "Windows ネイティブの deploy は未対応"
     else
         claude_state="$(claude_home_state "$HOME/.claude" "$DOTPATH")"
         dotfiles_claude_home "$claude_state"
-        dotfiles_links "$claude_state"
+        hooks_state="$(claude_hooks_state "$HOME/.claude/hooks")"
+        dotfiles_links "$claude_state" "$hooks_state"
         case "$claude_state" in
             inside|broken) doc_skip "~/.claude/ 配下のリンク" "~/.claude の状態を先に解消してください" ;;
-            *) dotfiles_skills_dir ;;
+            *)
+                dotfiles_skills_dir
+                dotfiles_claude_hooks "$hooks_state"
+                ;;
         esac
     fi
 

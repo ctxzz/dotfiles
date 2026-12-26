@@ -32,6 +32,31 @@ sys.exit(0 if isinstance(d,dict) else 1)' "$file" || rc=$?
     fi
 }
 
+# CLD-06
+# Linux の sandbox は bubblewrap（bwrap）と socat を使う。PATH に無いことだけでは
+# sandbox が無効とは断定できないため、確認を促すだけにする。
+claude_sandbox() {
+    local cmd missing=""
+    if ! is_linux; then
+        doc_skip "sandbox が使うコマンド" "Linux でだけ確認します"
+        return 0
+    fi
+    if ! has claude; then
+        doc_skip "sandbox が使うコマンド" "claude がありません"
+        return 0
+    fi
+    for cmd in bwrap socat; do
+        has "$cmd" || missing="$missing $cmd"
+    done
+    if [ -z "$missing" ]; then
+        doc_pass "sandbox が使うコマンド" "bwrap, socat"
+    else
+        # 引用符なしで単語に分割する（コマンド名に空白は含まれない）
+        doc_warn "sandbox の OS レベルの制限が動いていない可能性があります" "${missing# } がありません" \
+            "Claude Code の /sandbox で状態を確認してください。$(doc_install_hint $missing)"
+    fi
+}
+
 check_claude() {
     local cmd missing=""
 
@@ -72,4 +97,6 @@ check_claude() {
     else
         doc_info "~/.claude/settings.local.json" "なし"
     fi
+
+    claude_sandbox
 }
