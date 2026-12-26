@@ -531,7 +531,7 @@ macOS と、`claude` が無い環境では SKIP とする。
 | ST-04 | `permissions.deny` に、基準時点の規則がすべてある（`Write(...)` の 3 件は `Edit(...)` に読み替える）。`Write(` で始まる規則がどこにも無い |
 | ST-05 | `sandbox.enabled` が `true`、`sandbox.allowUnsandboxedCommands` が `false`、`sandbox.autoAllowBashIfSandboxed` が未設定か `false` |
 | ST-06 | `sandbox` 全体が、基準時点と完全に一致する（`jq -S` で整形して比べる） |
-| ST-07 | `gen-image` と `review-image` の `SKILL.md` にある `op run` で始まる行（先頭の「! 」は除いて比べる）が、どれもテストの中に書いた決まった書き出し（`op run --env-file=$HOME/.claude/ai.env -- python3 -I <スクリプトのパス>` と空白）で始まる。`\` で終わる `op run` の行が無い。`op run` で始まる行は、`gen-image` が 3 件、`review-image` が 2 件である |
+| ST-07 | `gen-image` と `review-image` の `SKILL.md` にある `op run` で始まる行（先頭の「! 」は除いて比べる）が、どれもテストの中に書いた決まった書き出し（`op run --env-file=$HOME/.claude/ai.env -- python3 -I <スクリプトのパス>` と空白）で始まる。`\` で終わる `op run` の行が無い。`op run` で始まる行は、`gen-image` が 3 件、`review-image` が 2 件である。どの行にも、二重引用符と `$ARGUMENTS` が無い |
 | ST-08 | `permissions` のキーが `allow`、`ask`、`deny` の 3 つだけである。`defaultMode` や `additionalDirectories` が足されると失敗する |
 | ST-09 | allow、ask、deny のどこにも、`op run` を含む Bash の規則が無い |
 
@@ -820,3 +820,13 @@ Claude Code の「!」で実行したコマンドは sandbox の外で動き、`
 ふだんの場所（`~/.local/state/nvim/nvim.log`）に書けなければ、現在のディレクトリの `nvim.log` を使う。
 したがって、sandbox の外でも、`~/.local/state/nvim/` が無ければ doctor の実行で作られうる。
 `NVIM_LOG_FILE=/dev/null` は、ファイルを残さずに Neovim を起動する方法として、Neovim の文書（`starting.txt`）に載っている。
+
+### 11.7 PR #77 への追加の依頼（`cd4dbfc` に対して）
+
+| 指摘 | 対応 |
+|---|---|
+| 利用者が「!」で実行するコマンドは、sandbox も権限規則も通らない。依頼文やパスに `$(...)` やバッククォートが含まれ、二重引用符のまま示されると、利用者の権限で実行される | 2 つの `SKILL.md` で、Claude が埋める値をいつも単一引用符で囲むことにした。改行を含む値ではコマンドを示さない。示す前に、単一引用符の外が固定の部分とオプション名だけであることを確かめる |
+| 例の `"$ARGUMENTS"` は skill の読み込み時に置き換わり、利用者の入力が引用符の外に出ることがある | `'<prompt>'` に変えた。ST-07 で、例に二重引用符と `$ARGUMENTS` が無いことを確かめる |
+
+`--backend` と `-m` の値も、Claude が埋めるので単一引用符で囲んだ。
+`$ARGUMENTS` が無い skill では、Claude Code が引数を末尾に `ARGUMENTS: <値>` として加えるので（`skills` のページ）、gen-image にも利用者の依頼文は渡る。

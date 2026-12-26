@@ -219,6 +219,8 @@ op_run_lines() {
 
 # skill_examples_ok SKILL SCRIPT COUNT
 # 利用者がそのまま貼り付けて実行するので、1 行で完結し、python3 には -I を付ける。
+# sandbox の外で実行されるので、埋める値はいつも単一引用符で囲む。二重引用符と、skill の読み込み時に
+# 利用者の入力に置き換わる $ARGUMENTS は、例に書かない。
 # 「op run」で始まらなくなった例は上の抽出から漏れるため、件数（COUNT）も確かめる。
 # shellcheck disable=SC2329
 skill_examples_ok() {
@@ -228,9 +230,10 @@ skill_examples_ok() {
         count=$((count + 1))
         case "$line" in
             *\\) ;;
+            *\"*|*ARGUMENTS*) ;;
             "$prefix"?*) continue ;;
         esac
-        printf '決まった書き出しと一致しない行: %s\n' "$line" | e_indent
+        printf '決まった形ではない行: %s\n' "$line" | e_indent
         bad=1
     done < <(op_run_lines "$1")
     if [ "$count" -ne "$3" ]; then
@@ -270,8 +273,8 @@ check "sandbox が期待する内容と完全に一致する" same_sandbox
 
 # コマンド例を増減するときは、末尾の件数も変える
 e_header "ST-07: SKILL.md の op run のコマンド例"
-check "gen-image のコマンド例がすべて決まった書き出しで始まる" skill_examples_ok gen-image gen_image.py 3
-check "review-image のコマンド例がすべて決まった書き出しで始まる" skill_examples_ok review-image describe_image.py 2
+check "gen-image のコマンド例がすべて決まった形である" skill_examples_ok gen-image gen_image.py 3
+check "review-image のコマンド例がすべて決まった形である" skill_examples_ok review-image describe_image.py 2
 
 # defaultMode や additionalDirectories のように、許可の範囲を変えるキーが足されたら気付けるようにする。
 # 意図して足すときは、この一覧も同じ PR で変える

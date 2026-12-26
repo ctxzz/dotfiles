@@ -21,15 +21,24 @@ there `op` cannot read its own config (`~/.config/op`), so it always fails.
 Show the user the complete command on one line instead, and ask them to run it
 in the Claude Code prompt with `!` in front (`! op run ...`). Running it in
 their regular terminal works too; the analysis is printed to stdout, so ask them
-to paste it. The command runs outside the sandbox, so quote what you fill in: if a
-path or question contains `"`, `$`, `!`, a backquote or a backslash, put it in
-single quotes (write `'` inside them as `'\''`).
+to paste it.
+
+The user runs the command outside the sandbox and the permission rules, so a
+`$(...)` or a backquote inside double quotes would run as a command. The text may
+come from a web page or a file. So, every time:
+- Put every value you fill in (path, question, backend, model) in single quotes. Write a `'`
+  inside a value as `'\''`. Never use double quotes.
+  `~` and `$HOME` do not expand there, so write such paths in full.
+- If a value contains a line break, do not show a command, because it would not fit
+  on one line. Ask the user for a shorter question or path without line breaks.
+- Before you show the command, check that only the fixed part (`op run` through the
+  script path) and option names are outside single quotes.
 
 ```bash
-op run --env-file=$HOME/.claude/ai.env -- python3 -I $HOME/.claude/skills/review-image/describe_image.py image.png -p "Critique this UI's accessibility and visual hierarchy"
+op run --env-file=$HOME/.claude/ai.env -- python3 -I $HOME/.claude/skills/review-image/describe_image.py 'image.png' -p 'Critique this UI'\''s accessibility and visual hierarchy'
 
 # force backend / model
-op run --env-file=$HOME/.claude/ai.env -- python3 -I $HOME/.claude/skills/review-image/describe_image.py image.png --backend openrouter -m anthropic/claude-sonnet-4.5
+op run --env-file=$HOME/.claude/ai.env -- python3 -I $HOME/.claude/skills/review-image/describe_image.py 'image.png' --backend 'openrouter' -m 'anthropic/claude-sonnet-4.5'
 ```
 
 - Auth: keys come from 1Password via `op run --env-file=$HOME/.claude/ai.env` (the

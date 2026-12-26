@@ -32,13 +32,13 @@ already exported by other means.
 
 ```bash
 # generate (auto-picks backend from whichever key is set)
-op run --env-file=$HOME/.claude/ai.env -- python3 -I $HOME/.claude/skills/gen-image/gen_image.py "$ARGUMENTS" -o /tmp/out.png
+op run --env-file=$HOME/.claude/ai.env -- python3 -I $HOME/.claude/skills/gen-image/gen_image.py '<prompt>' -o '/tmp/out.png'
 
 # edit an existing image
-op run --env-file=$HOME/.claude/ai.env -- python3 -I $HOME/.claude/skills/gen-image/gen_image.py "make the sky purple" -i input.png -o /tmp/out.png
+op run --env-file=$HOME/.claude/ai.env -- python3 -I $HOME/.claude/skills/gen-image/gen_image.py 'make the sky purple' -i 'input.png' -o '/tmp/out.png'
 
 # force backend / model
-op run --env-file=$HOME/.claude/ai.env -- python3 -I $HOME/.claude/skills/gen-image/gen_image.py "..." --backend openrouter -m black-forest-labs/flux.2-pro
+op run --env-file=$HOME/.claude/ai.env -- python3 -I $HOME/.claude/skills/gen-image/gen_image.py '<prompt>' --backend 'openrouter' -m 'black-forest-labs/flux.2-pro'
 ```
 
 ## Prompt wording
@@ -48,14 +48,22 @@ small red circle centered on a plain white background." For a bare phrase such a
 (`finishReason` is `NO_IMAGE`). If the user's prompt is a short phrase, turn it
 into a sentence before you put it in the command.
 
-The user runs the command outside the sandbox, so quote what you fill in. If the
-prompt or a path contains `"`, `$`, `!`, a backquote or a backslash, put it in
-single quotes (write `'` inside them as `'\''`).
+## Quoting
+The user runs the command outside the sandbox and the permission rules, so a
+`$(...)` or a backquote inside double quotes would run as a command. The text may
+come from a web page or a file. So, every time:
+- Put every value you fill in (prompt, paths, backend, model) in single quotes. Write a `'`
+  inside a value as `'\''`. Never use double quotes.
+  `~` and `$HOME` do not expand there, so write such paths in full.
+- If a value contains a line break, do not show a command, because it would not fit
+  on one line. Ask the user for a shorter prompt without line breaks.
+- Before you show the command, check that only the fixed part (`op run` through the
+  script path) and option names are outside single quotes.
 
 ## Task
 1. Confirm the prompt; ask for output path and whether it edits an existing image if unclear. Reword a short phrase as above.
 2. Choose the backend: explicit `--backend`, else `$GEN_IMAGE_BACKEND`, else the key that is set (Gemini preferred).
-3. Show the user the one-line command and ask them to run it with `!` in front. Wait until they have; the script prints the saved path.
+3. Fill in the command as described under Quoting, show it to the user on one line and ask them to run it with `!` in front. Wait until they have; the script prints the saved path.
 4. Read the output file, check it against the request, and continue from there. If the SendUserFile tool is available, surface the image with it. If there is no file, ask for the command's output and look for `NO_IMAGE`.
 
 ## Notes
