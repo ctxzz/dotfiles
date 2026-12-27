@@ -891,6 +891,24 @@ unit29() {
         check "clean: 残りはすべて消す" cleaned_except "$name"
     done
 
+    # リンク先を読み取れないものを、ほかのリンクとみなして飛ばさない
+    for name in .bash_profile .zsh .claude/settings.json .config/nvim; do
+        setup_fixture
+        make_target deploy
+        make_failing readlink "$FHOME/$name"
+        make_rm_stub
+        PATH="$FAIL_BIN:$PATH" make_stubbed "$FIXTURE" "$FHOME" clean
+        check "clean: $name の readlink に失敗すると、終了コードが 0 でない" [ "$RC" -ne 0 ]
+        check "clean: 読み取れなかった対象が出る" contains "$OUT" "error: リンク先を読み取れません: $FHOME/$name"
+        check "clean: 残りはすべて消す" cleaned_except "$name"
+        PATH="$FAIL_BIN:$PATH" make_stubbed "$FIXTURE" "$FHOME" uninstall
+        check "uninstall: 終了コードが 0 でない" [ "$RC" -ne 0 ]
+        check "uninstall: リポジトリの削除に進まない" [ ! -s "$RM_LOG" ]
+    done
+    # 例外：make -i は clean の失敗を無視するので、保護の確認を通れば、削除に進む
+    PATH="$FAIL_BIN:$PATH" make_stubbed "$FIXTURE" "$FHOME" -i uninstall
+    check "make -i uninstall: clean の失敗では止まらない" [ "$(cat "$RM_LOG")" = "-rf|--|$FIXTURE" ]
+
     # make -i でも、残りを済ませることは変わらない
     setup_fixture
     make_failing ln "$FHOME/.zsh"

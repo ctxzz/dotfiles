@@ -79,10 +79,13 @@ LINK = link() { \
 }
 
 # unlink DST: remove DST only if it is a symlink pointing into this repo, so
-# clean never touches real files or links owned by something else.
+# clean never touches real files or links owned by something else. If the link
+# cannot be read, fail instead of taking it for someone else's.
 UNLINK = unlink_own() { \
 	if [ -L "$$1" ]; then \
-		case "$$(readlink "$$1")" in \
+		target="$$(readlink "$$1")" \
+			|| { echo "error: リンク先を読み取れません: $$1" >&2; return 1; }; \
+		case "$$target" in \
 			"$(DOTPATH)"/*) rm -v "$$1" ;; \
 			*) echo "skip (not linked to $(DOTPATH)): $$1" ;; \
 		esac; \
