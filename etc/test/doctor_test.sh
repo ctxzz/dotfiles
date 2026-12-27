@@ -1146,7 +1146,8 @@ unit44() {
     expect_rc 0 "WARN だけでは失敗にならない"
     expect_out "! FPATH.*Cellar/zsh/0.0.1/share/zsh/functions" "消えた場所を示す"
     reject_out "Cellar/zsh/0.0.2" "存在する場所は示さない"
-    expect_out "→ .*ターミナル.*tmux.*開き直してください" "開き直すよう案内する"
+    expect_out "→ .*可能性があります。ターミナルを開き直してください.*tmux" "原因を断定せずに、開き直すよう案内する"
+    expect_out "→ .*解消しない場合は.*~/.zprofile" "開き直しても解消しない場合の確認先を示す"
     if [ ! -e "$cellar/0.0.1" ]; then
         ok "doctor は、消えた場所を作らない"
     else
