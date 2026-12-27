@@ -746,29 +746,90 @@ unit25() {
     check "リポジトリが変わらない" [ "$repo_before" = "$repo_after" ]
 }
 
-# skill_mismatch TRACKED LISTED: 追跡している skill と CLAUDE_SKILLS の食い違いを、直し方で示す。
-# 引数は、並べ替えた 1 行 1 件の一覧。食い違いが無ければ何も出力しない
-skill_mismatch() {
-    LC_ALL=C comm -23 <(printf '%s\n' "$1") <(printf '%s\n' "$2") | sed 's/^/追加する: /'
-    LC_ALL=C comm -13 <(printf '%s\n' "$1") <(printf '%s\n' "$2") | sed 's/^/消す: /'
+# tracked_problems REPO DIR: 追跡している skill（DIR が claude/skills）か hook のスクリプト
+# （claude/hooks）と、Makefile の一覧との食い違いを、直し方で示す。問題が無ければ 0 を返す。
+# Makefile の一覧に書けるよう、名前は英小文字、数字、ハイフンだけ（hook は末尾に .sh）に限る。
+# Git は日本語などを含むパスを引用して出力するので、-z で取り出す。
+tracked_problems() {
+    local repo="$1" dir="$2" var file path name tracked="" listed="" bad=0
+    new_tmp_dir; file="$NEW_DIR/tracked"
+    case "$dir" in claude/skills) var=CLAUDE_SKILLS ;; *) var=CLAUDE_HOOKS ;; esac
+    if ! fixture_git_in "$repo" ls-files -z -- "$dir" > "$file"; then
+        echo "git ls-files に失敗しました"
+        return 1
+    fi
+    while IFS= read -r -d '' path; do
+        name="${path#"$dir"/}"
+        case "$dir:$name" in
+            claude/skills:*/*) name="${name%%/*}" ;;
+            claude/hooks:*.sh) ;;
+            *) continue ;;
+        esac
+        case "${name%.sh}" in
+            ""|*[!abcdefghijklmnopqrstuvwxyz0123456789-]*)
+                printf '名前に使えるのは英小文字、数字、ハイフンだけです: %s\n' "$dir/$name"
+                bad=1 ;;
+            *) tracked="$tracked$name"$'\n' ;;
+        esac
+    done < "$file"
+    if ! listed="$(run_make "$repo" /home-dir list-links)"; then
+        echo "make list-links に失敗しました"
+        return 1
+    fi
+    printf '%s' "$tracked" | LC_ALL=C sort -u > "$file.tracked"
+    printf '%s\n' "$listed" | cut -f 3 | sed -n "s|^/home-dir/\.$dir/||p" | LC_ALL=C sort > "$file.listed"
+    [ -s "$file.tracked" ] || { echo "追跡しているものが $dir にありません"; bad=1; }
+    if ! cmp -s "$file.tracked" "$file.listed"; then
+        LC_ALL=C comm -23 "$file.tracked" "$file.listed" | sed "s/^/$var に追加する: /"
+        LC_ALL=C comm -13 "$file.tracked" "$file.listed" | sed "s/^/$var から消す: /"
+        bad=1
+    fi
+    return "$bad"
 }
+
+# check_tracked DIR LABEL: 実リポジトリを tracked_problems で調べる
+check_tracked() {
+    local problems
+    if [ ! -e "$DOTPATH/.git" ] || ! has git; then
+        test_skip "$2" ".git または git が無いため、追跡対象を確認できない"
+        return 0
+    fi
+    if problems="$(tracked_problems "$DOTPATH" "$1")"; then
+        ok "追跡対象と Makefile の一覧が一致する: $1"
+    else
+        ng "追跡している $1 と、Makefile の一覧が一致しません"
+        printf '%s\n' "$problems" | e_indent
+    fi
+}
+
+# found_problem NAME: 直前の tracked_problems が、NAME を示して失敗した
+# shellcheck disable=SC2329
+found_problem() { [ "$RC" -eq 1 ] && contains "$OUT" "$1"; }
 
 unit26() {
     e_header "D-12: 追跡している skill が、すべて一覧にある"
-    local tracked listed
-    if [ ! -e "$DOTPATH/.git" ] || ! has git; then
-        test_skip "D-12" ".git または git が無いため、追跡対象を確認できない"
-        return 0
-    fi
-    tracked="$(git -C "$DOTPATH" ls-files claude/skills | sed -n 's|^claude/skills/\([^/]*\)/.*|\1|p' \
-        | LC_ALL=C sort -u)" || tracked=""
-    listed="$(list_skills "$DOTPATH" | LC_ALL=C sort)" || listed=""
-    if [ -n "$tracked" ] && [ "$tracked" = "$listed" ]; then
-        ok "追跡対象と CLAUDE_SKILLS が一致する"
-    else
-        ng "Makefile の CLAUDE_SKILLS が、追跡している claude/skills/ のディレクトリと一致しません"
-        skill_mismatch "$tracked" "$listed" | e_indent
-    fi
+    local name
+    check_tracked claude/skills "D-12"
+
+    # 検査そのものの確認。使い捨てのリポジトリに、一覧に無いものを追跡として加える
+    test_require git "D-12 の検査の確認" || return 0
+    for name in new-skill 日本語 "my skill" 'q"uote'; do
+        setup_fixture
+        commit_fixture || { ng "fixture を git に記録できない"; return; }
+        OUT="$(tracked_problems "$FIXTURE" claude/skills)" || true
+        check "前提: 加える前は食い違いが無い" [ -z "$OUT" ]
+        if ! mkdir "$FIXTURE/claude/skills/$name" || ! echo x > "$FIXTURE/claude/skills/$name/SKILL.md" \
+            || ! echo x > "$FIXTURE/claude/hooks/$name.sh" || ! fixture_git add -A; then
+            ng "一覧に無いものを追跡に加えられない: $name"
+            continue
+        fi
+        RC=0; OUT="$(tracked_problems "$FIXTURE" claude/skills)" || RC=$?
+        check "skill の食い違いを、名前を示して見つける: $name" found_problem "$name"
+        RC=0; OUT="$(tracked_problems "$FIXTURE" claude/hooks)" || RC=$?
+        check "hook の食い違いを、名前を示して見つける: $name.sh" found_problem "$name.sh"
+    done
+    RC=0; OUT="$(tracked_problems "$FHOME" claude/skills 2>/dev/null)" || RC=$?
+    check "git ls-files の失敗を、一致とみなさない" [ "$RC:$OUT" = "1:git ls-files に失敗しました" ]
 }
 
 # add_doctor: fixture に、doctor とそれが読み込むファイルを写す
@@ -1194,9 +1255,13 @@ unit35() {
 HOOK_NAME="check-shell.sh"
 
 # commit_fixture: fixture の今の内容を git に記録する。以後の変更を fixture_is_clean で調べる
+fixture_git_in() {
+    local repo="$1"; shift
+    env -i PATH="$PATH" HOME="$TEST_HOME" GIT_CONFIG_NOSYSTEM=1 \
+        git -C "$repo" -c user.name=test -c user.email=test@example.invalid "$@"
+}
 fixture_git() {
-    env -i PATH="$PATH" HOME="$(dirname "$FIXTURE")" GIT_CONFIG_NOSYSTEM=1 \
-        git -C "$FIXTURE" -c user.name=test -c user.email=test@example.invalid "$@"
+    fixture_git_in "$FIXTURE" "$@"
 }
 commit_fixture() {
     fixture_git init -q && fixture_git add -A && fixture_git commit -q -m fixture
@@ -1401,20 +1466,7 @@ dh07() {
 
 dh08() {
     e_header "DH-08: 追跡している hook のスクリプトが、すべて一覧にある"
-    local tracked listed
-    if [ ! -e "$DOTPATH/.git" ] || ! has git; then
-        test_skip "DH-08" ".git または git が無いため、追跡対象を確認できない"
-        return 0
-    fi
-    tracked="$(git -C "$DOTPATH" ls-files 'claude/hooks/*.sh' | LC_ALL=C sort)" || tracked=""
-    listed="$(run_make "$DOTPATH" /home-dir list-links | cut -f 3 \
-        | sed -n 's|^/home-dir/\.claude/hooks/|claude/hooks/|p' | LC_ALL=C sort)" || listed=""
-    if [ -n "$tracked" ] && [ "$tracked" = "$listed" ]; then
-        ok "追跡対象と CLAUDE_HOOKS が一致する"
-    else
-        ng "Makefile の CLAUDE_HOOKS に、claude/hooks/ のスクリプトを追加または削除してください"
-        diff <(printf '%s\n' "$tracked") <(printf '%s\n' "$listed") | e_indent
-    fi
+    check_tracked claude/hooks "DH-08"
 }
 
 # make_failing CMD TARGET: 引数に TARGET があるときだけ失敗し、ほかは本物を実行する CMD を
