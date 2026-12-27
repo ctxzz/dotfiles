@@ -200,6 +200,9 @@ zsh -lc 'env | grep "^FPATH="'
   the `make clean` step still runs, so links such as `~/.zshrc` are removed; the
   repo, the Claude Code state and the `~/.claude` link are kept, and `make deploy`
   restores the links.
+- Every target refuses to run, changing nothing, if the repo path or `$HOME` is empty
+  or contains a single or double quote, a backquote, `$`, a backslash or a newline.
+  Spaces and non-ASCII characters are fine.
 - If a link cannot be created or removed, `deploy` and `clean` still process the rest
   and then fail (non-zero exit status).
 - If `~/.claude` points into the repo or is broken, `deploy` and `clean` print a

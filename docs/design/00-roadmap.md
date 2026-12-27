@@ -141,10 +141,11 @@ Actions は SHA 固定、権限は `contents: read`、Dependabot が Actions と
 | D-1 | 中 | 【解消済み：`03a-deploy-targets.md`】`.dockerignore` `.github` `.gitignore` が `$HOME` にリンクされる。`EXCLUSIONS` には存在しない `.travis.yml` `.cursor` が残っている | `Makefile` 2–4 行目。一時 `HOME` での `make deploy` で確認 |
 | D-2 | 低 | `make uninstall` が確認なしで `rm -rf $(DOTPATH)` を実行する | `Makefile` 104–105 行目 |
 | D-3 | 低 | リンク一覧の定義が Makefile とテストに重複している | `Makefile` 10–11 行目、`etc/test/deploy_test.sh` 121 行目 |
-| D-4 | 中 | 【一部解消：`deploy` `clean` `uninstall` については PR #66 で解消（`03a-deploy-targets.md` 3.9 節）。リポジトリの場所に空白を含む場合の、ほかのレシピは D-7 で解消。`make init` などが呼ぶスクリプトの中は、すべての経路を確かめてはいない】`$HOME` に空白を含むと `make deploy` が失敗し、リンクが作業ディレクトリ側に作られる | `Makefile` の `LINK` と `deploy` のレシピで `$(HOME)` が引用符なしで展開される。一時ディレクトリで確認 |
+| D-4 | 中 | 【一部解消：`deploy` `clean` `uninstall` については PR #66 で解消（`03a-deploy-targets.md` 3.9 節）。リポジトリの場所に空白を含む場合の、ほかのレシピは D-7 で解消。引用符など、対応できない文字を含むパスは、`Makefile` の読み込みの段階で拒否する（D-8）。`make init` などが呼ぶスクリプトの中は、すべての経路を確かめてはいない】`$HOME` に空白を含むと `make deploy` が失敗し、リンクが作業ディレクトリ側に作られる | `Makefile` の `LINK` と `deploy` のレシピで `$(HOME)` が引用符なしで展開される。一時ディレクトリで確認 |
 | D-5 | 中 | 【解消済み：`03a-deploy-targets.md` 10 章】`CLAUDE_SKILLS` をワイルドカードで決めているため、追跡していない `claude/skills/` のディレクトリの名前がレシピに展開される。空白で分割されたり、シェルの構文として実行されたりする（PR #75 のレビューで、同じ作りだった `CLAUDE_HOOKS` について判明） | `Makefile` の `CLAUDE_SKILLS` |
 | D-6 | 中 | 【解消済み：`03a-deploy-targets.md` 10 章】`make deploy` と `make clean` で、`DOTFILES` の途中のリンクの作成や削除に失敗しても、最後のものが成功すれば `make` が続く。Claude 関連のリンクは PR #75 で解消した | `Makefile` の `deploy`、`clean` |
 | D-7 | 中 | 【解消済み：`03a-deploy-targets.md` 10.5 節】リポジトリの場所に空白を含むと、`make doctor` `make doctor-verbose` `make test` `make lint-fix` `make test-container` `make test-container-full` が動かない（D-4 の残り。PR #79 のテストで判明） | `Makefile` のレシピが `$(DOTPATH)` を引用符なしで展開する |
+| D-8 | 高 | 【解消済み：`03a-deploy-targets.md` 10.6 節】リポジトリの場所や `HOME` に引用符などを含むと、`make uninstall` の保護の確認と削除が別のパスを指す。保護をすり抜けたり、別のディレクトリを削除の対象にしたりする（PR #79 の Codex のレビューで判明） | `Makefile` の `uninstall` が、確認では単一引用符、削除では二重引用符でパスを囲む |
 
 ### 2.4 セキュリティ
 
