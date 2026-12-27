@@ -2,12 +2,14 @@ DOTPATH    := $(realpath $(dir $(lastword $(MAKEFILE_LIST))))
 
 # レシピは DOTPATH と HOME を引用符で囲んで /bin/sh に渡す。引用符の中でも特別な意味を持つ
 # 文字があると、別のパスとして解釈され、uninstall が確認した場所と違う場所を削除しうる。
+# タブは、list-links の列の区切りと区別できない。
 # そこで、読み込みの段階で拒否する。$(error) は make -i でも make -n でも無視されない。
 # 空白、日本語、ほかの記号は、引用符の中でそのままの文字になるので拒否しない。
 #
 # 文字を変数に書くときの注意：
 # - $ は $$ と書く。
 # - 行末の \ は行の継続になるので、空の変数を後ろに置く。
+# - 値の前後の空白は捨てられるので、タブは空の変数で挟む。
 # - 改行は、空行 2 つの define で作る（最後の改行は値に含まれない）。
 # - 環境変数とコマンドラインの HOME は、参照するたびに中の $ が展開される。$(value) で、
 #   展開する前の値を調べる（$(HOME) では $ が消え、$(shell ...) なら実行される）。
@@ -17,6 +19,7 @@ DQUOTE    := "
 BACKQUOTE := `
 DOLLAR    := $$
 BACKSLASH := \$(EMPTY)
+TAB       := $(EMPTY)	$(EMPTY)
 define NEWLINE
 
 
@@ -29,10 +32,11 @@ unsafe_chars = $(strip \
 	$(if $(findstring $(BACKQUOTE),$(value $(1))),バッククォート) \
 	$(if $(findstring $(DOLLAR),$(value $(1))),ドル記号) \
 	$(if $(findstring $(BACKSLASH),$(value $(1))),バックスラッシュ) \
+	$(if $(findstring $(TAB),$(value $(1))),タブ) \
 	$(if $(findstring $(NEWLINE),$(value $(1))),改行))
 
 # require_safe_path NAME: 変数 NAME の値が空か、対応していない文字を含めば、make を止める
-require_safe_path = $(if $(strip $(value $(1))),,$(error 対応していないパスです: $(1) が空です))$(if $(call unsafe_chars,$(1)),$(error 対応していないパスです: $(1)=[$(value $(1))] に、使えない文字（$(call unsafe_chars,$(1))）があります。単一引用符、二重引用符、バッククォート、ドル記号、バックスラッシュ、改行は使えません))
+require_safe_path = $(if $(strip $(value $(1))),,$(error 対応していないパスです: $(1) が空です))$(if $(call unsafe_chars,$(1)),$(error 対応していないパスです: $(1)=[$(value $(1))] に、使えない文字（$(call unsafe_chars,$(1))）があります。単一引用符、二重引用符、バッククォート、ドル記号、バックスラッシュ、タブ、改行は使えません))
 
 $(call require_safe_path,DOTPATH)
 $(call require_safe_path,HOME)

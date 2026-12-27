@@ -1168,9 +1168,9 @@ unit33() {
     local name shown plain repos homes
     # 名前から引用符を除いた隣のディレクトリも用意する。別の場所として解釈されれば、変化が出る
     # shellcheck disable=SC2016
-    for name in "a'b" "a'b'c" 'other"co"py' 'a`b' 'a$b' 'a\b' $'a\nb'; do
+    for name in "a'b" "a'b'c" 'other"co"py' 'a`b' 'a$b' 'a\b' $'a\nb' $'a\tb'; do
         setup_fixture
-        shown="$(printf '%s' "$name" | tr '\n' '?')"
+        shown="$(printf '%s' "$name" | tr '\n\t' '??')"
         new_tmp_dir; repos="$NEW_DIR"
         new_tmp_dir; homes="$NEW_DIR"
         plain="$(printf '%s' "$name" | tr -d "'\"")"
