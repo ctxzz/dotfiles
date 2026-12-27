@@ -22,9 +22,12 @@ NOT_DEPLOYED := .config .dockerignore .github .gitignore .gitmodules
 # (projects/, history/, settings.local.json, global skills, ...) is preserved.
 # Skills are linked per-directory for the same reason, and hook scripts per-file.
 CLAUDE_FILES  := CLAUDE.md settings.json ai.env
-CLAUDE_SKILLS := $(wildcard claude/skills/*/)
-# 追跡されていないファイルの名前がレシピに展開されるのを防ぐため、hook のスクリプトも
-# ワイルドカードでは決めない。追加したら、ここに書く（deploy_test.sh が食い違いを検出する）。
+# 追跡されていないものの名前がレシピに展開されるのを防ぐため、skill（claude/skills/ の下の
+# ディレクトリの名前）も hook のスクリプトも、ワイルドカードでは決めない。
+# 追加したら、ここに書く（deploy_test.sh が食い違いを検出する）。
+CLAUDE_SKILLS := clean-branches commit commit-help diagnose gen-image \
+                 linear-cycle-review linear-dispatch linear-sweep linear-task-creator \
+                 review-image write-a-skill
 CLAUDE_HOOKS  := claude/hooks/check-shell.sh
 
 # link SRC DST: replace DST with a symlink to SRC. A real file/dir already at DST
@@ -116,12 +119,13 @@ deploy:
 		mkdir -p "$(HOME)/.claude/skills" || exit 1; \
 		failed=0; \
 		$(foreach f, $(CLAUDE_FILES), link "$(abspath claude/$(f))" "$(HOME)/.claude/$(f)" || failed=1;) \
-		$(foreach d, $(CLAUDE_SKILLS), \
-			name=$(notdir $(patsubst %/,%,$(d))); \
-			if [ -e "$(HOME)/.claude/skills/$$name" ] && [ ! -L "$(HOME)/.claude/skills/$$name" ]; then \
-				echo "skip (coexists with global skill): $$name"; \
+		$(foreach s, $(CLAUDE_SKILLS), \
+			if [ ! -d "$(abspath claude/skills/$(s))" ]; then \
+				echo "error: skill のディレクトリがありません: claude/skills/$(s)" >&2; failed=1; \
+			elif [ -e "$(HOME)/.claude/skills/$(s)" ] && [ ! -L "$(HOME)/.claude/skills/$(s)" ]; then \
+				echo "skip (coexists with global skill): $(s)"; \
 			else \
-				ln -sfnv "$(abspath $(d))" "$(HOME)/.claude/skills/$$name" || failed=1; \
+				ln -sfnv "$(abspath claude/skills/$(s))" "$(HOME)/.claude/skills/$(s)" || failed=1; \
 			fi;) \
 		if claude_hooks_unsafe; then \
 			echo '         hook のスクリプトのリンクは更新しません。' >&2; \
@@ -166,7 +170,7 @@ doctor-verbose:
 list-links:
 	@$(foreach val, $(DOTFILES), printf 'file\t%s\t%s\n' '$(abspath $(val))' '$(HOME)/$(val)';)
 	@$(foreach f, $(CLAUDE_FILES), printf 'file\t%s\t%s\n' '$(abspath claude/$(f))' '$(HOME)/.claude/$(f)';)
-	@$(foreach d, $(CLAUDE_SKILLS), printf 'skill\t%s\t%s\n' '$(abspath $(d))' '$(HOME)/.claude/skills/$(notdir $(patsubst %/,%,$(d)))';)
+	@$(foreach s, $(CLAUDE_SKILLS), printf 'skill\t%s\t%s\n' '$(abspath claude/skills/$(s))' '$(HOME)/.claude/skills/$(s)';)
 	@$(foreach h, $(CLAUDE_HOOKS), printf 'file\t%s\t%s\n' '$(abspath $(h))' '$(HOME)/.claude/hooks/$(notdir $(h))';)
 	@printf 'file\t%s\t%s\n' '$(abspath nvim)' '$(HOME)/.config/nvim'
 
@@ -203,7 +207,7 @@ clean:
 	else \
 		failed=0; \
 		$(foreach f, $(CLAUDE_FILES), unlink_own "$(HOME)/.claude/$(f)" || failed=1;) \
-		$(foreach d, $(CLAUDE_SKILLS), unlink_own "$(HOME)/.claude/skills/$(notdir $(patsubst %/,%,$(d)))" || failed=1;) \
+		$(foreach s, $(CLAUDE_SKILLS), unlink_own "$(HOME)/.claude/skills/$(s)" || failed=1;) \
 		if claude_hooks_unsafe; then \
 			echo '         hook のスクリプトのリンクは削除しません。' >&2; \
 		else \

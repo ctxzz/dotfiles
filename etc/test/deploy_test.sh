@@ -143,17 +143,16 @@ unit4() {
         e_warning "~/.claude/skills は実ディレクトリであるべきです（symlink になっています）"
         invalid_links=$((invalid_links + 1))
     fi
-    for d in "$DOTPATH"/claude/skills/*/; do
-        local name
-        name=$(basename "$d")
+    local name
+    while IFS= read -r name; do
         # 同名の skill がグローバル(バンドル)版として実ディレクトリで既に存在する
         # 場合は、deploy 側でも symlink を張らず共存させるためスキップする。
         if [ -e "$HOME/.claude/skills/$name" ] && [ ! -L "$HOME/.claude/skills/$name" ]; then
             test_skip "skill $name のリンク" "同名のグローバル skill と共存している"
             continue
         fi
-        check_link "$HOME/.claude/skills/$name" "${d%/}"
-    done
+        check_link "$HOME/.claude/skills/$name" "$DOTPATH/claude/skills/$name"
+    done < <(list_skills "$DOTPATH")
 
     if [ "$invalid_links" -eq 0 ]; then
         e_success ".claude のシンボリックリンクが正しく設定されています"
@@ -434,7 +433,7 @@ unit13() {
         check "~/$name が無い" is_absent "$FHOME/$name"
     done
     check "~/.claude は実ディレクトリ" is_real_dir "$FHOME/.claude"
-    for name in CLAUDE.md settings.json skills/sample; do
+    for name in CLAUDE.md settings.json skills/commit; do
         check "~/.claude/$name のリンク" links_to "$FHOME/.claude/$name" "$FIXTURE/claude/$name"
     done
 }
@@ -527,7 +526,7 @@ unit18() {
     make_target deploy
     check "終了コード 0" [ "$RC" -eq 0 ]
     check "~/.claude のリンクが変わらない" links_to "$FHOME/.claude" "$outside"
-    for name in CLAUDE.md settings.json ai.env skills/sample; do
+    for name in CLAUDE.md settings.json ai.env skills/commit; do
         check "リンク先に $name のリンクがある" links_to "$outside/$name" "$FIXTURE/claude/$name"
     done
 }
@@ -634,7 +633,7 @@ unit21() {
     check "fixture が削除されている" is_absent "$FIXTURE"
     check "~/.claude は実ディレクトリのまま" is_real_dir "$FHOME/.claude"
     check "目印のファイルが残っている" has_content "$FHOME/.claude/history" "mine"
-    for name in .zshrc bin .config/nvim .claude/settings.json .claude/skills/sample; do
+    for name in .zshrc bin .config/nvim .claude/settings.json .claude/skills/commit; do
         check "~/$name のリンクは削除されている" is_absent "$FHOME/$name"
     done
 }
@@ -747,6 +746,92 @@ unit25() {
     check "リポジトリが変わらない" [ "$repo_before" = "$repo_after" ]
 }
 
+# skill_mismatch TRACKED LISTED: 追跡している skill と CLAUDE_SKILLS の食い違いを、直し方で示す。
+# 引数は、並べ替えた 1 行 1 件の一覧。食い違いが無ければ何も出力しない
+skill_mismatch() {
+    LC_ALL=C comm -23 <(printf '%s\n' "$1") <(printf '%s\n' "$2") | sed 's/^/追加する: /'
+    LC_ALL=C comm -13 <(printf '%s\n' "$1") <(printf '%s\n' "$2") | sed 's/^/消す: /'
+}
+
+unit26() {
+    e_header "D-12: 追跡している skill が、すべて一覧にある"
+    local tracked listed
+    if [ ! -e "$DOTPATH/.git" ] || ! has git; then
+        test_skip "D-12" ".git または git が無いため、追跡対象を確認できない"
+        return 0
+    fi
+    tracked="$(git -C "$DOTPATH" ls-files claude/skills | sed -n 's|^claude/skills/\([^/]*\)/.*|\1|p' \
+        | LC_ALL=C sort -u)" || tracked=""
+    listed="$(list_skills "$DOTPATH" | LC_ALL=C sort)" || listed=""
+    if [ -n "$tracked" ] && [ "$tracked" = "$listed" ]; then
+        ok "追跡対象と CLAUDE_SKILLS が一致する"
+    else
+        ng "Makefile の CLAUDE_SKILLS が、追跡している claude/skills/ のディレクトリと一致しません"
+        skill_mismatch "$tracked" "$listed" | e_indent
+    fi
+}
+
+# fixture_output FILE TARGET...: fixture に対する make の標準出力、標準エラー、終了コードを
+# FILE に書く
+fixture_output() {
+    local file="$1" rc=0; shift
+    run_make "$FIXTURE" "$FHOME" "$@" > "$file" 2> "$file.err" || rc=$?
+    { echo "--- stderr"; cat "$file.err"; echo "--- rc=$rc"; } >> "$file"
+}
+
+unit27() {
+    e_header "D-13: 追跡されていない skill のディレクトリを扱わない"
+    local dir name skills names=() markers="D5_MARKER D5_Q D5_DOLLAR D5_SQUOTE"
+    setup_fixture
+    new_tmp_dir; dir="$NEW_DIR"
+    cp -R "$DOTPATH/etc/doctor" "$FIXTURE/etc/doctor" || { ng "doctor を写せない"; return; }
+    skills="$(list_skills "$FIXTURE" | LC_ALL=C sort)"
+    # 後の 2 つは空白を含まない。make に分割されず、名前がそのままレシピに入る
+    # shellcheck disable=SC2016
+    names=("my skill" 'x$(touch D5_MARKER)' "q';touch D5_Q;'" 'y$(pwd>D5_DOLLAR)' "z';pwd>D5_SQUOTE;'")
+
+    fixture_output "$dir/links.before" list-links
+    check "前提: list-links の標準エラーが空で、終了コード 0" \
+        [ "$(tail -n 2 "$dir/links.before")" = "--- stderr"$'\n'"--- rc=0" ]
+    make_target deploy
+    check "前提: 作る前の deploy の終了コード 0" [ "$RC" -eq 0 ]
+    fixture_output "$dir/doctor.before" doctor DOCTOR_ARGS="--only dotfiles --verbose"
+    make_target clean
+
+    for name in "${names[@]}"; do
+        mkdir "$FIXTURE/claude/skills/$name" || { ng "ディレクトリを作れない: $name"; return; }
+    done
+    fixture_output "$dir/links.after" list-links
+    check "list-links の出力、標準エラー、終了コードが変わらない" cmp "$dir/links.before" "$dir/links.after"
+    make_target deploy
+    check "deploy の終了コード 0" [ "$RC" -eq 0 ]
+    check "張られる skill は一覧のものだけ" \
+        [ "$(find "$FHOME/.claude/skills" -type l | sed 's|.*/skills/||' | LC_ALL=C sort)" = "$skills" ]
+    fixture_output "$dir/doctor.after" doctor DOCTOR_ARGS="--only dotfiles --verbose"
+    check "doctor の出力と終了コードが変わらない" cmp "$dir/doctor.before" "$dir/doctor.after"
+    make_target clean
+    check "clean の終了コード 0" [ "$RC" -eq 0 ]
+    check "clean で skill のリンクが消える" [ -z "$(find "$FHOME/.claude/skills" -type l)" ]
+    for name in $markers; do
+        check "ディレクトリ名がコマンドとして実行されない: $name" \
+            [ -z "$(find "$FIXTURE" "$FHOME" -name "$name")" ]
+    done
+}
+
+unit28() {
+    e_header "D-14: 一覧にあるのにディレクトリが無い skill"
+    setup_fixture
+    rm -r "$FIXTURE/claude/skills/commit"
+    make_target deploy
+    check "deploy の終了コードが 0 でない" [ "$RC" -ne 0 ]
+    check "無い skill の名前が出る" contains "$OUT" "error: skill のディレクトリがありません: claude/skills/commit"
+    check "壊れたリンクを張らない" is_absent "$FHOME/.claude/skills/commit"
+    check "ほかの skill は張る" \
+        links_to "$FHOME/.claude/skills/diagnose" "$FIXTURE/claude/skills/diagnose"
+    make_target clean
+    check "clean の終了コード 0" [ "$RC" -eq 0 ]
+}
+
 # 以下の番号（DH-NN）は docs/design/02a-claude-settings.md 4.1 節に対応する。
 # ~/.claude/hooks に置く hook のスクリプトを扱う。
 
@@ -846,7 +931,7 @@ check_hooks_skipped() {
     check "deploy の終了コード 0" [ "$RC" -eq 0 ]
     check "deploy が警告を出す" contains "$OUT" "$1"
     check "deploy が hook を更新しないと伝える" contains "$OUT" "hook のスクリプトのリンクは更新しません"
-    for name in CLAUDE.md settings.json ai.env skills/sample; do
+    for name in CLAUDE.md settings.json ai.env skills/commit; do
         check "~/.claude/$name のリンク" links_to "$FHOME/.claude/$name" "$FIXTURE/claude/$name"
     done
 }
@@ -997,12 +1082,13 @@ STUB
 
 dh09() {
     e_header "DH-09: リンクの作成や削除の失敗を、make の失敗として返す"
-    local name other
-    # settings.json は設定、aaa は最初の skill、sample は最後の skill
-    for name in settings.json skills/aaa skills/sample "hooks/$HOOK_NAME"; do
-        case "$name" in skills/sample) other="hooks/$HOOK_NAME" ;; *) other="skills/sample" ;; esac
+    local name other first last
+    first="$(list_skills "$DOTPATH" | head -n 1)"
+    last="$(list_skills "$DOTPATH" | tail -n 1)"
+    check "前提: skill が 2 つ以上ある" [ "$first" != "$last" ]
+    for name in settings.json "skills/$first" "skills/$last" "hooks/$HOOK_NAME"; do
+        case "$name" in "skills/$last") other="hooks/$HOOK_NAME" ;; *) other="skills/$last" ;; esac
         setup_fixture
-        mkdir "$FIXTURE/claude/skills/aaa"
         make_failing ln "$FHOME/.claude/$name"
         PATH="$FAIL_BIN:$PATH" make_target deploy
         check "deploy: $name のリンクに失敗すると、終了コードが 0 でない" [ "$RC" -ne 0 ]
@@ -1036,7 +1122,7 @@ dh10() {
     mkdir "$FHOME/.claude"
     ln -s "$FIXTURE/claude/hooks" "$FHOME/.claude/hooks"
     # 途中の失敗を無視して進んでも、保護が外れないこと
-    make_failing ln "$FHOME/.claude/skills/sample"
+    make_failing ln "$FHOME/.claude/skills/commit"
     for target in deploy clean; do
         PATH="$FAIL_BIN:$PATH" make_target -i "$target"
         check "$target: リポジトリを指すとき、git status に差分が無い" fixture_is_clean
@@ -1077,6 +1163,9 @@ main() {
     unit20
     unit21
     unit22
+    unit26
+    unit27
+    unit28
     dh01
     dh02
     dh03

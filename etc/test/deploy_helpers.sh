@@ -20,6 +20,11 @@ list_dotfiles() {
     }'
 }
 
+# list_skills REPO: Makefile の CLAUDE_SKILLS を 1 行 1 件で出力する
+list_skills() {
+    run_make "$1" /home-dir list-links | sed -n 's|^skill.*/home-dir/\.claude/skills/||p'
+}
+
 # path_is_supported PATH: テストに使ってよいパスか調べる。
 # 英数字と / . _ - 空白 だけでできていれば 0 を返す。引用符、$、バッククォート、
 # 改行などは、make かシェルが別の意味に解釈し、一時ディレクトリの外を操作しうる。
@@ -67,9 +72,10 @@ new_tmp_dir() {
 
 # make_fixture REPO: 最小構成のリポジトリを REPO に作る。
 # Makefile、etc/lib/、claude/hooks/ だけが本物の写しで、ほかは空のファイルかディレクトリにする。
+# skill は、Makefile の一覧にある名前で、中身が 1 行だけのものを作る。
 make_fixture() {
     local repo="$1" name
-    mkdir -p "$repo/etc" "$repo/nvim" "$repo/claude/skills/sample" || return 1
+    mkdir -p "$repo/etc" "$repo/nvim" "$repo/claude/skills" || return 1
     cp "$DOTPATH/Makefile" "$repo/Makefile" || return 1
     cp -R "$DOTPATH/etc/lib" "$repo/etc/lib" || return 1
     cp -R "$DOTPATH/claude/hooks" "$repo/claude/hooks" || return 1
@@ -80,9 +86,13 @@ make_fixture() {
             : > "$repo/$name" || return 1
         fi
     done < <(list_dotfiles "$DOTPATH")
-    for name in CLAUDE.md settings.json ai.env skills/sample/SKILL.md; do
+    for name in CLAUDE.md settings.json ai.env; do
         echo "fixture $name" > "$repo/claude/$name" || return 1
     done
+    while IFS= read -r name; do
+        mkdir "$repo/claude/skills/$name" || return 1
+        echo "fixture $name" > "$repo/claude/skills/$name/SKILL.md" || return 1
+    done < <(list_skills "$DOTPATH")
 }
 
 # list_tree DIR: DIR の中身を、ドットで始まる名前も含めて一覧にする
