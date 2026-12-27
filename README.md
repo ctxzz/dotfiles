@@ -167,9 +167,9 @@ make doctor
 `brew shellenv` exports `FPATH`, so programs started from that shell keep looking for zsh
 functions in the version that was current then, even after an upgrade removes it.
 `.zsh/00_base.zsh` undoes the export for interactive shells when Homebrew is in
-`/opt/homebrew`. This repo does not manage `~/.zprofile`, and non-interactive login shells
-(`zsh -lc`) read only that file, so if yours calls `brew shellenv`, keep a single call and add
-the second line yourself:
+`/opt/homebrew`. Non-interactive login shells (`zsh -lc`) read `~/.zprofile` but not
+`~/.zshrc`, so they are not covered. This repo does not manage `~/.zprofile`; if yours calls
+`brew shellenv`, keep a single call and add the second line yourself:
 
 ```zsh
 eval "$(/opt/homebrew/bin/brew shellenv)"
