@@ -752,7 +752,7 @@ unit25() {
 # Makefile の一覧に書けるよう、名前は英小文字、数字、ハイフンだけ（hook は末尾に .sh）に限る。
 # Git は日本語などを含むパスを引用して出力するので、-z で取り出す。
 tracked_problems() {
-    local repo="$1" dir="$2" var file path name tracked="" listed="" bad=0
+    local repo="$1" dir="$2" var file path name base tracked="" listed="" bad=0
     new_tmp_dir; file="$NEW_DIR/tracked"
     case "$dir" in claude/skills) var=CLAUDE_SKILLS ;; *) var=CLAUDE_HOOKS ;; esac
     if ! fixture_git_in "$repo" ls-files -z -- "$dir" > "$file"; then
@@ -762,11 +762,11 @@ tracked_problems() {
     while IFS= read -r -d '' path; do
         name="${path#"$dir"/}"
         case "$dir:$name" in
-            claude/skills:*/*) name="${name%%/*}" ;;
-            claude/hooks:*.sh) ;;
+            claude/skills:*/*) name="${name%%/*}"; base="$name" ;;
+            claude/hooks:*.sh) base="${name%.sh}" ;;
             *) continue ;;
         esac
-        case "${name%.sh}" in
+        case "$base" in
             ""|*[!abcdefghijklmnopqrstuvwxyz0123456789-]*)
                 printf '名前に使えるのは英小文字、数字、ハイフンだけです: %s\n' "$dir/$name"
                 bad=1 ;;
@@ -814,7 +814,7 @@ unit26() {
 
     # 検査そのものの確認。使い捨てのリポジトリに、一覧に無いものを追跡として加える
     test_require git "D-12 の検査の確認" || return 0
-    for name in new-skill New_Skill 日本語 "my skill" 'q"uote'; do
+    for name in new-skill New_Skill new-skill.sh 日本語 "my skill" 'q"uote'; do
         setup_fixture
         commit_fixture || { ng "fixture を git に記録できない"; return; }
         OUT="$(tracked_problems "$FIXTURE" claude/skills)" || true
@@ -823,6 +823,10 @@ unit26() {
             || ! echo x > "$FIXTURE/claude/hooks/$name.sh" || ! fixture_git add -A; then
             ng "一覧に無いものを追跡に加えられない: $name"
             continue
+        fi
+        # 名前の規則だけを確かめられるよう、.sh で終わる名前は、一覧にも書く
+        if [ "$name" = new-skill.sh ]; then
+            sed 's/^CLAUDE_SKILLS := /&new-skill.sh /' "$DOTPATH/Makefile" > "$FIXTURE/Makefile"
         fi
         # 使えない文字を含む名前は、一覧に無いことではなく、名前そのものを理由に失敗する
         expected="名前に使えるのは英小文字、数字、ハイフンだけです: claude/"
