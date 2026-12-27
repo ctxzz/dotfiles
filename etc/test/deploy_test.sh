@@ -835,8 +835,78 @@ unit28() {
     check "壊れたリンクを張らない" is_absent "$FHOME/.claude/skills/commit"
     check "ほかの skill は張る" \
         links_to "$FHOME/.claude/skills/diagnose" "$FIXTURE/claude/skills/diagnose"
+    check "nvim も張る" links_to "$FHOME/.config/nvim" "$FIXTURE/nvim"
     make_target clean
     check "clean の終了コード 0" [ "$RC" -eq 0 ]
+}
+
+# deployed_except NAME: NAME のほかの DOTFILES、設定、skill、hook、nvim がすべて張られている
+# shellcheck disable=SC2329
+deployed_except() {
+    local kind src dst bad=0
+    while IFS=$'\t' read -r kind src dst; do
+        [ "$dst" != "$FHOME/$1" ] || continue
+        links_to "$dst" "$src" || { echo "張られていない（$kind）: $dst"; bad=1; }
+    done < <(run_make "$FIXTURE" "$FHOME" list-links)
+    return "$bad"
+}
+# cleaned_except NAME: NAME だけが残り、ほかのリンクがすべて消えている
+# shellcheck disable=SC2329
+cleaned_except() {
+    local kind src dst bad=0
+    while IFS=$'\t' read -r kind src dst; do
+        if [ "$dst" = "$FHOME/$1" ]; then
+            links_to "$dst" "$src" || { echo "残っていない: $dst"; bad=1; }
+        else
+            is_absent "$dst" || { echo "消えていない（$kind）: $dst"; bad=1; }
+        fi
+    done < <(run_make "$FIXTURE" "$FHOME" list-links)
+    return "$bad"
+}
+
+unit29() {
+    e_header "D-15: 1 件の失敗で残りを止めず、make の失敗として返す"
+    local name
+    # DOTFILES の最初、途中、最後と、Claude 関連、nvim
+    for name in .bash_profile .zsh bin .claude/settings.json .config/nvim; do
+        setup_fixture
+        make_failing ln "$FHOME/$name"
+        PATH="$FAIL_BIN:$PATH" make_target deploy
+        check "deploy: $name に失敗すると、終了コードが 0 でない" [ "$RC" -ne 0 ]
+        check "deploy: 失敗した対象が出る" contains "$OUT" "stub: failed: $FHOME/$name"
+        check "deploy: 最後にまとめて知らせる" contains "$OUT" "error: リンクの一部を張れませんでした。"
+        check "deploy: 残りはすべて張る" deployed_except "$name"
+
+        make_target deploy
+        check "前提: 失敗しなければ終了コード 0" [ "$RC" -eq 0 ]
+        make_failing rm "$FHOME/$name"
+        PATH="$FAIL_BIN:$PATH" make_target clean
+        check "clean: $name に失敗すると、終了コードが 0 でない" [ "$RC" -ne 0 ]
+        check "clean: 失敗した対象が出る" contains "$OUT" "stub: failed: $FHOME/$name"
+        check "clean: 最後にまとめて知らせる" contains "$OUT" "error: リンクの一部を削除できませんでした。"
+        check "clean: 残りはすべて消す" cleaned_except "$name"
+    done
+
+    # make -i でも、残りを済ませることは変わらない
+    setup_fixture
+    make_failing ln "$FHOME/.zsh"
+    PATH="$FAIL_BIN:$PATH" make_target -i deploy
+    check "make -i deploy: 残りはすべて張る" deployed_except .zsh
+    make_target deploy
+    make_failing rm "$FHOME/.zsh"
+    PATH="$FAIL_BIN:$PATH" make_target -i clean
+    check "make -i clean: 残りはすべて消す" cleaned_except .zsh
+}
+
+unit30() {
+    e_header "D-16: make list は、途中の失敗を隠さない"
+    setup_fixture
+    make_target list
+    check "終了コード 0" [ "$RC" -eq 0 ]
+    rm "$FIXTURE/.bashrc"
+    make_target list
+    check "無いものがあると、終了コードが 0 でない" [ "$RC" -ne 0 ]
+    check "残りは表示する" contains "$OUT" ".zshrc"
 }
 
 # 以下の番号（DH-NN）は docs/design/02a-claude-settings.md 4.1 節に対応する。
@@ -1173,6 +1243,8 @@ main() {
     unit26
     unit27
     unit28
+    unit29
+    unit30
     dh01
     dh02
     dh03

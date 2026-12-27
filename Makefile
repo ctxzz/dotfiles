@@ -102,17 +102,20 @@ help:
 	@echo "make uninstall			#=> make clean, then delete this repo (refuses if Claude Code state is inside it)"
 
 list:
-	@$(foreach val, $(DOTFILES), /bin/ls -dF $(val);)
+	@failed=0; $(foreach val, $(DOTFILES), /bin/ls -dF $(val) || failed=1;) exit "$$failed"
 
-# Claude Code 関連のリンクは 1 つのシェルで扱う。途中の失敗が後続の成功で隠れないよう、
-# failed に記録し、残りを済ませてから失敗として終わる（clean も同じ）。
+# deploy と clean は、すべてのリンクを 1 つのシェルで扱う。途中の失敗が後続の成功で隠れず、
+# 失敗のあとも残りを処理するよう、failed に記録し、最後に失敗として終わる。
+# Claude Code 関連の処理は、途中の exit が nvim を止めないよう、( ) の中で行う。
+# ~/.config は DOTFILES に含めない（手動で管理する）ので、nvim だけを個別にリンクする。
 deploy:
 	@echo '==> Start to deploy dotfiles to home directory.'
 	@echo ''
-	@$(LINK); $(foreach val, $(DOTFILES), link "$(abspath $(val))" "$(HOME)/$(val)";)
-	@echo ''
 	@$(LINK); $(CLAUDE_UNSAFE); $(CLAUDE_HOOKS_UNSAFE); \
-	if claude_unsafe; then \
+	failed=0; \
+	$(foreach val, $(DOTFILES), link "$(abspath $(val))" "$(HOME)/$(val)" || failed=1;) \
+	echo ''; \
+	( if claude_unsafe; then \
 		echo '         Claude Code の設定と skill のリンクは更新しません。' >&2; \
 		echo '         README の「~/.claude の移行」を参照してください。' >&2; \
 	else \
@@ -134,13 +137,11 @@ deploy:
 			mkdir -p "$(HOME)/.claude/hooks" || exit 1; \
 			$(foreach h, $(CLAUDE_HOOKS), link "$(abspath $(h))" "$(HOME)/.claude/hooks/$(notdir $(h))" || failed=1;) \
 		fi; \
-		[ "$$failed" -eq 0 ] || { echo 'error: Claude Code 関連のリンクの一部を張れませんでした。' >&2; exit 1; }; \
-	fi
-	@echo ''
-	@# nvim config lives under ~/.config, which is excluded from DOTFILES
-	@# (manual management). Link it explicitly so ~/.config/nvim -> repo nvim/.
-	@mkdir -p "$(HOME)/.config"
-	@$(LINK); link "$(abspath nvim)" "$(HOME)/.config/nvim"
+		exit "$$failed"; \
+	fi ) || failed=1; \
+	echo ''; \
+	{ mkdir -p "$(HOME)/.config" && link "$(abspath nvim)" "$(HOME)/.config/nvim"; } || failed=1; \
+	[ "$$failed" -eq 0 ] || { echo 'error: リンクの一部を張れませんでした。' >&2; exit 1; }
 
 init:
 	@DOTPATH="$(DOTPATH)" bash "$(DOTPATH)/etc/init/init.sh"
@@ -200,9 +201,10 @@ install: update deploy init
 
 clean:
 	@echo 'Remove symlinks created by deploy from your home directory...'
-	@$(UNLINK); $(foreach val, $(DOTFILES), unlink_own "$(HOME)/$(val)";)
 	@$(UNLINK); $(CLAUDE_UNSAFE); $(CLAUDE_HOOKS_UNSAFE); \
-	if claude_unsafe; then \
+	failed=0; \
+	$(foreach val, $(DOTFILES), unlink_own "$(HOME)/$(val)" || failed=1;) \
+	( if claude_unsafe; then \
 		echo '         Claude Code の設定と skill のリンクは削除しません。' >&2; \
 	else \
 		failed=0; \
@@ -213,9 +215,10 @@ clean:
 		else \
 			$(foreach h, $(CLAUDE_HOOKS), unlink_own "$(HOME)/.claude/hooks/$(notdir $(h))" || failed=1;) \
 		fi; \
-		[ "$$failed" -eq 0 ] || { echo 'error: Claude Code 関連のリンクの一部を削除できませんでした。' >&2; exit 1; }; \
-	fi
-	@$(UNLINK); unlink_own "$(HOME)/.config/nvim"
+		exit "$$failed"; \
+	fi ) || failed=1; \
+	unlink_own "$(HOME)/.config/nvim" || failed=1; \
+	[ "$$failed" -eq 0 ] || { echo 'error: リンクの一部を削除できませんでした。' >&2; exit 1; }
 
 # 保護の確認が失敗したら、make の規則により clean も削除も実行されない。
 # $(MAKE) を含む行は make -n でも実行されるため、他のコマンドを同居させない。
