@@ -20,6 +20,7 @@ readonly TEST_HOME
 export HOME="$TEST_HOME"
 
 cleanup_deploy_test() {
+    unlock_dir
     if [ -n "$TEST_HOME" ] && [ -d "$TEST_HOME" ]; then
         rm -rf "$TEST_HOME"
     fi
@@ -1108,7 +1109,9 @@ make_stubbed() {
     local repo="$1" home="$2" dir phys; shift 2
     RC=99; OUT="unsafe: 実行しなかった"
     for dir in "$repo" ${home:+"$home"}; do
-        phys="$(unset CDPATH; cd -P "$dir" 2>/dev/null && pwd -P)" || return 0
+        # HOME を検索できない場合も確かめられるよう、親の物理パスで調べる
+        [ -d "$dir" ] && [ ! -L "$dir" ] || return 0
+        phys="$(unset CDPATH; cd -P "${dir%/*}" 2>/dev/null && pwd -P)/${dir##*/}" || return 0
         case "$phys" in "$TEST_HOME"/?*) ;; *) return 0 ;; esac
     done
     [ "$(PATH="$RM_BIN:$PATH" bash -c 'command -v rm')" = "$RM_BIN/rm" ] || return 0
@@ -1475,6 +1478,38 @@ dh08() {
     check_tracked claude/hooks "DH-08"
 }
 
+unit36() {
+    e_header "U-13: HOME を検索できないときの uninstall"
+    local mode flag before
+    for mode in 0700 0600 0000; do
+        for flag in "" -i; do
+            setup_fixture
+            echo state > "$FIXTURE/claude/history"
+            ln -s "$FIXTURE/claude" "$FHOME/.claude"
+            before="$(snapshot "$FIXTURE")"
+            make_rm_stub
+            lock_dir "$mode" "$FHOME"
+            if [ "$mode" != 0700 ] && [ -L "$FHOME/.claude" ]; then
+                unlock_dir
+                test_skip "U-13 HOME の権限 $mode" "権限を外しても検索できる（root など）ため確認できない"
+                break
+            fi
+            # shellcheck disable=SC2086
+            make_stubbed "$FIXTURE" "$FHOME" $flag uninstall
+            unlock_dir
+            check "$mode: make $flag uninstall を実行した" [ "$RC" -ne 99 ]
+            check "$mode: make $flag uninstall は rm -rf を呼ばない" [ ! -s "$RM_LOG" ]
+            check "$mode: リポジトリが変わらない" [ "$before" = "$(snapshot "$FIXTURE")" ]
+            [ -n "$flag" ] || check "$mode: 終了コードが 0 でない" [ "$RC" -ne 0 ]
+            [ "$mode" = 0700 ] || check "$mode: 理由が出る" contains "$OUT" "確認できないため、削除を中止します"
+        done
+    done
+    setup_fixture
+    make_rm_stub
+    make_stubbed "$FIXTURE" "$FHOME" uninstall
+    check "0700 で、保護する対象が無ければ、削除に進む" [ "$RC:$(cat "$RM_LOG")" = "0:-rf|--|$FIXTURE" ]
+}
+
 # make_failing CMD TARGET: 引数に TARGET があるときだけ失敗し、ほかは本物を実行する CMD を
 # 新しいディレクトリ FAIL_BIN に置く
 FAIL_BIN=""
@@ -1601,6 +1636,7 @@ main() {
     unit33
     unit34
     unit35
+    unit36
     dh01
     dh02
     dh03

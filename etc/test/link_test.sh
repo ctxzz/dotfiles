@@ -30,6 +30,7 @@ teardown() {
     [ -n "$TMP" ] && [ -d "$TMP" ] && rm -rf "$TMP"
     TMP=""
 }
+trap 'unlock_dir; teardown' EXIT
 
 # expect WANT SRC DST DESCRIPTION
 expect() {
@@ -275,6 +276,57 @@ U-08 outside data 1
 CASES
 }
 
+unit13() {
+    e_header "U-12: 確かめられないものを、無いとみなさない（uninstall_guard）"
+    local case want msg rc home
+    while read -r case want; do
+        setup_claude home
+        home="$TMP/home"
+        # どの場合も、確かめられれば中止する理由になるものを置く
+        case "$case" in
+            home-0600|home-0000) ln -s "$TMP/repo/claude" "$home/.claude"; lock_dir "${case#home-}" "$home" ;;
+            home-missing)        home="$TMP/none" ;;
+            home-file)           home="$TMP/file"; echo "x" > "$home" ;;
+            home-empty)          home="" ;;
+            repo-0600|repo-0000) mkdir "$TMP/repo/.claude"; echo "x" > "$TMP/repo/.claude/data"
+                                 lock_dir "${case#repo-}" "$TMP/repo" ;;
+        esac
+        case "$case" in
+            *-0600|*-0000)
+                if [ -L "$home/.claude" ] || [ -e "$TMP/repo/.claude" ]; then
+                    test_skip "U-12 $case" "権限を外しても検索できる（root など）ため確認できない"
+                    unlock_dir
+                    teardown
+                    continue
+                fi ;;
+        esac
+        rc=0
+        if [ "$case" = unknown-state ]; then
+            # shellcheck disable=SC2329
+            msg="$(claude_home_state() { :; }; uninstall_guard "$home" "$TMP/repo" 2>&1 >/dev/null)" || rc=$?
+        else
+            msg="$(uninstall_guard "$home" "$TMP/repo" 2>&1 >/dev/null)" || rc=$?
+        fi
+        unlock_dir
+        if [ "$rc" -eq 1 ] && contains "$msg" "$want"; then
+            e_success "$case: 理由を出して 1 を返す"
+        else
+            e_failure "$case: 期待 1（${want}）/ 実際 $rc（${msg}）"
+            ERR=1
+        fi
+        teardown
+    done <<'CASES'
+home-0600 HOME（
+home-0000 HOME（
+home-missing HOME（
+home-file HOME（
+home-empty HOME（
+repo-0600 リポジトリ（
+repo-0000 リポジトリ（
+unknown-state 確認できません
+CASES
+}
+
 unit12() {
     e_header "claude_hooks_state"
     local state want before after got rc path
@@ -324,6 +376,7 @@ main() {
     unit10
     unit11
     unit12
+    unit13
 
     if [ "$ERR" -eq 0 ]; then
         e_success "すべての link.sh のテストが成功しました"

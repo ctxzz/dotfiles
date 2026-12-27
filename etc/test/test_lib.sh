@@ -47,3 +47,15 @@ test_require() {
     fi
     return 1
 }
+
+# lock_dir MODE DIR: DIR の権限を MODE に変え、unlock_dir で戻せるように覚える。1 度に 1 つだけ。
+# 戻さないと一時ディレクトリを片付けられないので、使うテストは、終了時の trap でも unlock_dir を呼ぶ
+LOCKED_DIR=""
+lock_dir() {
+    LOCKED_DIR="$2"
+    chmod "$1" "$2"
+}
+unlock_dir() {
+    [ -z "$LOCKED_DIR" ] || chmod 0700 "$LOCKED_DIR"
+    LOCKED_DIR=""
+}

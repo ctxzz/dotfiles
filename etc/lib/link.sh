@@ -82,9 +82,26 @@ claude_hooks_state() {
 # uninstall_guard HOME_DIR REPO
 # REPO を削除してよければ 0 を返す。Claude Code の状態を失うおそれがあれば、
 # 理由を標準エラーに出して 1 を返す。ファイルシステムは変更しない。
+# 確かめられなかったことを、「無い」とはみなさない。検索の権限が無いディレクトリでは、
+# 中にあるものについて [ -e ] も [ -L ] も偽になるので、先に検索できることを確かめる。
 uninstall_guard() {
     local home_dir="$1" repo="$2" entries
+    if [ ! -d "$home_dir" ] || [ ! -x "$home_dir" ]; then
+        {
+            echo "error: HOME（${home_dir}）を確認できないため、削除を中止します。"
+            echo "       ディレクトリがあることと、検索の権限（x）があることを確認してください。"
+        } >&2
+        return 1
+    fi
+    if [ ! -d "$repo" ] || [ ! -x "$repo" ]; then
+        {
+            echo "error: リポジトリ（${repo}）を確認できないため、削除を中止します。"
+            echo "       ディレクトリがあることと、検索の権限（x）があることを確認してください。"
+        } >&2
+        return 1
+    fi
     case "$(claude_home_state "$home_dir/.claude" "$repo")" in
+        dir|absent|outside) ;;
         inside)
             {
                 echo "error: ~/.claude がリポジトリ内（${repo}）を指しています。"
@@ -98,6 +115,10 @@ uninstall_guard() {
                 echo "error: ~/.claude が壊れたリンク、またはディレクトリではありません。"
                 echo "       安全に削除できるかどうかを確認できません。~/.claude のリンク先を確認してください。"
             } >&2
+            return 1
+            ;;
+        *)
+            echo "error: ~/.claude の状態を確認できません。安全のため、削除を中止します。" >&2
             return 1
             ;;
     esac
