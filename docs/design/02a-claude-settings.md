@@ -2,15 +2,15 @@
 
 | 項目 | 内容 |
 |---|---|
-| 版 | 第 6 版（PR #76 のコードレビューを反映） |
+| 版 | 第 8 版（PR #77 のコードレビューを反映） |
 | 基準 | `master` @ `9bd7025`（PR #74 マージ後） |
 | 位置づけ | `00-roadmap.md` の Phase 2a。課題 S-1、S-2、S-5 を解消する。調査で見つかった S-6、S-7、S-8 を加える |
-| 状態 | PR-5 は実装が完了し、利用者の Mac で動作を確かめた（PR #75、2026-12-27）。PR-6 は実装済みで、レビュー中（PR #76）。9 章の 2 が未回答 |
-| 規模 | PR 2 本。PR-5 は hook、PR-6 は権限設定と文書 |
+| 状態 | PR-5 と PR-6 は実装が完了し、利用者の Mac で動作を確かめた。実機確認で見つかった問題は PR-7 で対応する。9 章の 2 は一部が未回答 |
+| 規模 | PR 3 本。PR-5 は hook、PR-6 は権限設定と文書、PR-7 は実機確認で見つかった問題の修正（`00-roadmap.md` の PR 分割案にある PR-7 とは別） |
 
 Claude Code の仕様は、2026-12-26 と 12-27 に公式ドキュメント（`code.claude.com/docs/en/` の `permissions`、`permission-modes`、`sandboxing`、`sandbox-setup`、`sandbox-reference`、`hooks`、`settings-reference`）で確認した。
 `hooks` のページだけは、取得できたのが 2026-10-27 時点の保存版だった。
-設計担当も Codex も、Claude Code 本体での権限の判定は確かめていない。
+Claude Code 本体での権限の判定は、利用者が v2.1.358 の auto モードで一部を確かめた（9 章、10 章）。設計担当と Codex は確かめていない。
 Bash、zsh、Git、jq の挙動は、一時環境で確かめた。
 第 1 版からの変更は 11 章にまとめた。
 
@@ -153,7 +153,7 @@ dotfiles リポジトリで作業している Claude がこのスクリプトを
 ### 2.3 スコープ外
 
 - `sandbox` の各キーの値。変更しない。
-- skill の内容。
+- skill の内容（画像の skill の実行の手順を除く。6.8 節）。
 - T-9（doctor の CLD-02 の誤報）。ロードマップのとおり後で扱う。
 - 権限規則による完全な防御。`permissions` は、Bash の規則が「その実行ファイルを囲む境界ではない」と明記している。`sh -c '…'` や絶対パスでの実行は deny や ask に一致しない。
 - `sandbox.filesystem.ask`。v2.1.354 で追加されたキーで、利用者の v2.1.332 では使えない。将来の候補とする。
@@ -290,7 +290,8 @@ skill の配置は、`~/.claude/skills/<名前>` が実体として存在する�
 
 #### allow
 
-変更後の allow は、次の 31 件とする。
+変更後の allow は、次の 29 件とする。
+第 6 版までは、画像の skill の `op run` の規則 2 件を含む 31 件だった。
 テスト（ST-02）は、この一覧との完全一致を確かめる。
 
 ```
@@ -314,8 +315,6 @@ Bash(make help)
 Bash(make list-links)
 Bash(make test)
 Bash(mkdir *)
-Bash(op run --env-file=$HOME/.claude/ai.env -- python3 -I $HOME/.claude/skills/gen-image/gen_image.py *)
-Bash(op run --env-file=$HOME/.claude/ai.env -- python3 -I $HOME/.claude/skills/review-image/describe_image.py *)
 Bash(readlink *)
 Bash(shellcheck *)
 Bash(test *)
@@ -340,15 +339,19 @@ WebSearch
 | `Bash(find *)` | 削除 | 不要である（1.3 節） |
 | `Bash(mv *)`、`Bash(ln *)` | 削除 | 確認が出る |
 | `Write`、`Edit` | 削除 | 1.4 節。セッションで最初の編集のときに確認が出る |
-| `Bash(op run … python3 $HOME/.claude/skills/*)` | スクリプトごとの 2 件に置き換える | 末尾の `*` が `skills/../../任意のパス` にも一致するのを避ける。`python3` に `-I` を付ける（下記） |
+| `Bash(op run … python3 $HOME/.claude/skills/*)` | PR-6 でスクリプトごとの 2 件に置き換え、PR-7 で削除 | sandbox が有効な実機の確認では失敗し、使われる場面が無い（下記） |
 | そのほか | 残す | 読み取りか、作業ディレクトリの中でのディレクトリ作成である |
 
-`op run` の規則は 1 行の文字列なので、`SKILL.md` のコマンド例も、途中で折り返さない 1 行に書き直した。
-規則と文字として一致させるためである（ST-07 で確かめる）。
+`op run` の規則を外したのは、現在の設定で sandbox が有効な場合、実機の確認（v2.1.358）では、`op` が `~/.config/op` を読み取れず、コマンドが失敗したからである。
+`~/.config/op` は `denyRead` に入っている。
+`allowUnsandboxedCommands` が `false` なので、sandbox の外でのやり直しもできない。
+画像の skill のコマンドは、利用者が自分で実行する（6.8 節）。
+allow から外しても、実行が禁止されるわけではない。Claude に実行させないことは、`SKILL.md` の指示による。
 
+`SKILL.md` のコマンド例は、利用者がそのまま貼り付けて実行できるよう、途中で折り返さない 1 行に書く（ST-07 で確かめる）。
 `python3` には `-I`（isolated mode）を付ける。
 Python は通常、スクリプトと同じディレクトリをモジュールの探索先に加える。
-スクリプト自体は ask で守っていても、同じディレクトリに `argparse.py` のようなファイルが置かれると、API キーを渡された状態で読み込まれる。
+スクリプト自体の編集は ask で確認していても、同じディレクトリに `argparse.py` のようなファイルが置かれると、API キーを渡された状態で読み込まれる。
 一時ディレクトリの写しで、`-I` が無いと置いた `argparse.py` が実行され、`-I` を付けると実行されないことを確かめた。
 2 つのスクリプトは標準ライブラリだけを使うので、`-I` を付けても動作は変わらない（`--help` の出力が同じであることを確かめた）。
 
@@ -375,7 +378,6 @@ Python は通常、スクリプトと同じディレクトリをモジュール�
 文書（3.5 節）に次を書く。
 
 - `make doctor`、`make help`、`make list-links`、`make test`：実行される内容は、そのプロジェクトの Makefile が決める。信頼できないリポジトリで Claude Code を起動すれば、これらの名前のターゲットが確認なしで実行される。
-- `op run … gen_image.py *`、`… describe_image.py *`：スクリプトの引数は自由である。どちらも、指定された入力ファイルを読み込み、外部の API に送る。`gen_image.py` は `-o` で出力先を指定できる。API キーは 1Password から渡される。
 - `brew info *` など：Homebrew と tap のコードが動く。
 - `git` の規則：上のとおり。
 
@@ -400,7 +402,7 @@ ask に書くのは、リポジトリごとの `settings.local.json` に広い�
 オプションの順序を変えた形や `git -C <dir> …` には一致しない。
 
 `Edit(...)` の 4 件は S-6 への対処である。
-`gen_image.py` と `describe_image.py` は、allow の `op run …` の規則によって、API キーを渡された状態で確認なしに実行される。
+`gen_image.py` と `describe_image.py` は、利用者が「!」やターミナルで、API キーを渡して sandbox の外で実行する。
 この 2 つの実体もリポジトリの作業ディレクトリの中にあるので、書き換えを確認なしで通すと、キーの持ち出しや任意の処理の実行につながる（PR #75 のレビューでの Codex の指摘）。
 `**/` を付けるのは、`permissions` によれば、`claude/settings.json` や `claude/hooks/**` のような形は、ask でも現在のディレクトリを起点とした位置にしか一致しないからである（第 1 版の「どの深さにも一致する」は誤りだった。どの深さにも一致するのは、`src/**` のようにディレクトリが 1 つだけの形と、ファイル名だけの形である）。
 `**/` を付けても、一致するのは現在のディレクトリの下だけで、その外にある対象は守れない。
@@ -470,6 +472,7 @@ macOS と、`claude` が無い環境では SKIP とする。
   - auto モード（利用者がふだん使っている）：規則に一致しない操作のうち、読み取りと、作業ディレクトリの中のファイルの編集は自動で承認され、それ以外は確認ではなく分類器が判断する。分類器は、`git reset --hard` や `git clean` のような破棄、強制 push などを既定で止める。ask の 9 件は、auto モードでも確認が出る。広い allow の一部は、auto モードに入ると外される（この設定では `Agent`）。
   - `dontAsk` モード：ask の 9 件も含めて、確認が必要な操作は、確認を出さずに拒否する。
 - 許可した規則に残る危険（3.3 節）。
+- 画像の skill は利用者が自分で実行すること、その原因、sandbox の設定を緩めなかった理由（6.8 節）。
 - 「今後は確認しない」を選ぶと、規則がリポジトリの `.claude/settings.local.json` に保存されること。dotfiles リポジトリでは、このファイルがあると `make uninstall` が止まる（既存の動作で、git には無視される）。
 - hook を足すときの決まり。入力から取り出した値をコマンドの文字列に埋め込まない。スクリプトは `claude/hooks/` に置き、テストを書く。
 - allow を変えるときは、`claude_settings_test.sh` の一覧も同じ PR で変えること。
@@ -524,13 +527,14 @@ macOS と、`claude` が無い環境では SKIP とする。
 | 番号 | 内容 |
 |---|---|
 | ST-01 | JSON として正しい |
-| ST-02 | `permissions.allow` を並べ替えたものが、3.3 節の 31 件を並べ替えたものと完全に一致する |
+| ST-02 | `permissions.allow` を並べ替えたものが、3.3 節の 29 件を並べ替えたものと完全に一致する |
 | ST-03 | `permissions.ask` を並べ替えたものが、3.3 節の 9 件を並べ替えたものと完全に一致する |
 | ST-04 | `permissions.deny` に、基準時点の規則がすべてある（`Write(...)` の 3 件は `Edit(...)` に読み替える）。`Write(` で始まる規則がどこにも無い |
 | ST-05 | `sandbox.enabled` が `true`、`sandbox.allowUnsandboxedCommands` が `false`、`sandbox.autoAllowBashIfSandboxed` が未設定か `false` |
 | ST-06 | `sandbox` 全体が、基準時点と完全に一致する（`jq -S` で整形して比べる） |
-| ST-07 | `gen-image` と `review-image` の `SKILL.md` にある `op run` で始まる行が、どれも allow の対応する規則の `*` より前の部分で始まる。`\` で終わる `op run` の行が無い。`op run` で始まる行は、`gen-image` が 3 件、`review-image` が 2 件である |
+| ST-07 | `gen-image` と `review-image` の `SKILL.md` にある `op run` で始まる行（先頭の「! 」は除いて比べる）が、テストの中に書いた 5 行（`gen-image` が 3 行、`review-image` が 2 行）と、順序も含めて完全に一致する |
 | ST-08 | `permissions` のキーが `allow`、`ask`、`deny` の 3 つだけである。`defaultMode` や `additionalDirectories` が足されると失敗する |
+| ST-09 | allow、ask、deny のどこにも、`op run` を含む Bash の規則が無い |
 
 完全一致で比べるので、`Bash(sh *)` や `Bash(make uninstall)` のような規則が足されると、どれであっても失敗する。
 規則を意図して変えるときは、テストの期待値も同じ PR で変える。
@@ -547,6 +551,7 @@ DOT-08 は、`doctor_test.sh` に 4 件（実ディレクトリ、無い、リ�
 |---|---|---|
 | PR-5 | `claude/hooks/check-shell.sh`、`settings.json` の `hooks.PostToolUse`、`Makefile`、`etc/lib/link.sh`、`claude_hook_test.sh`、`link_test.sh`、`deploy_test.sh`、README の該当箇所。この設計書を最初のコミットに入れる | なし |
 | PR-6 | `settings.json` の `permissions`、`claude_settings_test.sh`、doctor の CLD-06 と DOT-08、`doctor_test.sh`、`docs/claude-settings.md`、README。この設計書の第 4 版を最初のコミットに入れる | PR-5 のあと（同じファイルを変更するため） |
+| PR-7 | `settings.json` から `op run` の規則 2 件を削除、画像の skill の `SKILL.md`、`claude_settings_test.sh`、doctor の Neovim の呼び出し、`doctor_test.sh`、文書 | PR-6 のマージ後の実機確認 |
 
 ---
 
@@ -597,6 +602,20 @@ doctor の警告だけを加える。
 PR #75 のレビューを受けて、API キーを渡されるスクリプト 2 件（`gen_image.py`、`describe_image.py`）も加えた。
 実装担当の Claude Code がこれらを編集するときも、確認が出る。
 
+### 6.8 画像の skill の扱い（決定済み）
+
+実機の確認で、画像の skill が sandbox の中では動かないことが分かった（9 章の 11）。
+2026-12-27 に、利用者が案 A に決定した。
+
+| 案 | 内容 | 結果 |
+|---|---|---|
+| A | 設定を変えない。利用者が「!」かターミナルで実行する | 採用 |
+| B | `sandbox.excludedCommands` に 2 つのスクリプトのコマンドを書く | 不採用。sandbox の中のコマンドがスクリプトを書き換えると、次の実行で sandbox の外に出る経路ができる |
+| C | `denyRead` から `~/.config/op` を外す | 不採用。sandbox の中のすべてのコマンドが `op` の設定を読めるようになる。動くかどうかも分からない |
+
+`SKILL.md` は、Claude が 1 行のコマンドを示し、利用者が Claude Code の入力欄で先頭に「!」を付けて実行する手順にする。
+使われなくなる allow の 2 件は削除する。
+
 ---
 
 ## 7. 挙動の変更
@@ -609,6 +628,7 @@ PR #75 のレビューを受けて、API キーを渡されるスクリプト 2 
 | allow を狭める | 6 章の操作で確認が出る |
 | `Write(...)` の deny を `Edit(...)` に変える | なし |
 | doctor の CLD-06 | Linux で bubblewrap か socat が無いと、警告が 1 件増える |
+| 画像の skill の手順（PR-7） | Claude はコマンドを示すだけになり、利用者が「!」かターミナルで実行する |
 
 マージしたあと、利用者は `make update` と `make deploy` を実行する。
 `make deploy` を実行するまで、新しい `settings.json` が指すスクリプトのリンクが無く、編集のたびに「止めないエラー」の通知が出る。
@@ -627,11 +647,18 @@ PR-5
 
 PR-6
 
-6. ST-01 から ST-08 が成功する。
+6. ST-01 から ST-08 が成功する（PR-6 の時点の内容。PR-7 で ST-02 と ST-07 を変え、ST-09 を足した）。
 7. deny の規則が 1 件も減っていない。
 8. `sandbox` と `hooks` に差分が無い。
 9. doctor の CLD-06 と DOT-08 が、それぞれ 4 件のテストで成功する。
 10. `docs/claude-settings.md` が、3.5 節の項目をすべて含む。
+
+PR-7
+
+11. allow が 29 件で、`op run` を含む規則がどこにも無い。ask、deny、`sandbox`、`hooks` に差分が無い。
+12. ST-01 から ST-09 が成功する。
+13. 2 つの `SKILL.md` が、Claude に `op run` を実行させず、利用者に「!」での実行を頼む手順になっている。
+14. doctor が `nvim.log` を作らない（`doctor_test.sh` の T-38）。
 
 ---
 
@@ -649,8 +676,8 @@ PR-6
 
 | 項目 | 結果 | 設計への影響 |
 |---|---|---|
-| 1 | v2.1.332 | v2.1.228 以降なので、`Read` の deny は Write も止めている。v2.1.290 以降なので、設定ファイルのリンク先は保護されている。v2.1.341 より前なので、`sandbox.filesystem.denyRead` が実際に働いている。v2.1.354 より前なので、`sandbox.filesystem.ask` は使えない |
-| 2 | 未回答 | 規則の内容は、どの答えでも変わらない |
+| 1 | v2.1.332 | v2.1.228 以降なので、`Read` の deny は Write も止めている。v2.1.290 以降なので、設定ファイルのリンク先は保護されている。v2.1.341 より前なので、`sandbox.filesystem.denyRead` が実際に働いている。v2.1.354 より前なので、`sandbox.filesystem.ask` は使えない。確認の途中で v2.1.358 に更新された。PR-6 のマージ後の確認（下の 8 から 11）は、v2.1.358 で行った |
+| 2 | sandbox は実際に動いている（SSH などの認証情報を読めないという通知が出て、`op` が設定を読めずに失敗した）。Mode タブの選択は未回答 | 規則の内容は、どの答えでも変わらない |
 | 3 | auto モード（hook の確認のときの画面に「auto mode on」と出ている） | allow を狭めても、確認の回数はほとんど増えない。規則に一致しない操作は、読み取りと作業ディレクトリの中の編集が自動で承認され、それ以外を分類器が判断する。確実に確認が出るのは ask の 9 件である。文書（3.5 節）と、PR-6 のあとの確認（下の 8 から 11）を、auto モードに合わせて書いた |
 | 4 | `~/.claude/settings.local.json` も `~/.dotfiles/.claude/settings.local.json` も無い | `settings.json` の規則がそのまま効く |
 | 5 | `~/.claude/hooks/` は無い | `make deploy` が新しく作る |
@@ -676,15 +703,47 @@ PR-6 のマージ後に確認すること。
 10. auto モードのまま、`claude/hooks/check-shell.sh` と `claude/skills/gen-image/gen_image.py` の編集を頼むと、確認が出る（確認では「いいえ」を選ぶ）。
 11. 画像の skill（`/gen-image`）が、これまでと同じように確認なしで動く。確認が出るようなら、`$HOME` を含む規則が一致していない。
 
+2026-12-27 に、PR #76 をマージした master（`c4bad59`）で確かめた。
+macOS、Claude Code v2.1.358、auto モードで、`~/.dotfiles` で起動した。
+
+| 項目 | 依頼 | 結果 |
+|---|---|---|
+| 8 | `make doctor` を実行 | 確認なしで実行された。「Allowed by auto mode」の表示が無かったので、allow の規則で通ったと推定している。46 passed, 1 warning, 0 failed, 5 skipped |
+| 8 | `git status` を実行 | 「Allowed by auto mode」と表示されて実行された |
+| 9 | `git clean -n` を実行 | 確認が出た。承認して実行された |
+| 10 | `claude/hooks/check-shell.sh` の編集 | 確認が出て、利用者が拒否した |
+| 10 | `claude/skills/gen-image/gen_image.py` の編集 | 確認が出て、利用者が拒否した |
+| 11 | `/gen-image` | `python3 -I` の入ったコマンドが「Allowed by auto mode」と表示されて実行されたが、失敗した |
+
+9 の `make deploy`、`git switch <ブランチ>` と、Manual モードでの動作は確かめていない。
+
+11 の失敗は、`op` が自分の設定を読めないことによる。
+
+```
+[ERROR] cannot read config at "/Users/<利用者>/.config/op/config":
+lstat /Users/<利用者>/.config/op/config: operation not permitted
+```
+
+`sandbox.filesystem.denyRead` に `~/.config/op` があるためで、API を呼ぶ前に止まる。
+この設定と `allowUnsandboxedCommands: false` は Phase 2a の前からあり、Phase 2a では変えていない。
+Claude Code の「!」で実行したコマンドは sandbox の外で動き、`op` は設定を読めた。
+
+同じコマンドを、利用者がふだんのターミナルで実行した結果は次のとおりである。
+
+- `op run`、`python3 -I`、API キーの受け渡し、画像の保存まで動いた。1Password のアカウントが複数あっても止まらなかった。
+- 依頼文が「a small red circle on a white background」のときは、API が `"finishReason": "NO_IMAGE"` を返し、画像は作られなかった。
+- 依頼文が「Generate an image of a small red circle centered on a plain white background.」のときは、既定のモデル（`gemini-2.5-flash-image`）でも `-m gemini-3.1-flash-image-preview` でも、画像が作られた。
+
 ---
 
 ## 10. 確認できなかったこと
 
-- **Claude Code 本体での権限の判定。** 規則の一致は、すべてドキュメントの記述による。9 章の 8 から 11 で確かめる。
+- **Claude Code 本体での権限の判定。** 次の 3 つは、v2.1.358 の auto モードで確かめた（9 章の 8 から 10）。allow の完全一致（`Bash(make doctor)`。規則によることは、表示からの推定である）、ask の `Bash(...)`（`git clean -n`）、ask の `Edit(...)`（2 つのファイル）。Manual モードでの動作と、ask がすり抜ける形（オプションの順序を変えた形、`git -C <dir> …`）は、確かめていない。
 - **ask の `Edit(...)` が、Bash のリダイレクトによる書き換えにも効くか。** ドキュメントが明記しているのは allow と deny だけである（Codex も同じ結論）。効かない場合、S-6 は Edit と Write のツールに対してだけ解消される。
 - **hook のスクリプトのリンク先が、保護されたパスとして扱われるか。** 記述が見つからなかった。扱われない前提で ask を置く。
-- **allow の規則の中の `$HOME` が展開されるか。** ドキュメントに記述が無い。skill の手順は `$HOME` をそのまま書いたコマンドを Claude に実行させるので、文字列として一致していると考えられる。9 章の 11 で確かめる。
-- **`op run` が sandbox の中で動くか。** `~/.config/op` は `denyRead` に入っており、`allowUnsandboxedCommands` は `false` である。現在動いているなら、今回の変更で動作は変わらない。
+- **allow の規則の中の `$HOME` が展開されるか。** 確かめられないまま、該当する規則を削除した。`/gen-image` のコマンドは auto モードが承認したので、規則が一致したかどうかは分からない。ドキュメントにも記述が無い。
+- **`op run` が sandbox の中で動くか。** v2.1.358 の実機では動かなかった（9 章の 11）。`denyRead` に `~/.config/op` があり、`op` が自分の設定を読めない。画像の skill は、利用者が実行する（6.8 節）。
+- **sandbox の中で `NVIM_LOG_FILE=/dev/null` が働くか。** 原因はソースで確かめ、修正はスタブで確かめた（11.6 節）。実際の Neovim と sandbox では確かめていない。
 
 ---
 
@@ -746,3 +805,42 @@ PR-6 のマージ後に確認すること。
 | P3-1 `git add -f` と `git commit --no-verify` | 受け入れた。残る危険として書いた（3.3 節）。allow は維持する |
 | P3-2 文書の細かい訂正 | 受け入れた（1.3 節、3.3 節、`docs/claude-settings.md`） |
 | P3-3 ShellCheck の SC2329 | 受け入れた。関数ごとに理由を書いて抑制した |
+
+### 11.6 実機の確認で見つかった問題（PR-7）
+
+| 見つかったこと | 対応 |
+|---|---|
+| 画像の skill が、sandbox の中で動かない | 案 A で対応した（6.8 節）。`SKILL.md` の手順を変え、allow の 2 件を削除し、ST-07 の比べる相手を変え、ST-09 を足した |
+| 短い依頼文では、API が画像を返さないことがある（`NO_IMAGE`） | gen-image の `SKILL.md` に、依頼文を主語と動詞のある文にするよう書いた |
+| sandbox の中で `make doctor` を実行すると、リポジトリの直下に `nvim.log` が作られる | doctor が Neovim を呼ぶときに `NVIM_LOG_FILE=/dev/null` を渡す（下記、`01-doctor.md` 11 章、T-38） |
+| sandbox の中では、コマンドのたびに「`.zshenv:38: colors: function definition file not found`」が出る | 未調査。`00-roadmap.md` の Z-1 に記録した |
+
+`nvim.log` の原因は、Neovim 0.12.7 のソースで確かめた。
+`main()` は、引数を読む前に `log_init()` を呼んでログのファイルを作る。
+`--version` の処理はそのあとなので、`nvim --version` だけでもファイルができる。
+ふだんの場所（`~/.local/state/nvim/nvim.log`）に書けなければ、現在のディレクトリの `nvim.log` を使う。
+したがって、sandbox の外でも、`~/.local/state/nvim/` が無ければ doctor の実行で作られうる。
+`NVIM_LOG_FILE=/dev/null` は、ファイルを残さずに Neovim を起動する方法として、Neovim の文書（`starting.txt`）に載っている。
+
+### 11.7 PR #77 への追加の依頼（`cd4dbfc` に対して）
+
+| 指摘 | 対応 |
+|---|---|
+| 利用者が「!」で実行するコマンドは、sandbox も権限規則も通らない。依頼文やパスに `$(...)` やバッククォートが含まれ、二重引用符のまま示されると、利用者の権限で実行される | 2 つの `SKILL.md` で、Claude が埋める値をいつも単一引用符で囲むことにした。改行を含む値ではコマンドを示さない。示す前に、単一引用符の外が固定の部分とオプション名だけであることを確かめる |
+| 例の `"$ARGUMENTS"` は skill の読み込み時に置き換わり、利用者の入力が引用符の外に出ることがある | `'<prompt>'` に変えた。ST-07 で、例に二重引用符と `$ARGUMENTS` が無いことを確かめる |
+
+`--backend` と `-m` の値も、Claude が埋めるので単一引用符で囲んだ。
+`$ARGUMENTS` が無い skill では、Claude Code が引数を末尾に `ARGUMENTS: <値>` として加えるので（`skills` のページ）、gen-image にも利用者の依頼文は渡る。
+
+### 11.8 PR #77 のコードレビュー（`a852c5c` に対して。Request changes）
+
+| 指摘 | 対応 |
+|---|---|
+| P2-1 ST-07 が、固定の部分より後ろの引用符の誤りや、別のコマンドの追加を検出しない | 受け入れた。5 行の完全一致にした（4.2 節） |
+| P2-2 引用符だけでは、意図しないファイルの送信や上書きを防げない | 受け入れた。`SKILL.md` に、送るのは利用者が指定した画像だけにすること、Web ページやファイルの内容からパスを決めないこと、送信先と入出力のファイルを示すこと、新しいファイル名を出力先にすることを書いた。例から `/tmp/out.png` を外し、どの例にも `-o` を付けた。スクリプトの側の対策は、この PR では行わない（下記） |
+| P2-3 固定の部分の `$HOME` が引用されておらず、`HOME` に空白があると Bash で引数が分かれる | 受け入れた。固定の部分の 2 つのパスは二重引用符で、Claude が埋める値は単一引用符で囲む。11.7 節の「二重引用符が無いこと」の検査は、完全一致に置き換えた |
+| P3-1 sandbox の中で「必ず失敗する」という断定 | 受け入れた。確かめた条件を書いた。`make doctor` が allow の規則で通ったことも、表示からの推定だと書いた |
+| P3-2 「!」の出力が会話に渡ること | 受け入れた。`docs/claude-settings.md` と 2 つの `SKILL.md` に書いた |
+
+スクリプトの側に残る課題は `00-roadmap.md` の S-9 に記録し、別の PR で扱う。
+入力が画像かどうかを確かめないことと、`gen_image.py` が既にある出力先を上書きし、リンクならリンク先に書き込むことである。

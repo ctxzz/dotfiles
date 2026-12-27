@@ -157,6 +157,7 @@ Actions は SHA 固定、権限は `contents: read`、Dependabot が Actions と
 | S-6 | 中 | 【解消済み：`05a-init-upgrade.md`】`macos_defaults.sh` が `LSQuarantine` を変更し、ダウンロードしたファイルを初めて開くときの確認を無効にする | `etc/init/osx/macos_defaults.sh` 22 行目 |
 | S-7 | 中 | 【解消済み：`02a-claude-settings.md`、PR #75】Claude Code の hook が常に終了コード 0 で終わり、見つけた問題が Claude に伝わらない | `claude/settings.json` の `hooks.PostToolUse` |
 | S-8 | 中 | 【解消済み：`02a-claude-settings.md`、PR-6】括弧のない `Write` と `Edit` の許可により、作業ディレクトリの外のファイルも確認なしで編集できる | `claude/settings.json` の `permissions.allow` |
+| S-9 | 中 | 画像の skill のスクリプトが、画像ではないファイルも読み込んで外部の API に送る。`gen_image.py` は既にある出力先を上書きし、リンクならリンク先に書き込む。利用者が sandbox の外で実行する。手順の側の対策は PR #77 で `SKILL.md` に書いた | `gen_image.py` の `_read_b64` と `_save`、`describe_image.py` の画像の読み込み。PR #77 のレビューでの指摘 |
 
 `02a-claude-settings.md` の S-6（hook のスクリプトの実体が、リポジトリの作業ディレクトリの中にある）は、この表の S-6 とは別の課題である。
 PR-6 で、Edit と Write のツールによる編集に確認を求めるようにした。
@@ -185,6 +186,12 @@ Phase 1 の設計に影響するため、mise 2026.12.15 で確認した結果�
 - リポジトリのディレクトリで mise を実行すると、`$DOTPATH/.config/mise/config.toml` がプロジェクト設定として読まれる。グローバル設定を診断するときは `$HOME` に移動してから実行する必要がある。
 - `MISE_OFFLINE=1 mise ls --current --missing` は、キャッシュのない `latest` 指定のツールを「バージョンを解決できない」という警告とともに結果から落とす。未導入ツールの判定には使えない。
 - `mise ls` のような読み取りコマンドでも、mise 自身が `~/.local/state/mise/tracked-configs/` に記録を書く。
+
+### 2.8 zsh の起動
+
+| ID | 重要度 | 課題 | 根拠 |
+|---|---|---|---|
+| Z-1 | 低 | Claude Code の sandbox の中では、コマンドのたびに「`.zshenv:38: colors: function definition file not found`」が出る。原因は未調査 | `.zshenv` 38 行目の `autoload -Uz colors && colors`。利用者の Mac での確認（2026-12-27、Claude Code v2.1.358） |
 
 ---
 
@@ -415,7 +422,7 @@ flowchart TD
 
 ### Phase 2a Claude Code の権限と hook
 
-状態：PR-5 は完了（PR #75）、PR-6 は実装済み。設計と経緯は `02a-claude-settings.md` にある。以下は開始前の方針で、`make *` と `git *` を残す方式は採らなかった。
+状態：PR-5 は完了（PR #75）、PR-6 は完了（PR #76）。どちらも利用者の Mac で動作を確かめた。実機確認で見つかった問題（画像の skill が sandbox の中で動かない、doctor が `nvim.log` を作る）は、`02a-claude-settings.md` の PR-7 で対応する（6.2 節の表の PR-7 とは別）。設計と経緯は `02a-claude-settings.md` にある。以下は開始前の方針で、`make *` と `git *` を残す方式は採らなかった。
 
 - hook は、パスを標準入力から `jq` で取り出したあと、`sh -c '...' _ "$path"` の形で位置引数として渡す。hook の本体が長くなる場合は `claude/hooks/` にスクリプトとして置き、テストを書く。
 - `permissions` の評価順は deny、ask、allow の順で、先に一致した規則が結果を決める。この仕様に合わせて、`Bash(make *)` を残したまま `Bash(make uninstall*)` と `Bash(make install*)` を ask に、`Bash(git reset --hard*)` `Bash(git clean*)` などを ask に追加する方式を第一候補とする。

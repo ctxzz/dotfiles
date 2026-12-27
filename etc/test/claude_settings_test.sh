@@ -50,8 +50,6 @@ Bash(make help)
 Bash(make list-links)
 Bash(make test)
 Bash(mkdir *)
-Bash(op run --env-file=$HOME/.claude/ai.env -- python3 -I $HOME/.claude/skills/gen-image/gen_image.py *)
-Bash(op run --env-file=$HOME/.claude/ai.env -- python3 -I $HOME/.claude/skills/review-image/describe_image.py *)
 Bash(readlink *)
 Bash(shellcheck *)
 Bash(test *)
@@ -212,40 +210,38 @@ same_sandbox() {
     same_text "$want" "$got"
 }
 
-# op_run_lines SKILL: SKILL.md の「op run」で始まる行を出力する（字下げは除く）
+# op_run_lines SKILL: SKILL.md の「op run」で始まる行を出力する。
+# 字下げと、Claude Code の入力欄で付ける先頭の「! 」は除く
 # shellcheck disable=SC2329
 op_run_lines() {
-    sed -n 's/^[[:space:]]*\(op run.*\)$/\1/p' "$DOTPATH/claude/skills/$1/SKILL.md"
+    sed -n 's/^[[:space:]]*\(! \)\{0,1\}\(op run.*\)$/\2/p' "$DOTPATH/claude/skills/$1/SKILL.md"
 }
 
-# skill_matches_rule SKILL SCRIPT COUNT
-# allow の規則は 1 行の文字列なので、SKILL.md のコマンド例も同じ書き方の 1 行にする。
-# 「op run」で始まらなくなった例は上の抽出から漏れるため、件数（COUNT）も確かめる。
+# expected_examples SKILL: SKILL.md にあるべき op run のコマンド例
+# 利用者がそのまま貼り付けて、sandbox の外で実行する。次の形から外れたら気付けるよう、行全体を比べる。
+#   1 行で完結する。python3 に -I を付ける。固定の部分の $HOME は二重引用符で、
+#   Claude が埋める値はいつも単一引用符で囲む。出力先（-o）を省略しない。
 # shellcheck disable=SC2329
-skill_matches_rule() {
-    local rule prefix line count=0 bad=0
-    rule="$(jq -r --arg s "/skills/$1/$2 *)" \
-        '.permissions.allow[] | select(startswith("Bash(op run ") and endswith($s))' "$SETTINGS")" || return 1
-    [ -n "$rule" ] || {
-        echo "対応する allow の規則がありません" | e_indent
-        return 1
-    }
-    prefix="${rule#Bash(}"
-    prefix="${prefix%\*)}"
-    while IFS= read -r line; do
-        count=$((count + 1))
-        case "$line" in
-            *\\) ;;
-            "$prefix"?*) continue ;;
-        esac
-        printf '規則と一致しない行: %s\n' "$line" | e_indent
-        bad=1
-    done < <(op_run_lines "$1")
-    if [ "$count" -ne "$3" ]; then
-        echo "op run で始まる行が ${count} 件です（期待 ${3} 件）" | e_indent
-        return 1
-    fi
-    return "$bad"
+expected_examples() {
+    case "$1" in
+        gen-image) cat <<'LIST'
+op run --env-file="$HOME/.claude/ai.env" -- python3 -I "$HOME/.claude/skills/gen-image/gen_image.py" '<prompt>' -o '<output.png>'
+op run --env-file="$HOME/.claude/ai.env" -- python3 -I "$HOME/.claude/skills/gen-image/gen_image.py" 'make the sky purple' -i '<input.png>' -o '<output.png>'
+op run --env-file="$HOME/.claude/ai.env" -- python3 -I "$HOME/.claude/skills/gen-image/gen_image.py" '<prompt>' -o '<output.png>' --backend 'openrouter' -m 'black-forest-labs/flux.2-pro'
+LIST
+            ;;
+        review-image) cat <<'LIST'
+op run --env-file="$HOME/.claude/ai.env" -- python3 -I "$HOME/.claude/skills/review-image/describe_image.py" '<image.png>' -p 'Critique this UI'\''s accessibility and visual hierarchy'
+op run --env-file="$HOME/.claude/ai.env" -- python3 -I "$HOME/.claude/skills/review-image/describe_image.py" '<image.png>' --backend 'openrouter' -m 'anthropic/claude-sonnet-4.5'
+LIST
+            ;;
+    esac
+}
+
+# same_examples SKILL: コマンド例が、期待する行と順序も含めて一致する
+# shellcheck disable=SC2329
+same_examples() {
+    same_text "$(expected_examples "$1")" "$(op_run_lines "$1")"
 }
 
 e_header "ST-01: JSON として正しい"
@@ -256,7 +252,7 @@ if [ "$ERR" -ne 0 ]; then
 fi
 
 e_header "ST-02: permissions.allow"
-check "allow が期待する 31 件と一致する" same_list expected_allow .permissions.allow
+check "allow が期待する 29 件と一致する" same_list expected_allow .permissions.allow
 
 e_header "ST-03: permissions.ask"
 check "ask が期待する 9 件と一致する" same_list expected_ask .permissions.ask
@@ -276,15 +272,20 @@ check "sandbox.autoAllowBashIfSandboxed が未設定か false" is_true \
 e_header "ST-06: sandbox 全体"
 check "sandbox が期待する内容と完全に一致する" same_sandbox
 
-# コマンド例を増減するときは、末尾の件数も変える
+# コマンド例を変えるときは、expected_examples も同じ PR で変える
 e_header "ST-07: SKILL.md の op run のコマンド例"
-check "gen-image のコマンド例がすべて allow の規則に一致する" skill_matches_rule gen-image gen_image.py 3
-check "review-image のコマンド例がすべて allow の規則に一致する" skill_matches_rule review-image describe_image.py 2
+check "gen-image のコマンド例 3 件が期待する内容と一致する" same_examples gen-image
+check "review-image のコマンド例 2 件が期待する内容と一致する" same_examples review-image
 
 # defaultMode や additionalDirectories のように、許可の範囲を変えるキーが足されたら気付けるようにする。
 # 意図して足すときは、この一覧も同じ PR で変える
 e_header "ST-08: permissions のキー"
 check "permissions に想定外のキーが無い" is_true '(.permissions | keys) == ["allow", "ask", "deny"]'
+
+# 実機の確認では、op は sandbox の中で自分の設定を読めずに失敗した。利用者が自分で実行する（02a-claude-settings.md 6.8 節）
+e_header "ST-09: op run の規則"
+check "op run を含む Bash の規則が無い" is_true \
+    '[.permissions | (.allow, .ask, .deny)[] | select(startswith("Bash(") and contains("op run"))] == []'
 
 if [ "$ERR" -eq 0 ]; then
     e_success "すべての権限設定のテストが成功しました"

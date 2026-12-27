@@ -1083,6 +1083,45 @@ unit42() {
     teardown
 }
 
+# Neovim は --version でも、引数を読む前にログのファイルを作る。ふだんの場所に書けなければ、
+# 現在のディレクトリに nvim.log を作る
+unit43() {
+    e_header "T-38: nvim がログを残さない"
+    local cwd="$PWD" got before after
+    setup
+    make_stub nvim <<'STUB'
+printf '%s\n' "${NVIM_LOG_FILE-未設定}" >> "$DOCTOR_TEST_LOG.nvim"
+[ -n "${NVIM_LOG_FILE:-}" ] || : > nvim.log
+echo "NVIM v0.12.1"
+STUB
+    mkdir "$TMP/cwd"
+    # 利用者のリポジトリに以前の nvim.log が残っていても、増減と更新だけを見る
+    before="$(ls -l "$DOTPATH/nvim.log" 2>/dev/null)" || true
+    cd "$TMP/cwd" || exit 1
+    run_doctor -- --verbose
+    cd "$cwd" || exit 1
+    after="$(ls -l "$DOTPATH/nvim.log" 2>/dev/null)" || true
+
+    expect_out "✓ nvim 0.12" "nvim のバージョンを読み取れる"
+    got="$(sort -u "$TMP/calls.log.nvim" 2>/dev/null)" || true
+    if [ "$got" = "/dev/null" ]; then
+        ok "すべての呼び出しに NVIM_LOG_FILE=/dev/null を渡す"
+    else
+        ng "nvim が受け取った NVIM_LOG_FILE が違う: ${got:-呼び出しの記録なし}"
+    fi
+    if [ -z "$(ls -A "$TMP/cwd")" ]; then
+        ok "現在のディレクトリに何も作らない"
+    else
+        ng "現在のディレクトリにファイルが作られた: $(ls -A "$TMP/cwd")"
+    fi
+    if [ "$before" = "$after" ]; then
+        ok "リポジトリに nvim.log を作らない"
+    else
+        ng "リポジトリの nvim.log が変わった"
+    fi
+    teardown
+}
+
 main() {
     unit1
     unit2
@@ -1126,6 +1165,7 @@ main() {
     unit40
     unit41
     unit42
+    unit43
 
     if [ "$ERR" -eq 0 ]; then
         e_success "すべての doctor テストが成功しました"

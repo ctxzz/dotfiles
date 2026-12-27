@@ -445,7 +445,7 @@ N-1 と N-2 を守るため、doctor が実行してよい外部コマンドを�
 | zsh | `--version`、`-f -n <file>` | `-i` `-l` `-c`（zinit が初回起動時に `git clone` を実行し、`compinit` が `.zcompdump` を書く） |
 | tmux | `-V` | それ以外（サーバーを起動する） |
 | mise | `--version`、`ls --installed --no-header`。必ず `$HOME` に移動し、`MISE_OFFLINE=1` を付ける | `install` `use` `doctor` `where` `which`（バージョン解決のためにネットワークへ接続しうる） |
-| nvim | `--version` | `--headless` などの起動（lazy.nvim の `git clone` とパーサーのインストールが走る） |
+| nvim | `--version`（`NVIM_LOG_FILE=/dev/null` を付ける） | `--headless` などの起動（lazy.nvim の `git clone` とパーサーのインストールが走る） |
 | brew | `--version`。`--deep` のときだけ `bundle check --no-upgrade --file=<Brewfile>`（`HOMEBREW_NO_AUTO_UPDATE=1` を付ける）。`--deep` の `brew bundle check` はネットワークに接続する場合がある | `update` `upgrade` `doctor` `list` `cleanup` |
 | fzf | `--version` | なし |
 | claude | 実行しない。`command -v` で存在だけを確認する | `claude --version` などの実行（自動更新の確認が走りうる） |
@@ -454,6 +454,9 @@ N-1 と N-2 を守るため、doctor が実行してよい外部コマンドを�
 
 mise、brew、nvim、zsh の呼び出しは `doc_timeout 5` を通す。
 `brew bundle check` だけは時間制限を 60 秒とする。
+
+Neovim は `--version` でも、引数を読む前にログのファイルを作り、ふだんの場所に書けなければ現在のディレクトリに `nvim.log` を作る。
+doctor が何も変更しないよう、nvim の呼び出しに限って `NVIM_LOG_FILE=/dev/null` を渡し、ログを残さない。
 
 ---
 
@@ -811,6 +814,7 @@ Intel Mac と Apple Silicon の違いは OSX-02 だけで扱う。
 | T-35 | Linux で `shellcheck` だけが無い | CLD-03 の対処方法が `make init` になり、手動での導入を案内しない |
 | T-36 | `~/.claude/hooks` が実ディレクトリ、無い、リンク、通常のファイル（DOT-08） | 順に PASS、DOT-08 の表示なし、WARN、WARN。リンクと通常のファイルでは、WARN は 1 件で、hook のリンクの FAIL が出ず、`make deploy` だけを勧めない。`~/.claude` がリポジトリ内を指すときと壊れているときは DOT-08 を出さない |
 | T-37 | `bwrap` と `socat` が両方ある、片方が無い、macOS、`claude` が無い（CLD-06） | 順に PASS、WARN、SKIP、SKIP |
+| T-38 | `NVIM_LOG_FILE` が無ければ現在のディレクトリに `nvim.log` を作るスタブの `nvim` | すべての呼び出しに `NVIM_LOG_FILE=/dev/null` が渡り、現在のディレクトリとリポジトリに `nvim.log` ができない |
 
 T-09、T-10、T-23、T-27、T-28、T-37 以外のテストは、実行環境の OS で結果が変わらないよう、スタブの `uname` で OS を Linux に固定する。
 T-23 は、CI の macos-latest で bash 3.2 による実行を保証するためのものである。
