@@ -802,18 +802,18 @@ check_tracked() {
     fi
 }
 
-# found_problem NAME: 直前の tracked_problems が、NAME を示して失敗した
+# found_problem MESSAGE NAME: 直前の tracked_problems が、MESSAGE と NAME を示して失敗した
 # shellcheck disable=SC2329
-found_problem() { [ "$RC" -eq 1 ] && contains "$OUT" "$1"; }
+found_problem() { [ "$RC" -eq 1 ] && contains "$OUT" "$1" && contains "$OUT" "$2"; }
 
 unit26() {
     e_header "D-12: 追跡している skill が、すべて一覧にある"
-    local name
+    local name expected
     check_tracked claude/skills "D-12"
 
     # 検査そのものの確認。使い捨てのリポジトリに、一覧に無いものを追跡として加える
     test_require git "D-12 の検査の確認" || return 0
-    for name in new-skill 日本語 "my skill" 'q"uote'; do
+    for name in new-skill New_Skill 日本語 "my skill" 'q"uote'; do
         setup_fixture
         commit_fixture || { ng "fixture を git に記録できない"; return; }
         OUT="$(tracked_problems "$FIXTURE" claude/skills)" || true
@@ -823,10 +823,14 @@ unit26() {
             ng "一覧に無いものを追跡に加えられない: $name"
             continue
         fi
+        # 使えない文字を含む名前は、一覧に無いことではなく、名前そのものを理由に失敗する
+        expected="名前に使えるのは英小文字、数字、ハイフンだけです: claude/"
         RC=0; OUT="$(tracked_problems "$FIXTURE" claude/skills)" || RC=$?
-        check "skill の食い違いを、名前を示して見つける: $name" found_problem "$name"
+        [ "$name" != new-skill ] || expected="CLAUDE_SKILLS に追加する: "
+        check "skill の問題を、名前を示して見つける: $name" found_problem "$expected" "$name"
         RC=0; OUT="$(tracked_problems "$FIXTURE" claude/hooks)" || RC=$?
-        check "hook の食い違いを、名前を示して見つける: $name.sh" found_problem "$name.sh"
+        [ "$name" != new-skill ] || expected="CLAUDE_HOOKS に追加する: "
+        check "hook の問題を、名前を示して見つける: $name.sh" found_problem "$expected" "$name.sh"
     done
     RC=0; OUT="$(tracked_problems "$FHOME" claude/skills 2>/dev/null)" || RC=$?
     check "git ls-files の失敗を、一致とみなさない" [ "$RC:$OUT" = "1:git ls-files に失敗しました" ]
