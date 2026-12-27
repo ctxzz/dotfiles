@@ -155,6 +155,9 @@ make doctor
   command to run (such as `sudo apt-get update && sudo apt-get upgrade`).
 - Apart from the cleanups around `brew upgrade`, it stops at the first step that fails. If mise
   is not installed, that step is skipped.
+- If Homebrew's zsh was upgraded, it ends by asking you to reopen your terminals (and to
+  restart the tmux server). Shells opened before the upgrade may otherwise report
+  `function definition file not found`.
 - The script itself never uses `sudo` and never asks for input, but Homebrew may ask for
   a password while upgrading some casks.
 

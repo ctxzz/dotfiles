@@ -273,6 +273,7 @@ macOS の手順は次のとおりである。
 - Linux でも、`mise upgrade` に失敗したら失敗とする。
 - 終わりに、`make doctor` で状態を確かめるよう表示する。
 - `make install` には含めない。
+- `brew upgrade` の前と、終わるとき（途中で失敗した場合を含む）に、`brew list --versions zsh` で Homebrew の zsh の版を調べる。変わっていたら、前後の版と、ターミナル（tmux を使っている場合は tmux のサーバーも）を開き直すことを、最後に案内する（10.12 節）。zsh が Homebrew に無い場合と、版を調べられない場合は、何も表示しない。どの場合も、手順の順序と終了コードは変わらない。
 
 Linux で OS のパッケージを更新しないのは、サーバーとして使うマシンで、dotfiles のコマンドがシステム全体の更新を始めるのを避けるためである。
 
@@ -495,6 +496,11 @@ Brewfile に `cask "font-sketchybar-app-font"` と `brew "shellcheck"` がある
 | UP-07 | `brew upgrade` は成功し、更新のあとの `brew cleanup`（2 回目）が失敗する | 終了コードが 0 以外。記録に `mise upgrade` が無い |
 | UP-08 | `brew update` のスタブが失敗を返す | 終了コードが 0 以外。記録に `brew cleanup`、`brew upgrade`、`mise upgrade` が無い |
 | UP-09 | macOS として `make upgrade`。`mise upgrade` のスタブが失敗を返す（PR #73 より前の UP-06） | 終了コードが 0 以外。記録に、UP-01 と同じ 5 つの手順がこの順である。「更新が完了しました」が表示されない |
+| UP-10 | `brew list --versions zsh` の結果が、`brew upgrade` の前後で変わる | 終了コード 0。手順は UP-01 と同じ。前の版と新しい版を含む案内が、ほかの手順の結果のあとに 1 回だけ出る |
+| UP-11 | 前後で変わらない | 終了コード 0。案内が出ない |
+| UP-12 | 前だけ、あとだけ、または両方で、版を調べるコマンドが失敗する（zsh が Homebrew に無い場合を含む） | 終了コード 0。手順は UP-01 と同じ。案内が出ない |
+| UP-13 | `brew upgrade` が失敗し、版は変わっている | 終了コードが 0 以外。UP-02 の案内に続けて、zsh の案内が出る |
+| UP-14 | 版が変わり、`mise upgrade`、または更新のあとの `brew cleanup` が失敗する | 終了コードが 0 以外。zsh の案内が出る |
 | MD-01 | macOS として `make macos-defaults` | 記録に `defaults write` と `killall` がある。`LSQuarantine` が無い |
 | MD-02 | Linux として `make macos-defaults` | 終了コードが 0 以外。記録に `defaults` と `killall` が無い |
 | LS-01 | macOS として `make login-shell`。`dscl` のスタブが zsh と答える。`SHELL=/bin/bash` | 終了コード 0。記録に `sudo` と `chsh` が無い |
@@ -579,6 +585,21 @@ LX-05 は、dnf と pacman でも確かめる。
 | UD-08 | submodule が初期化されていない写し | submodule が取得され、記録と一致する |
 
 UD-07 が要るのは、UD-06 だけだと、submodule の処理を削除しても通ってしまうためである。
+
+### 4.7 zsh の `FPATH`（`etc/test/zsh_fpath_test.sh`）
+
+環境変数を引き継がず、一時 `HOME` で zsh を実行する。
+`brew` は、`brew shellenv` の出力のうち `fpath` に関係する 2 行だけを出力するスタブにする。
+`00_base.zsh` は `/opt/homebrew/bin/brew` を直接見ているので、その場所だけをスタブに置き換えた写しを読み込む。
+
+| ID | 条件 | 期待 |
+|---|---|---|
+| FP-01 | ファイルの書き方（zsh が無くても実行する） | `00_base.zsh` の `brew shellenv` の直後が `typeset +x FPATH`。`.zshenv` の宣言が `typeset -gU fpath`。`colors` の呼び出しがすべて、エラーを出さない書き方である |
+| FP-02 | `00_base.zsh` の写しを読み込む。`FPATH` が先に export されている場合と、いない場合 | 子のプロセスの環境に `FPATH` が無い。`fpath` の中身は残る。対照：`typeset +x FPATH` を外すと、`FPATH` がある |
+| FP-03 | 存在しない場所だけの `FPATH` を引き継いで、`.zshenv` と `20_completion.zsh` を読み込む | 終了コード 0。標準エラーに何も出ない。正しい `FPATH` では `colors` が使える。対照：以前の書き方に戻すと、エラーが出る |
+| FP-04 | `FPATH` を引き継がずに `.zshenv` を読み込む | 子のプロセスの環境に `FPATH` が無い。以前の宣言（`-x` 付き）での結果も、ログに記録する |
+
+「対照」は、修正を外した写しで問題が再現することを確かめる検査である。再現しなければ失敗とする。
 
 ---
 
@@ -854,6 +875,29 @@ PR #73 で削除し、導入を `make init` に一本化した。`.config/sketch
 |---|---|
 | P3-1 `brew upgrade` だけが失敗したときに、「更新のあとの片付けにも失敗しました」と無条件で表示する誤った実装を、UP-02 が検出できない | 採用。あとの `brew cleanup` が成功した場合に、この警告が出ないことを UP-02 で確かめる（4.3 節） |
 | P3-2 フォントを直接ダウンロードする手順の検査の範囲を広げる | 見送る。URL を紹介するだけの文書にも反応するためである |
+
+### 10.12 実機で見つかった問題：zsh の更新のあとの古い `FPATH`（2026-12-27）
+
+2026-12-26 の `make upgrade` で、Homebrew の zsh が 5.9.2 から 5.9.3 に更新された。
+そのあと、更新の前から開いていたシェルと、そこから起動した Claude Code の中で、zsh を起動するたびに `.zshenv:38: colors: function definition file not found` が出た。
+新しく開いたターミナルでは出なかった。
+
+利用者が自分の Mac で確かめた原因は、次のとおりである。
+
+- `brew shellenv zsh` は、`fpath` に場所を足し、`FPATH` を export する。利用者の `~/.zprofile`（リポジトリの管理の外）と `.zsh/00_base.zsh` で実行していた。
+- 子のプロセスの zsh は、引き継いだ `FPATH` を使う。その中の `/opt/homebrew/Cellar/zsh/5.9.2/share/zsh/functions` は、更新で消えていた。
+
+| 対応 | 場所 |
+|---|---|
+| `brew shellenv` のあとで、`FPATH` の export を外す。`fpath` の中身は変えない | `.zsh/00_base.zsh`（FP-01、FP-02） |
+| `fpath` の宣言から `-x` を外す。原因ではないが、export する意図が無いことを示す | `.zshenv`（FP-01、FP-04） |
+| `colors` が見つからなくても、エラーを出さずに進む | `.zshenv`、`.zsh/20_completion.zsh`（FP-01、FP-03） |
+| zsh の版が変わったら、ターミナルを開き直すよう案内する | `etc/init/upgrade.sh`（3.8 節、UP-10 から UP-14） |
+| 消えた zsh の場所を含む `FPATH` を警告する | `etc/doctor/checks/40_zsh.sh`（`01-doctor.md` の ZSH-07、T-39） |
+
+更新の前から開いているシェルは、この修正のあとも、開き直すまで古い `FPATH` を持ち続ける。
+その間、補完（`compinit`）などの関数は使えないままである。
+`.zshrc` の `compinit` のエラーは消していない。対話シェルの起動時だけに出て、補完が使えないことを知らせるためである。
 
 ---
 
