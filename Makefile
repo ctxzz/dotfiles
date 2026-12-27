@@ -13,6 +13,7 @@ DOTPATH    := $(realpath $(dir $(lastword $(MAKEFILE_LIST))))
 # - 改行は、空行 2 つの define で作る（最後の改行は値に含まれない）。
 # - 環境変数とコマンドラインの HOME は、参照するたびに中の $ が展開される。$(value) で、
 #   展開する前の値を調べる（$(HOME) では $ が消え、$(shell ...) なら実行される）。
+#   MAKEFLAGS の中の値と「HOME:=...」は、読み込む前に make が解釈するので、元の値は分からない。
 EMPTY     :=
 SQUOTE    := '
 DQUOTE    := "

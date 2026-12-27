@@ -146,6 +146,8 @@ Actions は SHA 固定、権限は `contents: read`、Dependabot が Actions と
 | D-6 | 中 | 【解消済み：`03a-deploy-targets.md` 10 章】`make deploy` と `make clean` で、`DOTFILES` の途中のリンクの作成や削除に失敗しても、最後のものが成功すれば `make` が続く。Claude 関連のリンクは PR #75 で解消した | `Makefile` の `deploy`、`clean` |
 | D-7 | 中 | 【解消済み：`03a-deploy-targets.md` 10.5 節】リポジトリの場所に空白を含むと、`make doctor` `make doctor-verbose` `make test` `make lint-fix` `make test-container` `make test-container-full` が動かない（D-4 の残り。PR #79 のテストで判明） | `Makefile` のレシピが `$(DOTPATH)` を引用符なしで展開する |
 | D-8 | 高 | 【解消済み：`03a-deploy-targets.md` 10.6 節】リポジトリの場所や `HOME` に引用符などを含むと、`make uninstall` の保護の確認と削除が別のパスを指す。保護をすり抜けたり、別のディレクトリを削除の対象にしたりする（PR #79 の Codex のレビューで判明） | `Makefile` の `uninstall` が、確認では単一引用符、削除では二重引用符でパスを囲む |
+| D-9 | 高 | 【解消済み：`03a-deploy-targets.md` 10.8 節】`HOME` に検索の権限が無いと、`~/.claude` がリポジトリ内を指していても、`make uninstall` がリポジトリの削除に進む（PR #79 の Codex の再レビューで判明） | `etc/lib/link.sh` の `uninstall_guard` が、確かめられないことを、存在しないことと同じに扱う |
+| D-10 | 低 | 【未対応：既知の制約。`03a-deploy-targets.md` 10.7 節】`~/.config` など、`HOME` より下のディレクトリに検索の権限が無いと、`make clean` がその中のリンクを無いとみなして成功する。`make uninstall` のあとに壊れたリンクが残るが、Claude Code の状態の保護はすり抜けない | `Makefile` の `unlink_own` が `[ -L ]` で有無を調べる |
 
 ### 2.4 セキュリティ
 
