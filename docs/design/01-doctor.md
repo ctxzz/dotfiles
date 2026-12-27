@@ -581,10 +581,11 @@ zsh が存在しない場合は、1 件の SKIP だけを発行する（不足�
 | ZSH-04 | `.zsh/60_zinit.zsh` の `zinit light "<owner>/<repo>"` の各行に対応するディレクトリ（`.../zinit/plugins/<owner>---<repo>`）が存在する。すべて存在すれば 1 件の PASS、不足は 1 件にまとめる | WARN | 「対話シェルを起動すると取得されます」 |
 | ZSH-05 | fzf が存在する場合、バージョンが 0.48 以上である（`.zshrc` が `fzf --zsh` を使うため） | WARN | 「fzf を 0.48 以上に更新してください」 |
 | ZSH-06 | `~/.zshrc.local` の有無。あれば PASS、なければ SKIP（理由「任意」） | なし | なし |
-| ZSH-07 | 環境変数 `FPATH` に、存在しない `…/Cellar/zsh/…` のディレクトリが含まれない。`FPATH` が無ければ何も出さない。DETAIL は存在しないもの | WARN | 「zsh の更新の前から開いているシェルです。ターミナル（tmux を使っている場合は tmux のサーバーも）を開き直してください」 |
+| ZSH-07 | 環境変数 `FPATH` に、存在しない `…/Cellar/zsh/…` のディレクトリが含まれない。`FPATH` が無ければ何も出さない。DETAIL は存在しないもの | WARN | 「zsh の更新前の環境を引き継いでいる可能性があります。ターミナルを開き直してください（tmux を使っている場合は、サーバーの環境も確認してください）。解消しない場合は、~/.zprofile などの FPATH の設定を確認してください」 |
 
 - ZSH-03 が WARN の場合、ZSH-04 は SKIP とする。
 - ZSH-07 の対象を Homebrew の版ごとの場所（`Cellar/zsh`）に絞るのは、誤報を避けるためである。zsh は、`/usr/local/share/zsh/site-functions` のような場所を、存在しなくても `fpath` の既定値に入れることがある。任意のディレクトリ（`~/.zsh/Completion` など）を後から消した場合も対象にしない。
+- ZSH-07 が調べるのは、引き継いだ環境変数だけである。`.zsh/00_base.zsh` が export を外したシェルでは、そのシェル自身の `fpath` に消えた場所があっても、doctor からは見えない。
 - zinit のプラグインディレクトリの命名（`<owner>---<repo>`）は、実装時に実機で確認する。異なっていた場合は、この設計書の該当箇所を PR 内で修正する。
 
 ### 12.5 tmux（`50_tmux.sh`、見出し `Tmux`）
@@ -817,7 +818,7 @@ Intel Mac と Apple Silicon の違いは OSX-02 だけで扱う。
 | T-36 | `~/.claude/hooks` が実ディレクトリ、無い、リンク、通常のファイル（DOT-08） | 順に PASS、DOT-08 の表示なし、WARN、WARN。リンクと通常のファイルでは、WARN は 1 件で、hook のリンクの FAIL が出ず、`make deploy` だけを勧めない。`~/.claude` がリポジトリ内を指すときと壊れているときは DOT-08 を出さない |
 | T-37 | `bwrap` と `socat` が両方ある、片方が無い、macOS、`claude` が無い（CLD-06） | 順に PASS、WARN、SKIP、SKIP |
 | T-38 | `NVIM_LOG_FILE` が無ければ現在のディレクトリに `nvim.log` を作るスタブの `nvim` | すべての呼び出しに `NVIM_LOG_FILE=/dev/null` が渡り、現在のディレクトリとリポジトリに `nvim.log` ができない |
-| T-39 | `FPATH` が無い、すべて存在する、`Cellar/zsh` 以外の存在しない場所を含む、存在しない `Cellar/zsh` の場所を含む（ZSH-07） | 順に、何も出さない、PASS、PASS、WARN。WARN は消えた場所だけを示し、開き直すよう案内する。終了コードは 0 |
+| T-39 | `FPATH` が無い、すべて存在する、`Cellar/zsh` 以外の存在しない場所を含む、存在しない `Cellar/zsh` の場所を含む（ZSH-07） | 順に、何も出さない、PASS、PASS、WARN。WARN は消えた場所だけを示し、開き直すことと、解消しない場合に `~/.zprofile` などを確認することを案内する。終了コードは 0 |
 
 T-09、T-10、T-23、T-27、T-28、T-37 以外のテストは、実行環境の OS で結果が変わらないよう、スタブの `uname` で OS を Linux に固定する。
 T-23 は、CI の macos-latest で bash 3.2 による実行を保証するためのものである。
