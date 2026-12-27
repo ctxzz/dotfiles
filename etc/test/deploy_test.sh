@@ -771,14 +771,6 @@ unit26() {
     fi
 }
 
-# fixture_doctor: fixture の doctor で、リンクだけを調べる。make doctor は、リポジトリの場所に
-# 空白があると動かない（docs/design/00-roadmap.md の D-4）ので、スクリプトを直接呼ぶ
-# shellcheck disable=SC2329
-fixture_doctor() {
-    env -i PATH="$PATH" HOME="$FHOME" DOTPATH="$FIXTURE" \
-        bash "$FIXTURE/etc/doctor/doctor.sh" --only dotfiles --verbose
-}
-
 # output_of FILE CMD...: CMD の標準出力、標準エラー、終了コードを FILE に書く。
 # doctor の集計に出る経過時間（(Ns)）は、実行のたびに変わるので伏せる
 output_of() {
@@ -809,7 +801,8 @@ unit27() {
         [ "$(tail -n 2 "$dir/links.before")" = "--- stderr"$'\n'"--- rc=0" ]
     make_target deploy
     check "前提: 作る前の deploy の終了コード 0" [ "$RC" -eq 0 ]
-    output_of "$dir/doctor.before" fixture_doctor
+    output_of "$dir/doctor.before" run_make "$FIXTURE" "$FHOME" \
+        doctor DOCTOR_ARGS="--only dotfiles --verbose"
     check "前提: doctor がリンクを調べている" grep -q "リンク: [0-9]* 件すべて正常" "$dir/doctor.before"
     make_target clean
 
@@ -822,7 +815,8 @@ unit27() {
     check "deploy の終了コード 0" [ "$RC" -eq 0 ]
     check "張られる skill は一覧のものだけ" \
         [ "$(find "$FHOME/.claude/skills" -type l | sed 's|.*/skills/||' | LC_ALL=C sort)" = "$skills" ]
-    output_of "$dir/doctor.after" fixture_doctor
+    output_of "$dir/doctor.after" run_make "$FIXTURE" "$FHOME" \
+        doctor DOCTOR_ARGS="--only dotfiles --verbose"
     check "doctor の出力と終了コードが変わらない" cmp "$dir/doctor.before" "$dir/doctor.after"
     make_target clean
     check "clean の終了コード 0" [ "$RC" -eq 0 ]
@@ -915,6 +909,75 @@ unit30() {
     make_target list
     check "無いものがあると、終了コードが 0 でない" [ "$RC" -ne 0 ]
     check "残りは表示する" contains "$OUT" ".zshrc"
+}
+
+# unquoted_paths FILE: Makefile のコメント以外の行で、$(DOTPATH)、$(HOME)、$(abspath ...) が
+# 引用符の外にあれば、行番号と内容を出力する。二重引用符の中の単一引用符は、引用符とみなさない
+unquoted_paths() {
+    awk '!/^[[:space:]]*@?#/ {
+        quote = ""
+        for (i = 1; i <= length($0); i++) {
+            c = substr($0, i, 1)
+            if (c == "\\" && quote != "\047") { i++; continue }
+            if (quote == "" && (c == "\"" || c == "\047")) { quote = c; continue }
+            if (c == quote) { quote = ""; continue }
+            if (quote == "" && substr($0, i) ~ /^\$\((DOTPATH|HOME|abspath )/) { print FNR ": " $0; break }
+        }
+    }' "$1"
+}
+
+unit31() {
+    e_header "D-17: Makefile は、パスを必ず引用符で囲む"
+    local found sample
+    new_tmp_dir; sample="$NEW_DIR/sample"
+    # shellcheck disable=SC2016
+    printf '%s\n' '# $(DOTPATH)' '	@a "$(DOTPATH)/x" '"'"'$(HOME)'"'" '	@A=$(DOTPATH) b' '	@bash "$(HOME)"/x $(DOTPATH)/y' \
+        > "$sample"
+    check "前提: 引用符の外にある 2 行だけを見つける" \
+        [ "$(unquoted_paths "$sample" | cut -d : -f 1 | tr '\n' ' ')" = "3 4 " ]
+    found="$(unquoted_paths "$DOTPATH/Makefile")" || found="調べられない"
+    if [ -z "$found" ]; then
+        ok "引用符の外で使っている行が無い"
+    else
+        ng "Makefile で、パスを引用符で囲んでください"
+        printf '%s\n' "$found" | e_indent
+    fi
+}
+
+unit32() {
+    e_header "D-18: 空白を含む場所のリポジトリで make を呼ぶ"
+    local target script args
+    new_tmp_dir; FIXTURE="$NEW_DIR/re po"
+    new_tmp_dir; FHOME="$NEW_DIR"
+    make_fixture "$FIXTURE" && mkdir "$FIXTURE/etc/test" \
+        && cp "$DOTPATH/etc/test/shellcheck_targets.sh" "$FIXTURE/etc/test/" \
+        && cp -R "$DOTPATH/etc/doctor" "$FIXTURE/etc/doctor" || { ng "fixture を作れない"; return; }
+    make_target list-links
+    check "list-links の終了コード 0" [ "$RC" -eq 0 ]
+    check "list-links のリンク元が正しい" contains "$OUT" "$FIXTURE/claude/skills/commit"$'\t'
+    make_target deploy
+    check "deploy の終了コード 0" [ "$RC" -eq 0 ]
+    for target in doctor doctor-verbose; do
+        make_target "$target" DOCTOR_ARGS="--only dotfiles"
+        check "$target の終了コード 0" [ "$RC" -eq 0 ]
+        check "$target がリンクを調べている" contains "$OUT" "件すべて正常"
+    done
+
+    # 残りは、呼ばれたことと引数だけを記録するスクリプトに置き換えて調べる（本物は実行しない）
+    while IFS='|' read -r target script args; do
+        # shellcheck disable=SC2016
+        printf 'printf "%%s|%%s|%%s\\n" "$0" "${DOTPATH:-}" "$*"\n' > "$FIXTURE/etc/test/$script"
+        make_target "$target" OS=fedora
+        case "$target" in
+            test-container*) check "$target" [ "$RC:$OUT" = "0:$FIXTURE/etc/test/$script||$args" ] ;;
+            *) check "$target" [ "$RC:$OUT" = "0:$FIXTURE/etc/test/$script|$FIXTURE|$args" ] ;;
+        esac
+    done <<'EOF'
+test|test.sh|
+lint-fix|shellcheck_fix.sh|
+test-container|run_container.sh|fedora
+test-container-full|run_container.sh|fedora --init
+EOF
 }
 
 # 以下の番号（DH-NN）は docs/design/02a-claude-settings.md 4.1 節に対応する。
@@ -1253,6 +1316,8 @@ main() {
     unit28
     unit29
     unit30
+    unit31
+    unit32
     dh01
     dh02
     dh03

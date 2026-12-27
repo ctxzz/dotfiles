@@ -158,13 +158,13 @@ login-shell:
 	@DOTPATH="$(DOTPATH)" bash "$(DOTPATH)/etc/init/login_shell.sh"
 
 test:
-	@DOTPATH=$(DOTPATH) bash $(DOTPATH)/etc/test/test.sh
+	@DOTPATH="$(DOTPATH)" bash "$(DOTPATH)/etc/test/test.sh"
 
 doctor:
-	@DOTPATH=$(DOTPATH) bash $(DOTPATH)/etc/doctor/doctor.sh $(DOCTOR_ARGS)
+	@DOTPATH="$(DOTPATH)" bash "$(DOTPATH)/etc/doctor/doctor.sh" $(DOCTOR_ARGS)
 
 doctor-verbose:
-	@DOTPATH=$(DOTPATH) bash $(DOTPATH)/etc/doctor/doctor.sh --verbose $(DOCTOR_ARGS)
+	@DOTPATH="$(DOTPATH)" bash "$(DOTPATH)/etc/doctor/doctor.sh" --verbose $(DOCTOR_ARGS)
 
 # deploy が張るリンクの機械可読な一覧（doctor / テスト用）。
 # 1 行 1 件: KIND<TAB>SRC<TAB>DST。KIND は file または skill。
@@ -184,13 +184,13 @@ print-dotpath:
 	@printf '%s\n' '$(DOTPATH)'
 
 lint-fix:
-	@DOTPATH=$(DOTPATH) bash $(DOTPATH)/etc/test/shellcheck_fix.sh
+	@DOTPATH="$(DOTPATH)" bash "$(DOTPATH)/etc/test/shellcheck_fix.sh"
 
 test-container:
-	@bash $(DOTPATH)/etc/test/run_container.sh $(OS)
+	@bash "$(DOTPATH)/etc/test/run_container.sh" $(OS)
 
 test-container-full:
-	@bash $(DOTPATH)/etc/test/run_container.sh $(OS) --init
+	@bash "$(DOTPATH)/etc/test/run_container.sh" $(OS) --init
 
 update:
 	git pull --ff-only
