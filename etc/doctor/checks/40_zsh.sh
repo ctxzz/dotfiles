@@ -50,6 +50,25 @@ zsh_plugins() {
     fi
 }
 
+# ZSH-07: 引き継いだ FPATH に、更新で消えた Homebrew の zsh の場所があるか。
+# zsh は、組み込みの既定値として、存在しない場所（/usr/local/share/zsh/site-functions など）も
+# fpath に入れるため、Homebrew の版ごとの場所（Cellar/zsh）だけを対象にする。
+zsh_inherited_fpath() {
+    local dir missing=""
+    [ -n "${FPATH:-}" ] || return 0
+    while IFS= read -r dir; do
+        case "$dir" in
+            */Cellar/zsh/*) [ -d "$dir" ] || missing="$missing, $(doc_tilde "$dir")" ;;
+        esac
+    done < <(printf '%s\n' "${FPATH//:/$DOC_NL}")
+    if [ -z "$missing" ]; then
+        doc_pass "FPATH" "消えた zsh の場所はありません"
+    else
+        doc_warn "FPATH に、消えた zsh の場所があります" "${missing#, }" \
+            "zsh の更新前の環境を引き継いでいる可能性があります。ターミナルを開き直してください（tmux を使っている場合は、サーバーの環境も確認してください）。解消しない場合は、~/.zprofile などの FPATH の設定を確認してください"
+    fi
+}
+
 check_zsh() {
     local rc=0 ver
     if ! has zsh; then
@@ -88,4 +107,6 @@ check_zsh() {
     else
         doc_skip "~/.zshrc.local" "任意"
     fi
+
+    zsh_inherited_fpath
 }

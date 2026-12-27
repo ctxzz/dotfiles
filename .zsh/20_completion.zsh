@@ -43,7 +43,8 @@ zstyle ':completion:*:processes' command 'ps x -o pid,s,args'
 # 補完関数の読み込み
 autoload -Uz run-help
 autoload -Uz add-zsh-hook
-autoload -Uz colors && colors
+# 見つからないときに黙って飛ばす理由は .zshenv を参照
+autoload -Uz colors && colors 2>/dev/null
 autoload -Uz is-at-least
 autoload -Uz modify-current-argument
 autoload -Uz smart-insert-last-word

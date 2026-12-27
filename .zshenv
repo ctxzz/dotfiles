@@ -22,8 +22,8 @@ export ZINIT_HOME="${XDG_DATA_HOME:-${HOME}/.local/share}/zinit/zinit.git"
 typeset -gA ZINIT
 ZINIT[ZCOMPDUMP_PATH]="${XDG_CACHE_HOME:-${HOME}/.cache}/zcompdump"
 
-# 補完関数のパス設定
-typeset -gx -U fpath
+# 補完関数のパス設定（子のプロセスに引き継がせないため、export しない）
+typeset -gU fpath
 fpath=( \
     ~/.zsh/Completion(N-/) \
     ~/.zsh/functions(N-/) \
@@ -35,7 +35,8 @@ fpath=( \
 # 基本的な自動読み込み
 autoload -Uz run-help
 autoload -Uz add-zsh-hook
-autoload -Uz colors && colors
+# 古い FPATH を引き継いで colors が見つからないときに、コマンドのたびにエラーを出さない
+autoload -Uz colors && colors 2>/dev/null
 autoload -Uz is-at-least
 
 # compinit は .zshrc で一度だけ実行する（.zshenv は全zshプロセスで

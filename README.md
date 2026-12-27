@@ -155,8 +155,35 @@ make doctor
   command to run (such as `sudo apt-get update && sudo apt-get upgrade`).
 - Apart from the cleanups around `brew upgrade`, it stops at the first step that fails. If mise
   is not installed, that step is skipped.
+- If Homebrew's zsh was upgraded, it ends by asking you to reopen your terminals (and to
+  restart the tmux server). Shells opened before the upgrade may otherwise report
+  `function definition file not found`. If you call `brew shellenv` in your own
+  `~/.zprofile`, see [Homebrew and `~/.zprofile`](#homebrew-and-zprofile).
 - The script itself never uses `sudo` and never asks for input, but Homebrew may ask for
   a password while upgrading some casks.
+
+#### Homebrew and ~/.zprofile
+
+`brew shellenv` exports `FPATH`, so programs started from that shell keep looking for zsh
+functions in the version that was current then, even after an upgrade removes it.
+`.zsh/00_base.zsh` undoes the export for interactive shells when Homebrew is in
+`/opt/homebrew`. Non-interactive login shells (`zsh -lc`) read `~/.zprofile` but not
+`~/.zshrc`, so they are not covered. This repo does not manage `~/.zprofile`; if yours calls
+`brew shellenv`, keep a single call and add the second line yourself:
+
+```zsh
+eval "$(/opt/homebrew/bin/brew shellenv)"
+typeset +x FPATH
+```
+
+On an Intel Mac, where Homebrew is in `/usr/local`, `.zsh/00_base.zsh` does not run
+`brew shellenv`, so interactive shells need the second line in `~/.zprofile` too.
+
+To check, open a new terminal and run the following. It should print nothing:
+
+```bash
+zsh -lc 'env | grep "^FPATH="'
+```
 
 ### Deploy / uninstall
 

@@ -135,6 +135,8 @@ STUB
 # stub_brew [DIR]: 状態 bundle_ok があれば、Brewfile は充足している。
 # bundle_fixable があれば、bundle install で充足する。shellenv_once があれば、
 # brew shellenv は 1 回目だけ成功する。upgrade_fail があれば、brew upgrade が失敗する。
+# brew list --versions zsh は、brew upgrade の前は状態 zsh_before、あとは zsh_after の内容を出力する。
+# その状態が無ければ失敗する。
 stub_brew() {
     make_stub brew "${1:-$SB_STUB}" <<'STUB'
 case "${1:-} ${2:-}" in
@@ -159,7 +161,16 @@ case "${1:-} ${2:-}" in
         echo "$n" > "$SB_STATE/cleanup_count"
         if has_state cleanup_fail && [ "$(< "$SB_STATE/cleanup_fail")" = "$n" ]; then exit 1; fi
         ;;
-    "upgrade ") if has_state upgrade_fail; then exit 1; fi ;;
+    "list --versions")
+        when=before
+        if has_state upgrade_called; then when=after; fi
+        has_state "zsh_$when" || exit 1
+        echo "$(< "$SB_STATE/zsh_$when")"
+        ;;
+    "upgrade ")
+        : > "$SB_STATE/upgrade_called"
+        if has_state upgrade_fail; then exit 1; fi
+        ;;
     *) exit 1 ;;
 esac
 STUB

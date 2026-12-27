@@ -191,7 +191,7 @@ Phase 1 の設計に影響するため、mise 2026.12.15 で確認した結果�
 
 | ID | 重要度 | 課題 | 根拠 |
 |---|---|---|---|
-| Z-1 | 低 | Claude Code の sandbox の中では、コマンドのたびに「`.zshenv:38: colors: function definition file not found`」が出る。原因は未調査 | `.zshenv` 38 行目の `autoload -Uz colors && colors`。利用者の Mac での確認（2026-12-27、Claude Code v2.1.358） |
+| Z-1 | 低 | 【解消済み：`05a-init-upgrade.md` 10.12 節】Claude Code の sandbox の中では、コマンドのたびに「`.zshenv:38: colors: function definition file not found`」が出る。原因は sandbox ではなく、zsh の更新（`make upgrade`）で消えた場所を指す `FPATH` を、更新の前から開いているシェルから引き継いだことである。`brew shellenv` が `FPATH` を export していた。export を外し、見つからないときにエラーを出さない書き方にし、`make upgrade` と `make doctor` で気付けるようにした | `.zshenv` 38 行目の `autoload -Uz colors && colors`。利用者の Mac での確認（2026-12-27、Claude Code v2.1.358） |
 
 ---
 

@@ -813,7 +813,7 @@ Claude Code の「!」で実行したコマンドは sandbox の外で動き、`
 | 画像の skill が、sandbox の中で動かない | 案 A で対応した（6.8 節）。`SKILL.md` の手順を変え、allow の 2 件を削除し、ST-07 の比べる相手を変え、ST-09 を足した |
 | 短い依頼文では、API が画像を返さないことがある（`NO_IMAGE`） | gen-image の `SKILL.md` に、依頼文を主語と動詞のある文にするよう書いた |
 | sandbox の中で `make doctor` を実行すると、リポジトリの直下に `nvim.log` が作られる | doctor が Neovim を呼ぶときに `NVIM_LOG_FILE=/dev/null` を渡す（下記、`01-doctor.md` 11 章、T-38） |
-| sandbox の中では、コマンドのたびに「`.zshenv:38: colors: function definition file not found`」が出る | 未調査。`00-roadmap.md` の Z-1 に記録した |
+| sandbox の中では、コマンドのたびに「`.zshenv:38: colors: function definition file not found`」が出る | 原因は古い `FPATH` の引き継ぎで、Phase 2a の変更とは関係が無い。`fix/stale-fpath` の PR で対応した（`05a-init-upgrade.md` 10.12 節） |
 
 `nvim.log` の原因は、Neovim 0.12.7 のソースで確かめた。
 `main()` は、引数を読む前に `log_init()` を呼んでログのファイルを作る。

@@ -1122,6 +1122,40 @@ STUB
     teardown
 }
 
+unit44() {
+    e_header "T-39: FPATH に、消えた zsh の関数の場所が含まれる（ZSH-07）"
+    local cellar old new
+    setup
+    cellar="$TMP/homebrew/Cellar/zsh"
+    old="$cellar/0.0.1/share/zsh/functions"
+    new="$cellar/0.0.2/share/zsh/functions"
+    mkdir -p "$new"
+
+    run_doctor -- --only zsh --verbose
+    reject_out "FPATH" "FPATH が無ければ、何も表示しない"
+
+    run_doctor FPATH="$new:$TMP/stub" -- --only zsh --verbose
+    expect_out "✓ FPATH" "すべて存在すれば PASS"
+    reject_out "! FPATH" "すべて存在すれば WARN は出ない"
+
+    # zsh は、組み込みの既定値として、存在しない場所を fpath に入れることがある
+    run_doctor FPATH="$TMP/none/site-functions:$new" -- --only zsh --verbose
+    reject_out "! FPATH" "Homebrew の zsh の場所でなければ、存在しなくても警告しない"
+
+    run_doctor FPATH="$TMP/stub:$old:$new" -- --only zsh --verbose
+    expect_rc 0 "WARN だけでは失敗にならない"
+    expect_out "! FPATH.*Cellar/zsh/0.0.1/share/zsh/functions" "消えた場所を示す"
+    reject_out "Cellar/zsh/0.0.2" "存在する場所は示さない"
+    expect_out "→ .*可能性があります。ターミナルを開き直してください.*tmux" "原因を断定せずに、開き直すよう案内する"
+    expect_out "→ .*解消しない場合は.*~/.zprofile" "開き直しても解消しない場合の確認先を示す"
+    if [ ! -e "$cellar/0.0.1" ]; then
+        ok "doctor は、消えた場所を作らない"
+    else
+        ng "doctor が、消えた場所を作った"
+    fi
+    teardown
+}
+
 main() {
     unit1
     unit2
@@ -1166,6 +1200,7 @@ main() {
     unit41
     unit42
     unit43
+    unit44
 
     if [ "$ERR" -eq 0 ]; then
         e_success "すべての doctor テストが成功しました"

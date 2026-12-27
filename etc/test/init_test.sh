@@ -638,10 +638,11 @@ empty_prefix() {
     expect_not_ran 10_brew.sh
 }
 
-# expect_steps EXPECTED: 記録にある brew と mise の呼び出しが、この順で、ほかには無い
+# expect_steps EXPECTED: 記録にある brew と mise の呼び出しが、この順で、ほかには無い。
+# zsh の版を調べるだけの呼び出しは、手順ではないので除く（UP-10 から UP-14 で確かめる）
 expect_steps() {
     local steps
-    steps="$(calls | grep -E '^(brew|mise) ' | tr '\n' ',')" || steps=""
+    steps="$(calls | grep -E '^(brew|mise) ' | grep -vxF "$ZSH_QUERY" | tr '\n' ',')" || steps=""
     if [ "$steps" = "$1" ]; then
         ok "この順に呼ばれる: $1"
     else
@@ -652,6 +653,8 @@ expect_steps() {
 
 UPGRADE_STEPS="brew update,brew cleanup,brew upgrade,brew cleanup,"
 PRUNE_ALL="brew cleanup --prune=all"
+ZSH_QUERY="brew list --versions zsh"
+ZSH_NOTICE="開いているターミナルを開き直してください"
 
 up01() {
     e_header "UP-01: macOS で make upgrade"
@@ -762,6 +765,92 @@ up09() {
     expect_failure
     expect_steps "${UPGRADE_STEPS}mise upgrade,"
     expect_no_output "更新が完了しました"
+}
+
+# expect_zsh_notice: zsh の更新の案内が、出力の終わりに 1 回だけある
+expect_zsh_notice() {
+    local last
+    expect_output "zsh が更新されました: 5.9.2 → 5.9.3"
+    expect_output "$ZSH_NOTICE"
+    expect_output "tmux kill-server"
+    expect_output "関数が見つからない"
+    last="$(printf '%s\n' "$OUT" | grep -nE '更新が完了しました|中止します|zsh が更新されました' | tail -n 1)"
+    case "$last" in
+        *"zsh が更新されました"*) ok "案内は、ほかの手順の結果のあとに出る" ;;
+        *) ng "案内のあとに、ほかの手順の結果がある: $last"; show_run ;;
+    esac
+    if [ "$(printf '%s\n' "$OUT" | grep -cF "$ZSH_NOTICE")" -eq 1 ]; then
+        ok "案内は 1 回だけ出る"
+    else
+        ng "案内が 1 回ではない"; show_run
+    fi
+}
+
+up10_up11() {
+    e_header "UP-10: Homebrew の zsh の版が変わる"
+    setup_satisfied
+    set_state zsh_before "zsh 5.9.2"
+    set_state zsh_after "zsh 5.9.3"
+    run_target upgrade
+    expect_success
+    expect_steps "${UPGRADE_STEPS}mise upgrade,"
+    expect_zsh_notice
+
+    e_header "UP-11: Homebrew の zsh の版が変わらない"
+    setup_satisfied
+    set_state zsh_before "zsh 5.9.3"
+    set_state zsh_after "zsh 5.9.3"
+    run_target upgrade
+    expect_success
+    expect_called "$ZSH_QUERY"
+    expect_no_output "zsh が更新されました"
+    expect_no_output "$ZSH_NOTICE"
+}
+
+up12() {
+    e_header "UP-12: zsh が Homebrew に無い、または版を調べるコマンドが失敗する"
+    local state
+    for state in none before after; do
+        echo "版を調べられるのは: $state（none は、前もあとも失敗する）"
+        setup_satisfied
+        if [ "$state" != "none" ]; then set_state "zsh_$state" "zsh 5.9.2"; fi
+        run_target upgrade
+        expect_success
+        expect_steps "${UPGRADE_STEPS}mise upgrade,"
+        expect_no_output "zsh が更新されました"
+        expect_no_output "$ZSH_NOTICE"
+    done
+}
+
+up13_up14() {
+    e_header "UP-13: brew upgrade が失敗し、zsh の版は変わっている"
+    setup_satisfied
+    set_state upgrade_fail
+    set_state zsh_before "zsh 5.9.2"
+    set_state zsh_after "zsh 5.9.3"
+    run_target upgrade
+    expect_failure
+    expect_steps "$UPGRADE_STEPS"
+    expect_output "mise upgrade は実行していません"
+    expect_zsh_notice
+
+    e_header "UP-14: zsh の版が変わり、そのあとの手順（mise upgrade、brew cleanup）が失敗する"
+    setup_satisfied
+    set_state zsh_before "zsh 5.9.2"
+    set_state zsh_after "zsh 5.9.3"
+    echo "exit 1" | make_stub mise
+    run_target upgrade
+    expect_failure
+    expect_steps "${UPGRADE_STEPS}mise upgrade,"
+    expect_zsh_notice
+    setup_satisfied
+    set_state zsh_before "zsh 5.9.2"
+    set_state zsh_after "zsh 5.9.3"
+    set_state cleanup_fail 2
+    run_target upgrade
+    expect_failure
+    expect_steps "$UPGRADE_STEPS"
+    expect_zsh_notice
 }
 
 md01() {
@@ -875,6 +964,9 @@ main() {
     up06_up07
     up08
     up09
+    up10_up11
+    up12
+    up13_up14
     md01
     md02
     ls01

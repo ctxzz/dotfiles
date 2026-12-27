@@ -33,6 +33,28 @@ show_upgrade_failure() {
     echo "    原因を取り除いたあと、make upgrade をやり直してください"
 }
 
+# homebrew_zsh_version: Homebrew の zsh の版を出力する。無いか、調べられなければ、何も出力しない
+homebrew_zsh_version() {
+    local out
+    out="$(brew list --versions zsh 2>/dev/null)" || return 0
+    printf '%s\n' "${out#zsh }"
+}
+
+# show_zsh_notice: zsh の版が変わっていたら、シェルを開き直すよう案内する。
+# 途中で失敗した場合も案内するため、EXIT の trap から呼ぶ。終了コードは変えない
+ZSH_BEFORE=""
+show_zsh_notice() {
+    local after
+    [ -n "$ZSH_BEFORE" ] || return 0
+    after="$(homebrew_zsh_version)"
+    if [ -z "$after" ] || [ "$after" = "$ZSH_BEFORE" ]; then return 0; fi
+    e_warning "zsh が更新されました: $ZSH_BEFORE → $after"
+    echo "    開いているターミナルを開き直してください"
+    echo "    tmux を使っている場合は、tmux のサーバーも古い環境を持っているので、"
+    echo "    作業を保存して tmux kill-server を実行したあとに、開き直してください"
+    echo "    開き直さないと、関数が見つからないというエラーが出ることがあります"
+}
+
 # 片付けは更新の前後に行う。前の片付けは、更新に使える容量を増やすためである。後の片付けは、
 # 容量不足で更新に失敗したときに飛ばさないよう、更新の成否にかかわらず実行する。
 # キャッシュをすべて消すかどうか（--prune=all）は、利用者が決める。
@@ -51,6 +73,8 @@ upgrade_brew() {
     run_step brew update
     e_header "brew cleanup（更新の前）"
     brew cleanup || e_warning "更新の前の片付けに失敗しました。更新は続けます: brew cleanup"
+    ZSH_BEFORE="$(homebrew_zsh_version)"
+    trap show_zsh_notice EXIT
     e_header "brew upgrade"
     if ! brew upgrade; then
         e_header "brew cleanup（更新のあと）"
