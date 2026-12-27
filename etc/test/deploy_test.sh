@@ -1288,6 +1288,20 @@ dh10() {
     done
 }
 
+dh11() {
+    e_header "DH-11: 一覧にあるのに無い hook のスクリプト"
+    setup_fixture
+    rm "$FIXTURE/claude/hooks/$HOOK_NAME"
+    make_target deploy
+    check "deploy の終了コードが 0 でない" [ "$RC" -ne 0 ]
+    check "無いスクリプトの名前が出る" contains "$OUT" "error: hook のスクリプトがありません: claude/hooks/$HOOK_NAME"
+    check "壊れたリンクを張らない" is_absent "$FHOME/.claude/hooks/$HOOK_NAME"
+    check "skill は張る" links_to "$FHOME/.claude/skills/commit" "$FIXTURE/claude/skills/commit"
+    check "nvim も張る" links_to "$FHOME/.config/nvim" "$FIXTURE/nvim"
+    make_target clean
+    check "clean の終了コード 0" [ "$RC" -eq 0 ]
+}
+
 # テストの実行
 main() {
     printf '一時 HOME: %s\n' "$TEST_HOME"
@@ -1327,6 +1341,7 @@ main() {
     dh08
     dh09
     dh10
+    dh11
 
     # 自分自身を実行するテストは、入れ子の実行では行わない
     if [ -z "${DEPLOY_TEST_NESTED:-}" ]; then

@@ -135,7 +135,12 @@ deploy:
 			echo '         実ディレクトリに変えてから、make deploy をやり直してください。' >&2; \
 		else \
 			mkdir -p "$(HOME)/.claude/hooks" || exit 1; \
-			$(foreach h, $(CLAUDE_HOOKS), link "$(abspath $(h))" "$(HOME)/.claude/hooks/$(notdir $(h))" || failed=1;) \
+			$(foreach h, $(CLAUDE_HOOKS), \
+				if [ ! -f "$(abspath $(h))" ]; then \
+					echo "error: hook のスクリプトがありません: $(h)" >&2; failed=1; \
+				else \
+					link "$(abspath $(h))" "$(HOME)/.claude/hooks/$(notdir $(h))" || failed=1; \
+				fi;) \
 		fi; \
 		exit "$$failed"; \
 	fi ) || failed=1; \
