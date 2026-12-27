@@ -107,10 +107,18 @@ static_checks() {
         "autoload -Uz colors && colors 2>/dev/null"
 }
 
-# base_copy FILE: 00_base.zsh の写しを作る。brew の場所だけをスタブに変える
+# base_copy FILE: 00_base.zsh の写しを作る。brew の場所だけをスタブに変える。
+# 絶対パスで書かれた brew は、PATH を空にしても実行される。brew に触れる行（コメントを除く）が
+# 期待する 2 行と完全に一致しなければ、本物を実行しうるので、失敗を返す
 base_copy() {
+    local want got
     # shellcheck disable=SC2016
-    sed 's|/opt/homebrew/bin/brew|$FAKE_BREW|g' "$BASE" > "$1"
+    want='if [[ -x $FAKE_BREW ]]; then
+eval "$($FAKE_BREW shellenv)"'
+    # shellcheck disable=SC2016
+    sed 's|/opt/homebrew/bin/brew|$FAKE_BREW|g' "$BASE" > "$1" || return 1
+    got="$(sed 's/^[[:space:]]*//' "$1" | grep -v '^#' | grep -i 'brew')" || got=""
+    is_equal "$got" "$want"
 }
 
 # run_base FILE [VAR=VALUE...]: FILE を読み込んだあとの、子のプロセスの環境と fpath を出力する。
@@ -124,11 +132,13 @@ run_base() {
 
 unexport_checks() {
     e_header "FP-02: brew shellenv のあとで FPATH を export しない"
+    if ! base_copy "$TMP/base.zsh"; then
+        e_failure "brew をスタブに置き換えられないため、00_base.zsh の写しを実行しません"
+        ERR=1
+        return 0
+    fi
+    e_success "写しの brew は、すべてスタブに変わっている"
     test_require zsh "FP-02" || return 0
-    base_copy "$TMP/base.zsh"
-    # shellcheck disable=SC2016
-    check "写しの brew は 2 箇所ともスタブに変わっている" \
-        is_equal "$(grep -c '\$FAKE_BREW' "$TMP/base.zsh") $(grep -c '/opt/homebrew/bin' "$TMP/base.zsh")" "2 0"
 
     run_base "$TMP/base.zsh"
     check "終了コードが 0" is_equal "$RC" 0
@@ -191,14 +201,20 @@ zshenv_checks() {
 declare_checks() {
     e_header "FP-04: .zshenv の fpath の宣言"
     test_require zsh "FP-04" || return 0
-    local old=no
+    local old=no dup="$TMP/one:$TMP/two:$TMP/one" new_fpath
     cp "$ENV_FILE" "$TMP/home/.zshenv"
     run_zsh -- -c '/usr/bin/env'
     check ".zshenv だけでは、子のプロセスの環境に FPATH が無い" hides_fpath
+    run_zsh FPATH="$dup" -- -c 'print -rl -- $fpath'
+    new_fpath="$(< "$TMP/out")"
+    check "重複した場所は 1 つにまとまる" \
+        is_equal "$(grep -cxF "$TMP/one" "$TMP/out") $(grep -cxF "$TMP/two" "$TMP/out")" "1 1"
     # 以前の宣言（-x 付き）の動作は zsh の版によって変わりうるので、記録だけを残す
     sed 's/^typeset -gU fpath$/typeset -gx -U fpath/' "$ENV_FILE" > "$TMP/home/.zshenv"
     run_zsh -- -c '/usr/bin/env'
     if exports_fpath; then old=yes; fi
+    run_zsh FPATH="$dup" -- -c 'print -rl -- $fpath'
+    check "fpath の中身と順序は、以前の宣言（-x 付き）と同じ" is_equal "$new_fpath" "$(< "$TMP/out")"
     echo "    $("$ZSH_BIN" --version): 以前の宣言（typeset -gx -U fpath）で FPATH を export するか: $old"
 }
 
