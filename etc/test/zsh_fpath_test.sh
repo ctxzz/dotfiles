@@ -201,11 +201,13 @@ zshenv_checks() {
 declare_checks() {
     e_header "FP-04: .zshenv の fpath の宣言"
     test_require zsh "FP-04" || return 0
-    local old=no dup="$TMP/one:$TMP/two:$TMP/one" new_fpath
+    local old=no dup="$TMP/one:$TMP/two:$TMP/one" new_fpath print_fpath
+    # shellcheck disable=SC2016
+    print_fpath='print -rl -- $fpath'
     cp "$ENV_FILE" "$TMP/home/.zshenv"
     run_zsh -- -c '/usr/bin/env'
     check ".zshenv だけでは、子のプロセスの環境に FPATH が無い" hides_fpath
-    run_zsh FPATH="$dup" -- -c 'print -rl -- $fpath'
+    run_zsh FPATH="$dup" -- -c "$print_fpath"
     new_fpath="$(< "$TMP/out")"
     check "重複した場所は 1 つにまとまる" \
         is_equal "$(grep -cxF "$TMP/one" "$TMP/out") $(grep -cxF "$TMP/two" "$TMP/out")" "1 1"
@@ -213,7 +215,7 @@ declare_checks() {
     sed 's/^typeset -gU fpath$/typeset -gx -U fpath/' "$ENV_FILE" > "$TMP/home/.zshenv"
     run_zsh -- -c '/usr/bin/env'
     if exports_fpath; then old=yes; fi
-    run_zsh FPATH="$dup" -- -c 'print -rl -- $fpath'
+    run_zsh FPATH="$dup" -- -c "$print_fpath"
     check "fpath の中身と順序は、以前の宣言（-x 付き）と同じ" is_equal "$new_fpath" "$(< "$TMP/out")"
     echo "    $("$ZSH_BIN" --version): 以前の宣言（typeset -gx -U fpath）で FPATH を export するか: $old"
 }
