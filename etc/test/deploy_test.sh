@@ -1110,8 +1110,10 @@ STUB
 # uninstall_is_safe は、make が拒否するパスでは確かめられないので、代わりに、対象が
 # テストの一時ディレクトリの中にあることと、rm が置き換わっていることを確かめる
 make_stubbed() {
-    local repo="$1" home="$2" dir phys; shift 2
+    local repo="$1" home="$2" given="$2" dir phys; shift 2
     RC=99; OUT="unsafe: 実行しなかった"
+    # 相対パスの HOME は、make -C によって REPO の中になる
+    case "$home" in *..*) return 0 ;; ""|/*) ;; *) home="" ;; esac
     for dir in "$repo" ${home:+"$home"}; do
         # HOME を検索できない場合も確かめられるよう、親の物理パスで調べる
         [ -d "$dir" ] && [ ! -L "$dir" ] || return 0
@@ -1120,7 +1122,7 @@ make_stubbed() {
     done
     [ "$(PATH="$RM_BIN:$PATH" bash -c 'command -v rm')" = "$RM_BIN/rm" ] || return 0
     RC=0
-    OUT="$(PATH="$RM_BIN:$PATH" run_make "$repo" "$home" "$@" 2>&1)" || RC=$?
+    OUT="$(PATH="$RM_BIN:$PATH" run_make "$repo" "$given" "$@" 2>&1)" || RC=$?
 }
 
 # snapshot DIR...: 一覧、ファイルの内容、リンク先を出力する
@@ -1187,10 +1189,22 @@ unit33() {
     done
     setup_fixture
     expect_rejected "HOME が空" "$FIXTURE" "" "$FIXTURE"
+    # / で始まらなければ、make を実行した場所からの相対パスになり、リポジトリの中に書き込む
+    # shellcheck disable=SC2088
+    for name in -n '~' relative/dir ./x "x /y" "x'/y"; do
+        setup_fixture
+        expect_rejected "HOME=$name" "$FIXTURE" "$name" "$FIXTURE"
+    done
+    for name in " $FHOME" $'\r'"$FHOME"; do
+        RC=0; OUT="$(env -i PATH="$PATH" HOME="$name" make -s -C "$FIXTURE" list-links 2>&1)" || RC=$?
+        check "先頭が空白か復帰文字の HOME を拒否する" rejected
+    done
 
     make_rm_stub
     make_stubbed "$FIXTURE" "$FHOME" DOTPATH= print-dotpath
     check "DOTPATH が空なら拒否する" rejected
+    make_stubbed "$FIXTURE" "$FHOME" DOTPATH=relative print-dotpath
+    check "DOTPATH が / で始まらなければ拒否する" rejected
     make_stubbed "$FIXTURE" "$FHOME" HOME="/it's" print-dotpath
     check "メッセージに変数の名前と値が出る" contains "$OUT" "HOME=[/it's]"
     check "メッセージに見つかった文字が出る" contains "$OUT" "単一引用符"

@@ -35,8 +35,14 @@ unsafe_chars = $(strip \
 	$(if $(findstring $(TAB),$(value $(1))),タブ) \
 	$(if $(findstring $(NEWLINE),$(value $(1))),改行))
 
-# require_safe_path NAME: 変数 NAME の値が空か、対応していない文字を含めば、make を止める
-require_safe_path = $(if $(strip $(value $(1))),,$(error 対応していないパスです: $(1) が空です))$(if $(call unsafe_chars,$(1)),$(error 対応していないパスです: $(1)=[$(value $(1))] に、使えない文字（$(call unsafe_chars,$(1))）があります。単一引用符、二重引用符、バッククォート、ドル記号、バックスラッシュ、タブ、改行は使えません))
+# is_absolute NAME: 変数 NAME の値が / で始まれば、空でない文字列になる。空白で区切られないよう、
+# filter ではなく findstring を使う。先頭に置く単一引用符は、値に含まれないことを先に確かめる
+# ので、一致するのは先頭だけである。
+is_absolute = $(findstring $(SQUOTE)/,$(SQUOTE)$(value $(1)))
+
+# require_safe_path NAME: 変数 NAME の値が空か、対応していない文字を含むか、絶対パスでなければ、
+# make を止める。相対パスの HOME では、make を実行した場所（リポジトリの中）にリンクを作ってしまう
+require_safe_path = $(if $(strip $(value $(1))),,$(error 対応していないパスです: $(1) が空です))$(if $(call unsafe_chars,$(1)),$(error 対応していないパスです: $(1)=[$(value $(1))] に、使えない文字（$(call unsafe_chars,$(1))）があります。単一引用符、二重引用符、バッククォート、ドル記号、バックスラッシュ、タブ、改行は使えません))$(if $(call is_absolute,$(1)),,$(error 対応していないパスです: $(1)=[$(value $(1))] は、絶対パス（/ で始まるパス）ではありません))
 
 $(call require_safe_path,DOTPATH)
 $(call require_safe_path,HOME)
