@@ -121,10 +121,10 @@ FAIL にするのは次のものに限る。
 
 ```make
 doctor:
-	@DOTPATH=$(DOTPATH) bash $(DOTPATH)/etc/doctor/doctor.sh $(DOCTOR_ARGS)
+	@DOTPATH="$(DOTPATH)" bash "$(DOTPATH)/etc/doctor/doctor.sh" $(DOCTOR_ARGS)
 
 doctor-verbose:
-	@DOTPATH=$(DOTPATH) bash $(DOTPATH)/etc/doctor/doctor.sh --verbose $(DOCTOR_ARGS)
+	@DOTPATH="$(DOTPATH)" bash "$(DOTPATH)/etc/doctor/doctor.sh" --verbose $(DOCTOR_ARGS)
 
 # deploy が張るリンクの機械可読な一覧（doctor / テスト用）。
 # 1 行 1 件: KIND<TAB>SRC<TAB>DST。KIND は file または skill。

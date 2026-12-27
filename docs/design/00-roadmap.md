@@ -141,9 +141,10 @@ Actions は SHA 固定、権限は `contents: read`、Dependabot が Actions と
 | D-1 | 中 | 【解消済み：`03a-deploy-targets.md`】`.dockerignore` `.github` `.gitignore` が `$HOME` にリンクされる。`EXCLUSIONS` には存在しない `.travis.yml` `.cursor` が残っている | `Makefile` 2–4 行目。一時 `HOME` での `make deploy` で確認 |
 | D-2 | 低 | `make uninstall` が確認なしで `rm -rf $(DOTPATH)` を実行する | `Makefile` 104–105 行目 |
 | D-3 | 低 | リンク一覧の定義が Makefile とテストに重複している | `Makefile` 10–11 行目、`etc/test/deploy_test.sh` 121 行目 |
-| D-4 | 中 | 【一部解消：`deploy` `clean` `uninstall` については PR #66 で解消（`03a-deploy-targets.md` 3.9 節）。リポジトリの場所に空白を含む場合の `init` `test` `doctor` などは未対応】`$HOME` に空白を含むと `make deploy` が失敗し、リンクが作業ディレクトリ側に作られる | `Makefile` の `LINK` と `deploy` のレシピで `$(HOME)` が引用符なしで展開される。一時ディレクトリで確認 |
+| D-4 | 中 | 【一部解消：`deploy` `clean` `uninstall` については PR #66 で解消（`03a-deploy-targets.md` 3.9 節）。リポジトリの場所に空白を含む場合の、ほかのレシピは D-7 で解消。`make init` などが呼ぶスクリプトの中は、すべての経路を確かめてはいない】`$HOME` に空白を含むと `make deploy` が失敗し、リンクが作業ディレクトリ側に作られる | `Makefile` の `LINK` と `deploy` のレシピで `$(HOME)` が引用符なしで展開される。一時ディレクトリで確認 |
 | D-5 | 中 | 【解消済み：`03a-deploy-targets.md` 10 章】`CLAUDE_SKILLS` をワイルドカードで決めているため、追跡していない `claude/skills/` のディレクトリの名前がレシピに展開される。空白で分割されたり、シェルの構文として実行されたりする（PR #75 のレビューで、同じ作りだった `CLAUDE_HOOKS` について判明） | `Makefile` の `CLAUDE_SKILLS` |
 | D-6 | 中 | 【解消済み：`03a-deploy-targets.md` 10 章】`make deploy` と `make clean` で、`DOTFILES` の途中のリンクの作成や削除に失敗しても、最後のものが成功すれば `make` が続く。Claude 関連のリンクは PR #75 で解消した | `Makefile` の `deploy`、`clean` |
+| D-7 | 中 | 【解消済み：`03a-deploy-targets.md` 10.5 節】リポジトリの場所に空白を含むと、`make doctor` `make doctor-verbose` `make test` `make lint-fix` `make test-container` `make test-container-full` が動かない（D-4 の残り。PR #79 のテストで判明） | `Makefile` のレシピが `$(DOTPATH)` を引用符なしで展開する |
 
 ### 2.4 セキュリティ
 

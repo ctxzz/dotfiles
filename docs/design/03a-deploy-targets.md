@@ -375,8 +375,7 @@ case "$$(readlink "$$1")" in "$(DOTPATH)"/*) rm -v "$$1" ;;
 ```
 
 `$(abspath)` と `$(realpath)` は、作業ディレクトリのパスに空白が含まれていても 1 つのパスを返す。
-`init` `test` `doctor` などのほかのレシピは変更しない。
-リポジトリの場所に空白を含む場合、これらは未対応のままである（課題 D-4 の残り）。
+`init` `test` `doctor` などのほかのレシピは変更しない（その後、Phase 5a と 10.5 節で、すべてのレシピを引用符で囲んだ）。
 
 **扱えない文字を含むパスを、テストの冒頭で拒否する。**
 二重引用符で囲んでも、`"`、`$`、バッククォート、バックスラッシュは make かシェルが解釈する。単一引用符で囲んだ箇所では `'` が同じ問題を起こす。
@@ -412,9 +411,9 @@ case "$$(readlink "$$1")" in "$(DOTPATH)"/*) rm -v "$$1" ;;
 | テスト | リポジトリ | `HOME` |
 |---|---|---|
 | 既存の `deploy_test.sh` `unit1` から `unit6` | 実リポジトリ | 一時 `HOME` |
-| D-01 から D-04、D-12（対象の定義） | 実リポジトリ（読み取りだけ） | 使わない |
+| D-01 から D-04、D-12、D-17（対象の定義と書き方） | 実リポジトリ（読み取りだけ） | 使わない |
 | S-01 から S-16（`claude_home_state`） | 一時ディレクトリ | 一時 `HOME` |
-| D-05 から D-11、D-13 から D-16（`deploy` と `clean`） | fixture | 一時 `HOME` |
+| D-05 から D-11、D-13 から D-16、D-18（`deploy` と `clean` など） | fixture | 一時 `HOME` |
 | U-01 から U-11（`uninstall`） | fixture | 一時 `HOME` |
 | R-01 から R-05（doctor） | 実リポジトリ（読み取りだけ） | 一時 `HOME` |
 | X-01 から X-03（隔離） | `deploy_test.sh` 全体を入れ子で実行する | 一時 `HOME` |
@@ -802,6 +801,7 @@ done
 
 基準は `master` @ `9f00d45`（PR #78 マージ後）である。
 `00-roadmap.md` の D-5 と D-6 を解消した（この章のテストの番号 D-12 などとは別の番号である）。
+レビューで見つかった D-7 も、同じ PR で解消した（10.5 節）。
 
 ### 10.1 D-5：skill の一覧をワイルドカードで決めない
 
@@ -813,7 +813,8 @@ done
 - 一覧にあるのにディレクトリが無い skill は、リンクを張らず、名前を標準エラーに出し、残りを済ませてから `make deploy` を失敗として終える。リポジトリの側の誤りなので、警告だけにすると気付きにくいためである。`make clean` は、ディレクトリが無くてもリンクを消せるので、失敗にしない。
 - `list-links` の形式と対象は変わらない。順序だけが、一覧に書いた順になる（`commit` が `commit-help` の前に来る）。
 
-`CLAUDE_HOOKS`、`CLAUDE_FILES`、`DOTFILES`、`nvim` は、リンク元が無くても壊れたリンクを張り、失敗にしない。この PR では変えていない。
+`CLAUDE_HOOKS` も同じ扱いにそろえた（DH-11）。以前は、スクリプトが無くても壊れたリンクを張り、成功していた。
+`CLAUDE_FILES`、`DOTFILES`、`nvim` は、リンク元が無くても壊れたリンクを張り、失敗にしない。この PR では変えていない。
 追跡しているものとの一致は、`DOTFILES` を D-02 と D-04、`CLAUDE_HOOKS` を DH-08 が確かめる。
 
 ### 10.2 D-6：リンクの失敗を隠さない
@@ -844,10 +845,12 @@ Makefile の中で、処理を「;」でつないでいる箇所の扱いを示�
 | ID | 内容 | 期待 |
 |---|---|---|
 | D-12 | 追跡している `claude/skills/` のディレクトリと `CLAUDE_SKILLS` を比べる | 一致する。食い違えば、追加する名前と消す名前を示して失敗する |
-| D-13 | fixture の `claude/skills/` に、空白、`$( )`、引用符と `;` を含む名前のディレクトリを作る | `list-links` と `doctor` の出力、標準エラー、終了コードが変わらない（doctor の経過秒数を除く。`make doctor` は空白のある場所のリポジトリで動かないので（D-4）、`doctor.sh` を直接呼ぶ）。`deploy` と `clean` が成功し、一覧の skill だけを扱う。名前がコマンドとして実行されない |
+| D-13 | fixture の `claude/skills/` に、空白、`$( )`、引用符と `;` を含む名前のディレクトリを作る | `list-links` と `doctor` の出力、標準エラー、終了コードが変わらない（doctor の経過秒数を除く）。`deploy` と `clean` が成功し、一覧の skill だけを扱う。名前がコマンドとして実行されない |
 | D-14 | 一覧にある skill のディレクトリを消して `make deploy` を実行する | 終了コードが 0 でない。名前が出る。壊れたリンクを張らず、ほかのリンクは張る。`make clean` は成功する |
 | D-15 | `DOTFILES` の最初、途中、最後、Claude 関連、`nvim` のそれぞれで、1 件だけ失敗させる | `deploy` も `clean` も終了コードが 0 でなく、失敗した対象が出て、残りはすべて処理される。`make -i` でも残りを処理する |
 | D-16 | fixture の `.bashrc` を消して `make list` を実行する | 終了コードが 0 でない。残りは表示する |
+| D-17 | `Makefile` を読み、`$(DOTPATH)`、`$(HOME)`、`$(abspath ...)` が引用符の外で使われていないか調べる | 使われていない |
+| D-18 | 空白を含む場所の fixture で、`list-links`、`deploy`、`doctor`、`doctor-verbose` を実行する。`test`、`lint-fix`、`test-container`、`test-container-full` は、呼び出すスクリプトを記録用のものに替えて実行する | すべて終了コード 0。スクリプトに正しいパスと引数が渡る |
 
 ### 10.4 挙動の変更
 
@@ -857,3 +860,24 @@ Makefile の中で、処理を「;」でつないでいる箇所の扱いを示�
 | `make deploy`、`make clean` | `DOTFILES` の途中の失敗が、終了コードに出ない | 残りを済ませてから、失敗として終わる |
 | `make install` | 同じ失敗があっても `make init` に進む | `make deploy` の失敗で止まり、`make init` に進まない |
 | `make uninstall` | `DOTFILES` のリンクを消せなくても、リポジトリを削除する | リポジトリを削除せずに止まる |
+
+### 10.5 D-7：リポジトリの場所に空白を含む場合
+
+D-13 を空白を含む `TMPDIR` で実行すると、`make doctor` が動かなかった。
+レシピが `$(DOTPATH)` を引用符なしで展開していたためで、`master` にもあった不具合である。
+
+`test`、`doctor`、`doctor-verbose`、`lint-fix`、`test-container`、`test-container-full` のレシピを、`init` と同じ `DOTPATH="$(DOTPATH)" bash "$(DOTPATH)/..."` の形にした。
+`$(DOCTOR_ARGS)` と `$(OS)` は、複数の引数を渡せるよう、引用符で囲まない。
+書き方は D-17 が、動作は D-18 が確かめる。
+
+次の箇所はパスを単一引用符で囲んでいるので、空白では壊れないが、パスに `'` を含むと壊れる。範囲が広がるため、直していない。
+
+| 箇所 | `'` が問題になるパス |
+|---|---|
+| `CLAUDE_UNSAFE`（`deploy` と `clean` が使う。2 行） | `DOTPATH`、`HOME` |
+| `CLAUDE_HOOKS_UNSAFE`（同上） | `DOTPATH`、`HOME` |
+| `list-links`（5 行。`doctor` も使う） | `DOTPATH`、`HOME` |
+| `print-dotpath` | `DOTPATH` |
+| `uninstall`（2 行） | `DOTPATH`、`HOME` |
+
+`'` を 1 つ含む場所では、`list-links`、`deploy`、`clean`、`doctor` が失敗として終わる。
