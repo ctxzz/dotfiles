@@ -997,9 +997,10 @@ unit30() {
 }
 
 # unquoted_paths FILE: Makefile のコメント以外の行で、$(DOTPATH)、$(HOME)、$(abspath ...) が
-# 引用符の外にあれば、行番号と内容を出力する。二重引用符の中の単一引用符は、引用符とみなさない
+# 引用符の外にあれば、行番号と内容を出力する。二重引用符の中の単一引用符は、引用符とみなさない。
+# macOS の awk は、日本語をバイトの途中で切ると止まるので、先に ASCII 以外のバイトを除く
 unquoted_paths() {
-    awk '!/^[[:space:]]*@?#/ {
+    LC_ALL=C tr -d '\200-\377' < "$1" | awk '!/^[[:space:]]*@?#/ {
         quote = ""
         for (i = 1; i <= length($0); i++) {
             c = substr($0, i, 1)
@@ -1008,7 +1009,7 @@ unquoted_paths() {
             if (c == quote) { quote = ""; continue }
             if (quote == "" && substr($0, i) ~ /^\$\((DOTPATH|HOME|abspath )/) { print FNR ": " $0; break }
         }
-    }' "$1"
+    }'
 }
 
 unit31() {
@@ -1017,9 +1018,10 @@ unit31() {
     new_tmp_dir; sample="$NEW_DIR/sample"
     # shellcheck disable=SC2016
     printf '%s\n' '# $(DOTPATH)' '	@a "$(DOTPATH)/x" '"'"'$(HOME)'"'" '	@A=$(DOTPATH) b' '	@bash "$(HOME)"/x $(DOTPATH)/y' \
+        '	$(if x,単一引用符) "日本語 $(HOME)"' '	@echo 日本語 $(HOME)' \
         > "$sample"
-    check "前提: 引用符の外にある 2 行だけを見つける" \
-        [ "$(unquoted_paths "$sample" | cut -d : -f 1 | tr '\n' ' ')" = "3 4 " ]
+    check "前提: 引用符の外にある 3 行だけを見つける" \
+        [ "$(unquoted_paths "$sample" | cut -d : -f 1 | tr '\n' ' ')" = "3 4 6 " ]
     found="$(unquoted_paths "$DOTPATH/Makefile")" || found="調べられない"
     if [ -z "$found" ]; then
         ok "引用符の外で使っている行が無い"
