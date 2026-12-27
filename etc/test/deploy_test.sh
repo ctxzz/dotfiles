@@ -771,11 +771,19 @@ unit26() {
     fi
 }
 
-# fixture_output FILE TARGET...: fixture に対する make の標準出力、標準エラー、終了コードを
-# FILE に書く。doctor の集計に出る経過時間（(Ns)）は、実行のたびに変わるので伏せる
-fixture_output() {
+# fixture_doctor: fixture の doctor で、リンクだけを調べる。make doctor は、リポジトリの場所に
+# 空白があると動かない（docs/design/00-roadmap.md の D-4）ので、スクリプトを直接呼ぶ
+# shellcheck disable=SC2329
+fixture_doctor() {
+    env -i PATH="$PATH" HOME="$FHOME" DOTPATH="$FIXTURE" \
+        bash "$FIXTURE/etc/doctor/doctor.sh" --only dotfiles --verbose
+}
+
+# output_of FILE CMD...: CMD の標準出力、標準エラー、終了コードを FILE に書く。
+# doctor の集計に出る経過時間（(Ns)）は、実行のたびに変わるので伏せる
+output_of() {
     local file="$1" rc=0; shift
-    run_make "$FIXTURE" "$FHOME" "$@" > "$file" 2> "$file.err" || rc=$?
+    "$@" > "$file" 2> "$file.err" || rc=$?
     { sed 's/([0-9][0-9]*s)$/(Ns)/' "$file"; echo "--- stderr"; cat "$file.err"; echo "--- rc=$rc"; } > "$file.all"
     mv "$file.all" "$file"
 }
@@ -796,25 +804,25 @@ unit27() {
     # shellcheck disable=SC2016
     names=("my skill" 'x$(touch D5_MARKER)' "q';touch D5_Q;'" 'y$(pwd>D5_DOLLAR)' "z';pwd>D5_SQUOTE;'")
 
-    fixture_output "$dir/links.before" list-links
+    output_of "$dir/links.before" run_make "$FIXTURE" "$FHOME" list-links
     check "前提: list-links の標準エラーが空で、終了コード 0" \
         [ "$(tail -n 2 "$dir/links.before")" = "--- stderr"$'\n'"--- rc=0" ]
     make_target deploy
     check "前提: 作る前の deploy の終了コード 0" [ "$RC" -eq 0 ]
-    fixture_output "$dir/doctor.before" doctor DOCTOR_ARGS="--only dotfiles --verbose"
+    output_of "$dir/doctor.before" fixture_doctor
     check "前提: doctor がリンクを調べている" grep -q "リンク: [0-9]* 件すべて正常" "$dir/doctor.before"
     make_target clean
 
     for name in "${names[@]}"; do
         mkdir "$FIXTURE/claude/skills/$name" || { ng "ディレクトリを作れない: $name"; return; }
     done
-    fixture_output "$dir/links.after" list-links
+    output_of "$dir/links.after" run_make "$FIXTURE" "$FHOME" list-links
     check "list-links の出力、標準エラー、終了コードが変わらない" cmp "$dir/links.before" "$dir/links.after"
     make_target deploy
     check "deploy の終了コード 0" [ "$RC" -eq 0 ]
     check "張られる skill は一覧のものだけ" \
         [ "$(find "$FHOME/.claude/skills" -type l | sed 's|.*/skills/||' | LC_ALL=C sort)" = "$skills" ]
-    fixture_output "$dir/doctor.after" doctor DOCTOR_ARGS="--only dotfiles --verbose"
+    output_of "$dir/doctor.after" fixture_doctor
     check "doctor の出力と終了コードが変わらない" cmp "$dir/doctor.before" "$dir/doctor.after"
     make_target clean
     check "clean の終了コード 0" [ "$RC" -eq 0 ]
