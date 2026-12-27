@@ -121,17 +121,17 @@ FAIL にするのは次のものに限る。
 
 ```make
 doctor:
-	@DOTPATH=$(DOTPATH) bash $(DOTPATH)/etc/doctor/doctor.sh $(DOCTOR_ARGS)
+	@DOTPATH="$(DOTPATH)" bash "$(DOTPATH)/etc/doctor/doctor.sh" $(DOCTOR_ARGS)
 
 doctor-verbose:
-	@DOTPATH=$(DOTPATH) bash $(DOTPATH)/etc/doctor/doctor.sh --verbose $(DOCTOR_ARGS)
+	@DOTPATH="$(DOTPATH)" bash "$(DOTPATH)/etc/doctor/doctor.sh" --verbose $(DOCTOR_ARGS)
 
 # deploy が張るリンクの機械可読な一覧（doctor / テスト用）。
 # 1 行 1 件: KIND<TAB>SRC<TAB>DST。KIND は file または skill。
 list-links:
 	@$(foreach val, $(DOTFILES), printf 'file\t%s\t%s\n' '$(abspath $(val))' '$(HOME)/$(val)';)
 	@$(foreach f, $(CLAUDE_FILES), printf 'file\t%s\t%s\n' '$(abspath claude/$(f))' '$(HOME)/.claude/$(f)';)
-	@$(foreach d, $(CLAUDE_SKILLS), printf 'skill\t%s\t%s\n' '$(abspath $(d))' '$(HOME)/.claude/skills/$(notdir $(patsubst %/,%,$(d)))';)
+	@$(foreach s, $(CLAUDE_SKILLS), printf 'skill\t%s\t%s\n' '$(abspath claude/skills/$(s))' '$(HOME)/.claude/skills/$(s)';)
 	@printf 'file\t%s\t%s\n' '$(abspath nvim)' '$(HOME)/.config/nvim'
 ```
 

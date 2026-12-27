@@ -9,6 +9,7 @@ argument-hint: "[skill-name]"
 Create `.claude/skills/<name>/SKILL.md` for the requested workflow ($ARGUMENTS).
 (Personal/global skills live in the dotfiles repo under `claude/skills/` — dot-less
 on purpose — and get deployed to `~/.claude/skills` by `make deploy`.)
+When you add a skill to the dotfiles repo, also add its name to `CLAUDE_SKILLS` in the `Makefile`.
 
 ## Frontmatter rules
 - `name`: lowercase-with-hyphens, matches the directory.

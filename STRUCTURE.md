@@ -191,6 +191,9 @@ ln -sfn $(pwd)/nvim ~/.config/nvim
 - `hooks/` … 実ディレクトリのまま、リポジトリの各スクリプトを `~/.claude/hooks/<name>`
   に個別リンク（`~/.claude/hooks` 自体がリンクなら、警告を表示して hook だけを飛ばす）
 
+スキルと hook のスクリプトは、`Makefile` に名前を書いたものだけが対象になる。追加したら
+`CLAUDE_SKILLS` か `CLAUDE_HOOKS` にも書く（食い違いは `deploy_test.sh` が検出する）。
+
 `make clean` でこれらのリンク（と他の dotfile のリンク）が除去される。リポジトリ本体の削除は `make uninstall`。
 
 `~/.claude` がリポジトリ内を指すリンクか、壊れたリンクの場合、`make deploy` と `make clean` は

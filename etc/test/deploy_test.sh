@@ -20,6 +20,7 @@ readonly TEST_HOME
 export HOME="$TEST_HOME"
 
 cleanup_deploy_test() {
+    unlock_dir
     if [ -n "$TEST_HOME" ] && [ -d "$TEST_HOME" ]; then
         rm -rf "$TEST_HOME"
     fi
@@ -143,17 +144,16 @@ unit4() {
         e_warning "~/.claude/skills は実ディレクトリであるべきです（symlink になっています）"
         invalid_links=$((invalid_links + 1))
     fi
-    for d in "$DOTPATH"/claude/skills/*/; do
-        local name
-        name=$(basename "$d")
+    local name
+    while IFS= read -r name; do
         # 同名の skill がグローバル(バンドル)版として実ディレクトリで既に存在する
         # 場合は、deploy 側でも symlink を張らず共存させるためスキップする。
         if [ -e "$HOME/.claude/skills/$name" ] && [ ! -L "$HOME/.claude/skills/$name" ]; then
             test_skip "skill $name のリンク" "同名のグローバル skill と共存している"
             continue
         fi
-        check_link "$HOME/.claude/skills/$name" "${d%/}"
-    done
+        check_link "$HOME/.claude/skills/$name" "$DOTPATH/claude/skills/$name"
+    done < <(list_skills "$DOTPATH")
 
     if [ "$invalid_links" -eq 0 ]; then
         e_success ".claude のシンボリックリンクが正しく設定されています"
@@ -434,7 +434,7 @@ unit13() {
         check "~/$name が無い" is_absent "$FHOME/$name"
     done
     check "~/.claude は実ディレクトリ" is_real_dir "$FHOME/.claude"
-    for name in CLAUDE.md settings.json skills/sample; do
+    for name in CLAUDE.md settings.json skills/commit; do
         check "~/.claude/$name のリンク" links_to "$FHOME/.claude/$name" "$FIXTURE/claude/$name"
     done
 }
@@ -527,7 +527,7 @@ unit18() {
     make_target deploy
     check "終了コード 0" [ "$RC" -eq 0 ]
     check "~/.claude のリンクが変わらない" links_to "$FHOME/.claude" "$outside"
-    for name in CLAUDE.md settings.json ai.env skills/sample; do
+    for name in CLAUDE.md settings.json ai.env skills/commit; do
         check "リンク先に $name のリンクがある" links_to "$outside/$name" "$FIXTURE/claude/$name"
     done
 }
@@ -634,7 +634,7 @@ unit21() {
     check "fixture が削除されている" is_absent "$FIXTURE"
     check "~/.claude は実ディレクトリのまま" is_real_dir "$FHOME/.claude"
     check "目印のファイルが残っている" has_content "$FHOME/.claude/history" "mine"
-    for name in .zshrc bin .config/nvim .claude/settings.json .claude/skills/sample; do
+    for name in .zshrc bin .config/nvim .claude/settings.json .claude/skills/commit; do
         check "~/$name のリンクは削除されている" is_absent "$FHOME/$name"
     done
 }
@@ -747,15 +747,548 @@ unit25() {
     check "リポジトリが変わらない" [ "$repo_before" = "$repo_after" ]
 }
 
+# tracked_problems REPO DIR: 追跡している skill（DIR が claude/skills）か hook のスクリプト
+# （claude/hooks）と、Makefile の一覧との食い違いを、直し方で示す。問題が無ければ 0 を返す。
+# Makefile の一覧に書けるよう、名前は英小文字、数字、ハイフンだけ（hook は末尾に .sh）に限る。
+# Git は日本語などを含むパスを引用して出力するので、-z で取り出す。
+tracked_problems() {
+    local repo="$1" dir="$2" var file path name base tracked="" listed="" bad=0
+    new_tmp_dir; file="$NEW_DIR/tracked"
+    case "$dir" in claude/skills) var=CLAUDE_SKILLS ;; *) var=CLAUDE_HOOKS ;; esac
+    if ! fixture_git_in "$repo" ls-files -z -- "$dir" > "$file"; then
+        echo "git ls-files に失敗しました"
+        return 1
+    fi
+    while IFS= read -r -d '' path; do
+        name="${path#"$dir"/}"
+        case "$dir:$name" in
+            claude/skills:*/*) name="${name%%/*}"; base="$name" ;;
+            claude/hooks:*.sh) base="${name%.sh}" ;;
+            *) continue ;;
+        esac
+        case "$base" in
+            ""|*[!abcdefghijklmnopqrstuvwxyz0123456789-]*)
+                printf '名前に使えるのは英小文字、数字、ハイフンだけです: %s\n' "$dir/$name"
+                bad=1 ;;
+            *) tracked="$tracked$name"$'\n' ;;
+        esac
+    done < "$file"
+    if ! listed="$(run_make "$repo" /home-dir list-links)"; then
+        echo "make list-links に失敗しました"
+        return 1
+    fi
+    printf '%s' "$tracked" | LC_ALL=C sort -u > "$file.tracked"
+    printf '%s\n' "$listed" | cut -f 3 | sed -n "s|^/home-dir/\.$dir/||p" | LC_ALL=C sort > "$file.listed"
+    [ -s "$file.tracked" ] || { echo "追跡しているものが $dir にありません"; bad=1; }
+    if ! cmp -s "$file.tracked" "$file.listed"; then
+        LC_ALL=C comm -23 "$file.tracked" "$file.listed" | sed "s/^/$var に追加する: /"
+        LC_ALL=C comm -13 "$file.tracked" "$file.listed" | sed "s/^/$var から消す: /"
+        bad=1
+    fi
+    return "$bad"
+}
+
+# check_tracked DIR LABEL: 実リポジトリを tracked_problems で調べる
+check_tracked() {
+    local problems
+    if [ ! -e "$DOTPATH/.git" ] || ! has git; then
+        test_skip "$2" ".git または git が無いため、追跡対象を確認できない"
+        return 0
+    fi
+    if problems="$(tracked_problems "$DOTPATH" "$1")"; then
+        ok "追跡対象と Makefile の一覧が一致する: $1"
+    else
+        ng "追跡している $1 と、Makefile の一覧が一致しません"
+        printf '%s\n' "$problems" | e_indent
+    fi
+}
+
+# found_problem MESSAGE NAME: 直前の tracked_problems が、MESSAGE と NAME を示して失敗した
+# shellcheck disable=SC2329
+found_problem() { [ "$RC" -eq 1 ] && contains "$OUT" "$1" && contains "$OUT" "$2"; }
+
+unit26() {
+    e_header "D-12: 追跡している skill が、すべて一覧にある"
+    local name expected
+    check_tracked claude/skills "D-12"
+
+    # 検査そのものの確認。使い捨てのリポジトリに、一覧に無いものを追跡として加える
+    test_require git "D-12 の検査の確認" || return 0
+    for name in new-skill New_Skill new-skill.sh 日本語 "my skill" 'q"uote'; do
+        setup_fixture
+        commit_fixture || { ng "fixture を git に記録できない"; return; }
+        OUT="$(tracked_problems "$FIXTURE" claude/skills)" || true
+        check "前提: 加える前は食い違いが無い" [ -z "$OUT" ]
+        if ! mkdir "$FIXTURE/claude/skills/$name" || ! echo x > "$FIXTURE/claude/skills/$name/SKILL.md" \
+            || ! echo x > "$FIXTURE/claude/hooks/$name.sh" || ! fixture_git add -A; then
+            ng "一覧に無いものを追跡に加えられない: $name"
+            continue
+        fi
+        # 名前の規則だけを確かめられるよう、.sh で終わる名前は、一覧にも書く
+        if [ "$name" = new-skill.sh ]; then
+            sed 's/^CLAUDE_SKILLS := /&new-skill.sh /' "$DOTPATH/Makefile" > "$FIXTURE/Makefile"
+        fi
+        # 使えない文字を含む名前は、一覧に無いことではなく、名前そのものを理由に失敗する
+        expected="名前に使えるのは英小文字、数字、ハイフンだけです: claude/"
+        RC=0; OUT="$(tracked_problems "$FIXTURE" claude/skills)" || RC=$?
+        [ "$name" != new-skill ] || expected="CLAUDE_SKILLS に追加する: "
+        check "skill の問題を、名前を示して見つける: $name" found_problem "$expected" "$name"
+        RC=0; OUT="$(tracked_problems "$FIXTURE" claude/hooks)" || RC=$?
+        [ "$name" != new-skill ] || expected="CLAUDE_HOOKS に追加する: "
+        check "hook の問題を、名前を示して見つける: $name.sh" found_problem "$expected" "$name.sh"
+    done
+    RC=0; OUT="$(tracked_problems "$FHOME" claude/skills 2>/dev/null)" || RC=$?
+    check "git ls-files の失敗を、一致とみなさない" [ "$RC:$OUT" = "1:git ls-files に失敗しました" ]
+}
+
+# add_doctor: fixture に、doctor とそれが読み込むファイルを写す
+add_doctor() {
+    mkdir "$FIXTURE/etc/test" || return 1
+    cp "$DOTPATH/etc/test/shellcheck_targets.sh" "$FIXTURE/etc/test/" || return 1
+    cp -R "$DOTPATH/etc/doctor" "$FIXTURE/etc/doctor"
+}
+
+# output_of FILE CMD...: CMD の標準出力、標準エラー、終了コードを FILE に書く。
+# doctor の集計に出る経過時間（(Ns)）は、実行のたびに変わるので伏せる
+output_of() {
+    local file="$1" rc=0; shift
+    "$@" > "$file" 2> "$file.err" || rc=$?
+    { sed 's/([0-9][0-9]*s)$/(Ns)/' "$file"; echo "--- stderr"; cat "$file.err"; echo "--- rc=$rc"; } > "$file.all"
+    mv "$file.all" "$file"
+}
+
+unit27() {
+    e_header "D-13: 追跡されていない skill のディレクトリを扱わない"
+    local dir name skills names=() markers="D5_MARKER D5_Q D5_DOLLAR D5_SQUOTE"
+    setup_fixture
+    new_tmp_dir; dir="$NEW_DIR"
+    add_doctor || { ng "doctor を写せない"; return; }
+    skills="$(list_skills "$FIXTURE" | LC_ALL=C sort)"
+    # 後の 2 つは空白を含まない。make に分割されず、名前がそのままレシピに入る
+    # shellcheck disable=SC2016
+    names=("my skill" 'x$(touch D5_MARKER)' "q';touch D5_Q;'" 'y$(pwd>D5_DOLLAR)' "z';pwd>D5_SQUOTE;'")
+
+    output_of "$dir/links.before" run_make "$FIXTURE" "$FHOME" list-links
+    check "前提: list-links の標準エラーが空で、終了コード 0" \
+        [ "$(tail -n 2 "$dir/links.before")" = "--- stderr"$'\n'"--- rc=0" ]
+    make_target deploy
+    check "前提: 作る前の deploy の終了コード 0" [ "$RC" -eq 0 ]
+    output_of "$dir/doctor.before" run_make "$FIXTURE" "$FHOME" \
+        doctor DOCTOR_ARGS="--only dotfiles --verbose"
+    check "前提: doctor がリンクを調べている" grep -q "リンク: [0-9]* 件すべて正常" "$dir/doctor.before"
+    make_target clean
+
+    for name in "${names[@]}"; do
+        mkdir "$FIXTURE/claude/skills/$name" || { ng "ディレクトリを作れない: $name"; return; }
+    done
+    output_of "$dir/links.after" run_make "$FIXTURE" "$FHOME" list-links
+    check "list-links の出力、標準エラー、終了コードが変わらない" cmp "$dir/links.before" "$dir/links.after"
+    make_target deploy
+    check "deploy の終了コード 0" [ "$RC" -eq 0 ]
+    check "張られる skill は一覧のものだけ" \
+        [ "$(find "$FHOME/.claude/skills" -type l | sed 's|.*/skills/||' | LC_ALL=C sort)" = "$skills" ]
+    output_of "$dir/doctor.after" run_make "$FIXTURE" "$FHOME" \
+        doctor DOCTOR_ARGS="--only dotfiles --verbose"
+    check "doctor の出力と終了コードが変わらない" cmp "$dir/doctor.before" "$dir/doctor.after"
+    make_target clean
+    check "clean の終了コード 0" [ "$RC" -eq 0 ]
+    check "clean で skill のリンクが消える" [ -z "$(find "$FHOME/.claude/skills" -type l)" ]
+    for name in $markers; do
+        check "ディレクトリ名がコマンドとして実行されない: $name" \
+            [ -z "$(find "$FIXTURE" "$FHOME" -name "$name")" ]
+    done
+}
+
+unit28() {
+    e_header "D-14: 一覧にあるのにディレクトリが無い skill"
+    setup_fixture
+    rm -r "$FIXTURE/claude/skills/commit"
+    make_target deploy
+    check "deploy の終了コードが 0 でない" [ "$RC" -ne 0 ]
+    check "無い skill の名前が出る" contains "$OUT" "error: skill のディレクトリがありません: claude/skills/commit"
+    check "壊れたリンクを張らない" is_absent "$FHOME/.claude/skills/commit"
+    check "ほかの skill は張る" \
+        links_to "$FHOME/.claude/skills/diagnose" "$FIXTURE/claude/skills/diagnose"
+    check "nvim も張る" links_to "$FHOME/.config/nvim" "$FIXTURE/nvim"
+    make_target clean
+    check "clean の終了コード 0" [ "$RC" -eq 0 ]
+}
+
+# deployed_except NAME: NAME のほかの DOTFILES、設定、skill、hook、nvim がすべて張られている
+# shellcheck disable=SC2329
+deployed_except() {
+    local kind src dst bad=0
+    while IFS=$'\t' read -r kind src dst; do
+        [ "$dst" != "$FHOME/$1" ] || continue
+        links_to "$dst" "$src" || { echo "張られていない（$kind）: $dst"; bad=1; }
+    done < <(run_make "$FIXTURE" "$FHOME" list-links)
+    return "$bad"
+}
+# cleaned_except NAME: NAME だけが残り、ほかのリンクがすべて消えている
+# shellcheck disable=SC2329
+cleaned_except() {
+    local kind src dst bad=0
+    while IFS=$'\t' read -r kind src dst; do
+        if [ "$dst" = "$FHOME/$1" ]; then
+            links_to "$dst" "$src" || { echo "残っていない: $dst"; bad=1; }
+        else
+            is_absent "$dst" || { echo "消えていない（$kind）: $dst"; bad=1; }
+        fi
+    done < <(run_make "$FIXTURE" "$FHOME" list-links)
+    return "$bad"
+}
+
+unit29() {
+    e_header "D-15: 1 件の失敗で残りを止めず、make の失敗として返す"
+    local name
+    # DOTFILES の最初、途中、最後と、Claude 関連、nvim
+    for name in .bash_profile .zsh bin .claude/settings.json .config/nvim; do
+        setup_fixture
+        make_failing ln "$FHOME/$name"
+        PATH="$FAIL_BIN:$PATH" make_target deploy
+        check "deploy: $name に失敗すると、終了コードが 0 でない" [ "$RC" -ne 0 ]
+        check "deploy: 失敗した対象が出る" contains "$OUT" "stub: failed: $FHOME/$name"
+        check "deploy: 最後にまとめて知らせる" contains "$OUT" "error: リンクの一部を張れませんでした。"
+        check "deploy: 残りはすべて張る" deployed_except "$name"
+
+        make_target deploy
+        check "前提: 失敗しなければ終了コード 0" [ "$RC" -eq 0 ]
+        make_failing rm "$FHOME/$name"
+        PATH="$FAIL_BIN:$PATH" make_target clean
+        check "clean: $name に失敗すると、終了コードが 0 でない" [ "$RC" -ne 0 ]
+        check "clean: 失敗した対象が出る" contains "$OUT" "stub: failed: $FHOME/$name"
+        check "clean: 最後にまとめて知らせる" contains "$OUT" "error: リンクの一部を削除できませんでした。"
+        check "clean: 残りはすべて消す" cleaned_except "$name"
+    done
+
+    # リンク先を読み取れないものを、ほかのリンクとみなして飛ばさない
+    for name in .bash_profile .zsh .claude/settings.json .config/nvim; do
+        setup_fixture
+        make_target deploy
+        make_failing readlink "$FHOME/$name"
+        make_rm_stub
+        PATH="$FAIL_BIN:$PATH" make_stubbed "$FIXTURE" "$FHOME" clean
+        check "clean: $name の readlink に失敗すると、終了コードが 0 でない" [ "$RC" -ne 0 ]
+        check "clean: 読み取れなかった対象が出る" contains "$OUT" "error: リンク先を読み取れません: $FHOME/$name"
+        check "clean: 残りはすべて消す" cleaned_except "$name"
+        PATH="$FAIL_BIN:$PATH" make_stubbed "$FIXTURE" "$FHOME" uninstall
+        check "uninstall: 終了コードが 0 でない" [ "$RC" -ne 0 ]
+        check "uninstall: リポジトリの削除に進まない" [ ! -s "$RM_LOG" ]
+    done
+    # 例外：make -i は clean の失敗を無視するので、保護の確認を通れば、削除に進む
+    PATH="$FAIL_BIN:$PATH" make_stubbed "$FIXTURE" "$FHOME" -i uninstall
+    check "make -i uninstall: clean の失敗では止まらない" [ "$(cat "$RM_LOG")" = "-rf|--|$FIXTURE" ]
+
+    # make -i でも、残りを済ませることは変わらない
+    setup_fixture
+    make_failing ln "$FHOME/.zsh"
+    PATH="$FAIL_BIN:$PATH" make_target -i deploy
+    check "make -i deploy: 残りはすべて張る" deployed_except .zsh
+    make_target deploy
+    make_failing rm "$FHOME/.zsh"
+    PATH="$FAIL_BIN:$PATH" make_target -i clean
+    check "make -i clean: 残りはすべて消す" cleaned_except .zsh
+}
+
+unit30() {
+    e_header "D-16: make list は、途中の失敗を隠さない"
+    setup_fixture
+    make_target list
+    check "終了コード 0" [ "$RC" -eq 0 ]
+    rm "$FIXTURE/.bashrc"
+    make_target list
+    check "無いものがあると、終了コードが 0 でない" [ "$RC" -ne 0 ]
+    check "残りは表示する" contains "$OUT" ".zshrc"
+}
+
+# unquoted_paths FILE: Makefile のコメント以外の行で、$(DOTPATH)、$(HOME)、$(abspath ...) が
+# 引用符の外にあれば、行番号と内容を出力する。二重引用符の中の単一引用符は、引用符とみなさない。
+# macOS の awk は、日本語をバイトの途中で切ると止まるので、先に ASCII 以外のバイトを除く
+unquoted_paths() {
+    LC_ALL=C tr -d '\200-\377' < "$1" | awk '!/^[[:space:]]*@?#/ {
+        quote = ""
+        for (i = 1; i <= length($0); i++) {
+            c = substr($0, i, 1)
+            if (c == "\\" && quote != "\047") { i++; continue }
+            if (quote == "" && (c == "\"" || c == "\047")) { quote = c; continue }
+            if (c == quote) { quote = ""; continue }
+            if (quote == "" && substr($0, i) ~ /^\$\((DOTPATH|HOME|abspath )/) { print FNR ": " $0; break }
+        }
+    }'
+}
+
+unit31() {
+    e_header "D-17: Makefile は、パスを必ず引用符で囲む"
+    local found sample
+    new_tmp_dir; sample="$NEW_DIR/sample"
+    # shellcheck disable=SC2016
+    printf '%s\n' '# $(DOTPATH)' '	@a "$(DOTPATH)/x" '"'"'$(HOME)'"'" '	@A=$(DOTPATH) b' '	@bash "$(HOME)"/x $(DOTPATH)/y' \
+        '	$(if x,単一引用符) "日本語 $(HOME)"' '	@echo 日本語 $(HOME)' \
+        > "$sample"
+    check "前提: 引用符の外にある 3 行だけを見つける" \
+        [ "$(unquoted_paths "$sample" | cut -d : -f 1 | tr '\n' ' ')" = "3 4 6 " ]
+    found="$(unquoted_paths "$DOTPATH/Makefile")" || found="調べられない"
+    if [ -z "$found" ]; then
+        ok "引用符の外で使っている行が無い"
+    else
+        ng "Makefile で、パスを引用符で囲んでください"
+        printf '%s\n' "$found" | e_indent
+    fi
+}
+
+unit32() {
+    e_header "D-18: 空白を含む場所のリポジトリで make を呼ぶ"
+    works_in "re po" "ho me"
+    e_header "D-18: 日本語を含む場所のリポジトリで make を呼ぶ"
+    works_in "日本語 の場所" "利用者のホーム"
+}
+
+# works_in REPO_NAME HOME_NAME: その名前のリポジトリと HOME で、make の各ターゲットが動く
+works_in() {
+    local target script args message
+    new_tmp_dir; FIXTURE="$NEW_DIR/$1"
+    new_tmp_dir; FHOME="$NEW_DIR/$2"
+    if ! message="$({ mkdir "$FHOME" && make_fixture "$FIXTURE" && add_doctor; } 2>&1)"; then
+        ng "この名前の fixture を作れない（$1、$2）: $message"
+        return
+    fi
+    make_target list-links
+    check "list-links の終了コード 0" [ "$RC" -eq 0 ]
+    check "list-links のリンク元が正しい" contains "$OUT" "$FIXTURE/claude/skills/commit"$'\t'
+    make_target deploy
+    check "deploy の終了コード 0" [ "$RC" -eq 0 ]
+    for target in doctor doctor-verbose; do
+        make_target "$target" DOCTOR_ARGS="--only dotfiles"
+        check "$target の終了コード 0" [ "$RC" -eq 0 ]
+        check "$target がリンクを調べている" contains "$OUT" "件すべて正常"
+    done
+
+    # 残りは、呼ばれたことと引数だけを記録するスクリプトに置き換えて調べる（本物は実行しない）
+    while IFS='|' read -r target script args; do
+        # shellcheck disable=SC2016
+        printf 'printf "%%s|%%s|%%s\\n" "$0" "${DOTPATH:-}" "$*"\n' > "$FIXTURE/etc/test/$script"
+        make_target "$target" OS=fedora
+        case "$target" in
+            test-container*) check "$target" [ "$RC:$OUT" = "0:$FIXTURE/etc/test/$script||$args" ] ;;
+            *) check "$target" [ "$RC:$OUT" = "0:$FIXTURE/etc/test/$script|$FIXTURE|$args" ] ;;
+        esac
+    done <<'EOF'
+test|test.sh|
+lint-fix|shellcheck_fix.sh|
+test-container|run_container.sh|fedora
+test-container-full|run_container.sh|fedora --init
+EOF
+
+    make_target clean
+    check "clean の終了コード 0" [ "$RC" -eq 0 ]
+    check "clean でリンクが消える" [ -z "$(find "$FHOME" -type l)" ]
+    make_rm_stub
+    make_stubbed "$FIXTURE" "$FHOME" uninstall
+    check "uninstall の終了コード 0" [ "$RC" -eq 0 ]
+    check "uninstall はこのリポジトリだけを削除しようとする" [ "$(cat "$RM_LOG")" = "-rf|--|$FIXTURE" ]
+}
+
+# make_rm_stub: 引数を RM_LOG に記録する rm を RM_BIN に置く。clean が使う「rm -v」だけは
+# 本物を実行し、ほか（uninstall の rm -rf）は記録するだけで何も消さない
+RM_BIN=""
+RM_LOG=""
+make_rm_stub() {
+    new_tmp_dir; RM_BIN="$NEW_DIR"
+    new_tmp_dir; RM_LOG="$NEW_DIR/log"
+    : > "$RM_LOG"
+    {
+        printf '#!/bin/bash\nLOG=%q\nREAL=%q\n' "$RM_LOG" "$(command -v rm)"
+        cat <<'STUB'
+[ "$1" != -v ] || exec "$REAL" "$@"
+(IFS='|'; printf '%s\n' "$*" >> "$LOG")
+STUB
+    } > "$RM_BIN/rm"
+    chmod +x "$RM_BIN/rm"
+}
+
+# make_stubbed REPO HOME_DIR ARGS...: rm を記録用のものに替えて make を呼び、OUT と RC に入れる。
+# uninstall_is_safe は、make が拒否するパスでは確かめられないので、代わりに、対象が
+# テストの一時ディレクトリの中にあることと、rm が置き換わっていることを確かめる
+make_stubbed() {
+    local repo="$1" home="$2" given="$2" dir phys; shift 2
+    RC=99; OUT="unsafe: 実行しなかった"
+    # 相対パスの HOME は、make -C によって REPO の中になる
+    case "$home" in *..*) return 0 ;; ""|/*) ;; *) home="" ;; esac
+    for dir in "$repo" ${home:+"$home"}; do
+        # HOME を検索できない場合も確かめられるよう、親の物理パスで調べる
+        [ -d "$dir" ] && [ ! -L "$dir" ] || return 0
+        phys="$(unset CDPATH; cd -P "${dir%/*}" 2>/dev/null && pwd -P)/${dir##*/}" || return 0
+        case "$phys" in "$TEST_HOME"/?*) ;; *) return 0 ;; esac
+    done
+    [ "$(PATH="$RM_BIN:$PATH" bash -c 'command -v rm')" = "$RM_BIN/rm" ] || return 0
+    RC=0
+    OUT="$(PATH="$RM_BIN:$PATH" run_make "$repo" "$given" "$@" 2>&1)" || RC=$?
+}
+
+# snapshot DIR...: 一覧、ファイルの内容、リンク先を出力する
+snapshot() {
+    local dir
+    for dir in "$@"; do
+        (unset CDPATH; cd "$dir" && {
+            find . -exec ls -ld {} + | awk '{ print $1 }' | LC_ALL=C sort | uniq -c
+            list_tree .
+            find . -type f -exec cksum {} + | LC_ALL=C sort
+            find . -type l -exec readlink {} \; | LC_ALL=C sort
+        })
+    done
+}
+
+# rejected: 直前の make が、対応していないパスとして拒否した
+rejected() {
+    [ "$RC" -ne 0 ] && [ "$RC" -ne 99 ] && contains "$OUT" "対応していないパスです"
+}
+
+# expect_rejected LABEL REPO HOME_DIR DIR...: どのターゲットも拒否され、rm が呼ばれず、
+# DIR の中が変わらない
+expect_rejected() {
+    local label="$1" repo="$2" home="$3" before args bad=""; shift 3
+    before="$(snapshot "$@")"
+    make_rm_stub
+    make_stubbed "$repo" "$home" list-links
+    # HOME が空のときに拒否されなければ、deploy は / の直下に書き込む。ここで止める
+    if [ -z "$home" ] && ! rejected; then
+        ng "$label: 拒否されない。危険なので、ほかのターゲットは実行しない"
+        return
+    fi
+    for args in list-links doctor deploy "-i deploy" clean uninstall "-i uninstall" "-n uninstall"; do
+        # shellcheck disable=SC2086
+        make_stubbed "$repo" "$home" $args
+        rejected || bad="$bad [$args]"
+    done
+    check "$label: どのターゲットも拒否する（拒否しなかったもの:${bad:- 無し}）" [ -z "$bad" ]
+    check "$label: rm が呼ばれない" [ ! -s "$RM_LOG" ]
+    check "$label: 何も変わらない" [ "$before" = "$(snapshot "$@")" ]
+}
+
+unit33() {
+    e_header "D-19: 対応できない文字を含むパスを、レシピの前に拒否する"
+    local name shown plain repos homes
+    # 名前から引用符を除いた隣のディレクトリも用意する。別の場所として解釈されれば、変化が出る
+    # shellcheck disable=SC2016
+    for name in "a'b" "a'b'c" 'other"co"py' 'a`b' 'a$b' 'a\b' $'a\nb' $'a\tb'; do
+        setup_fixture
+        shown="$(printf '%s' "$name" | tr '\n\t' '??')"
+        new_tmp_dir; repos="$NEW_DIR"
+        new_tmp_dir; homes="$NEW_DIR"
+        plain="$(printf '%s' "$name" | tr -d "'\"")"
+        cp -R "$FIXTURE" "$repos/$name" || { ng "作れない: $shown"; continue; }
+        [ "$plain" = "$name" ] || cp -R "$FIXTURE" "$repos/$plain"
+        mkdir "$repos/$name/.claude"
+        echo state > "$repos/$name/.claude/history"
+        expect_rejected "リポジトリ $shown" "$repos/$name" "$FHOME" "$repos" "$FHOME"
+
+        mkdir "$homes/$name" || { ng "作れない: $shown"; continue; }
+        [ "$plain" = "$name" ] || mkdir "$homes/$plain"
+        ln -s "$FIXTURE/claude" "$homes/$name/.claude"
+        expect_rejected "HOME $shown" "$FIXTURE" "$homes/$name" "$FIXTURE" "$homes"
+    done
+    setup_fixture
+    expect_rejected "HOME が空" "$FIXTURE" "" "$FIXTURE"
+    # / で始まらなければ、make を実行した場所からの相対パスになり、リポジトリの中に書き込む
+    # shellcheck disable=SC2088
+    for name in -n '~' relative/dir ./x "x /y" "x'/y"; do
+        setup_fixture
+        expect_rejected "HOME=$name" "$FIXTURE" "$name" "$FIXTURE"
+    done
+    for name in " $FHOME" $'\r'"$FHOME"; do
+        RC=0; OUT="$(env -i PATH="$PATH" HOME="$name" make -s -C "$FIXTURE" list-links 2>&1)" || RC=$?
+        check "先頭が空白か復帰文字の HOME を拒否する" rejected
+    done
+
+    make_rm_stub
+    make_stubbed "$FIXTURE" "$FHOME" DOTPATH= print-dotpath
+    check "DOTPATH が空なら拒否する" rejected
+    make_stubbed "$FIXTURE" "$FHOME" DOTPATH=relative print-dotpath
+    check "DOTPATH が / で始まらなければ拒否する" rejected
+    make_stubbed "$FIXTURE" "$FHOME" HOME="/it's" print-dotpath
+    check "メッセージに変数の名前と値が出る" contains "$OUT" "HOME=[/it's]"
+    check "メッセージに見つかった文字が出る" contains "$OUT" "単一引用符"
+
+    # HOME の渡し方によらない（環境変数、MAKEFLAGS）。$ は、make が展開する前の値で判定する
+    # shellcheck disable=SC2016
+    for name in "/it's" '/a$b' '/a$(shell touch D19_MARKER)'; do
+        RC=0; OUT="$(env -i PATH="$PATH" HOME="$name" make -s -C "$FIXTURE" list-links 2>&1)" || RC=$?
+        check "環境変数の HOME でも拒否する: $name" rejected
+    done
+    check "HOME の中の関数が実行されない" is_absent "$FIXTURE/D19_MARKER"
+    RC=0
+    OUT="$(env -i PATH="$PATH" HOME="$FHOME" MAKEFLAGS="HOME=/it's" make -s -C "$FIXTURE" print-dotpath 2>&1)" || RC=$?
+    check "MAKEFLAGS の HOME でも拒否する" rejected
+}
+
+unit34() {
+    e_header "D-20: 拒否する文字のほかは、どの引用符でも同じに解釈される"
+    local name='!#%&()*+,-.:;<=>?@[]^_{|}~ x' links
+    new_tmp_dir; FIXTURE="$NEW_DIR/r$name"
+    new_tmp_dir; FHOME="$NEW_DIR/h$name"
+    if ! mkdir "$FHOME" || ! make_fixture "$FIXTURE"; then
+        ng "この名前の fixture を作れない: $name"
+        return
+    fi
+    make_target print-dotpath
+    check "print-dotpath が正しい" [ "$RC:$OUT" = "0:$FIXTURE" ]
+    make_target deploy
+    check "deploy の終了コード 0" [ "$RC" -eq 0 ]
+    check "list-links のとおりに張られる" deployed_except ""
+    links="$(find "$FHOME" -type l | wc -l)"
+    check "張られた数が list-links と同じ" \
+        [ "$links" -eq "$(run_make "$FIXTURE" "$FHOME" list-links | wc -l)" ]
+    make_rm_stub
+    make_stubbed "$FIXTURE" "$FHOME" uninstall
+    check "uninstall はこのリポジトリだけを削除しようとする" [ "$RC:$(cat "$RM_LOG")" = "0:-rf|--|$FIXTURE" ]
+    check "リンクはすべて消える" [ -z "$(find "$FHOME" -type l)" ]
+}
+
+unit35() {
+    e_header "D-21: uninstall は、確認したパスだけを削除する"
+    local repos log repo flag guarded
+    # 拒否の検査を外した写しで、引用符のために別の場所と解釈されるときも、確認と削除がずれない
+    setup_fixture
+    new_tmp_dir; log="$NEW_DIR/guard"
+    grep -v '^[$](call require_safe_path' "$FIXTURE/Makefile" > "$NEW_DIR/Makefile"
+    cp "$NEW_DIR/Makefile" "$FIXTURE/Makefile"
+    # shellcheck disable=SC2016
+    {
+        echo 'eval "$(declare -f uninstall_guard | sed "1s/uninstall_guard/real_guard/")"'
+        printf 'uninstall_guard() { printf "%%s\\n" "$2" >> %q; real_guard "$@"; }\n' "$log"
+    } >> "$FIXTURE/etc/lib/link.sh"
+    new_tmp_dir; repos="$NEW_DIR"
+    cp -R "$FIXTURE" "$repos/abc"
+    for repo in "$repos/abc" "$repos/a'b'c"; do
+        [ -d "$repo" ] || { cp -R "$FIXTURE" "$repo"; mkdir "$repo/.claude"; echo state > "$repo/.claude/history"; }
+        for flag in "" -i; do
+            : > "$log"
+            make_rm_stub
+            # shellcheck disable=SC2086
+            make_stubbed "$repo" "$FHOME" $flag uninstall
+            guarded="$(tail -n 1 "$log")"
+            check "make $flag uninstall: 確認を通ったパスだけを rm に渡す（${repo##*/}）" \
+                [ "$(cat "$RM_LOG")" = "-rf|--|${guarded:-確認が無い}" ]
+        done
+    done
+    make_rm_stub
+    make_stubbed "$repos/abc" "$FHOME" -n uninstall
+    check "make -n uninstall は rm を実行しない" [ "$RC:$(cat "$RM_LOG")" = "0:" ]
+}
+
 # 以下の番号（DH-NN）は docs/design/02a-claude-settings.md 4.1 節に対応する。
 # ~/.claude/hooks に置く hook のスクリプトを扱う。
 
 HOOK_NAME="check-shell.sh"
 
 # commit_fixture: fixture の今の内容を git に記録する。以後の変更を fixture_is_clean で調べる
+fixture_git_in() {
+    local repo="$1"; shift
+    env -i PATH="$PATH" HOME="$TEST_HOME" GIT_CONFIG_NOSYSTEM=1 \
+        git -C "$repo" -c user.name=test -c user.email=test@example.invalid "$@"
+}
 fixture_git() {
-    env -i PATH="$PATH" HOME="$(dirname "$FIXTURE")" GIT_CONFIG_NOSYSTEM=1 \
-        git -C "$FIXTURE" -c user.name=test -c user.email=test@example.invalid "$@"
+    fixture_git_in "$FIXTURE" "$@"
 }
 commit_fixture() {
     fixture_git init -q && fixture_git add -A && fixture_git commit -q -m fixture
@@ -846,7 +1379,7 @@ check_hooks_skipped() {
     check "deploy の終了コード 0" [ "$RC" -eq 0 ]
     check "deploy が警告を出す" contains "$OUT" "$1"
     check "deploy が hook を更新しないと伝える" contains "$OUT" "hook のスクリプトのリンクは更新しません"
-    for name in CLAUDE.md settings.json ai.env skills/sample; do
+    for name in CLAUDE.md settings.json ai.env skills/commit; do
         check "~/.claude/$name のリンク" links_to "$FHOME/.claude/$name" "$FIXTURE/claude/$name"
     done
 }
@@ -960,20 +1493,39 @@ dh07() {
 
 dh08() {
     e_header "DH-08: 追跡している hook のスクリプトが、すべて一覧にある"
-    local tracked listed
-    if [ ! -e "$DOTPATH/.git" ] || ! has git; then
-        test_skip "DH-08" ".git または git が無いため、追跡対象を確認できない"
-        return 0
-    fi
-    tracked="$(git -C "$DOTPATH" ls-files 'claude/hooks/*.sh' | LC_ALL=C sort)" || tracked=""
-    listed="$(run_make "$DOTPATH" /home-dir list-links | cut -f 3 \
-        | sed -n 's|^/home-dir/\.claude/hooks/|claude/hooks/|p' | LC_ALL=C sort)" || listed=""
-    if [ -n "$tracked" ] && [ "$tracked" = "$listed" ]; then
-        ok "追跡対象と CLAUDE_HOOKS が一致する"
-    else
-        ng "Makefile の CLAUDE_HOOKS に、claude/hooks/ のスクリプトを追加または削除してください"
-        diff <(printf '%s\n' "$tracked") <(printf '%s\n' "$listed") | e_indent
-    fi
+    check_tracked claude/hooks "DH-08"
+}
+
+unit36() {
+    e_header "U-13: HOME を検索できないときの uninstall"
+    local mode flag before
+    for mode in 0700 0600 0000; do
+        for flag in "" -i; do
+            setup_fixture
+            echo state > "$FIXTURE/claude/history"
+            ln -s "$FIXTURE/claude" "$FHOME/.claude"
+            before="$(snapshot "$FIXTURE")"
+            make_rm_stub
+            lock_dir "$mode" "$FHOME"
+            if [ "$mode" != 0700 ] && [ -L "$FHOME/.claude" ]; then
+                unlock_dir
+                test_skip "U-13 HOME の権限 $mode" "権限を外しても検索できる（root など）ため確認できない"
+                break
+            fi
+            # shellcheck disable=SC2086
+            make_stubbed "$FIXTURE" "$FHOME" $flag uninstall
+            unlock_dir
+            check "$mode: make $flag uninstall を実行した" [ "$RC" -ne 99 ]
+            check "$mode: make $flag uninstall は rm -rf を呼ばない" [ ! -s "$RM_LOG" ]
+            check "$mode: リポジトリが変わらない" [ "$before" = "$(snapshot "$FIXTURE")" ]
+            [ -n "$flag" ] || check "$mode: 終了コードが 0 でない" [ "$RC" -ne 0 ]
+            [ "$mode" = 0700 ] || check "$mode: 理由が出る" contains "$OUT" "確認できないため、削除を中止します"
+        done
+    done
+    setup_fixture
+    make_rm_stub
+    make_stubbed "$FIXTURE" "$FHOME" uninstall
+    check "0700 で、保護する対象が無ければ、削除に進む" [ "$RC:$(cat "$RM_LOG")" = "0:-rf|--|$FIXTURE" ]
 }
 
 # make_failing CMD TARGET: 引数に TARGET があるときだけ失敗し、ほかは本物を実行する CMD を
@@ -997,12 +1549,13 @@ STUB
 
 dh09() {
     e_header "DH-09: リンクの作成や削除の失敗を、make の失敗として返す"
-    local name other
-    # settings.json は設定、aaa は最初の skill、sample は最後の skill
-    for name in settings.json skills/aaa skills/sample "hooks/$HOOK_NAME"; do
-        case "$name" in skills/sample) other="hooks/$HOOK_NAME" ;; *) other="skills/sample" ;; esac
+    local name other first last
+    first="$(list_skills "$DOTPATH" | head -n 1)"
+    last="$(list_skills "$DOTPATH" | tail -n 1)"
+    check "前提: skill が 2 つ以上ある" [ "$first" != "$last" ]
+    for name in settings.json "skills/$first" "skills/$last" "hooks/$HOOK_NAME"; do
+        case "$name" in "skills/$last") other="hooks/$HOOK_NAME" ;; *) other="skills/$last" ;; esac
         setup_fixture
-        mkdir "$FIXTURE/claude/skills/aaa"
         make_failing ln "$FHOME/.claude/$name"
         PATH="$FAIL_BIN:$PATH" make_target deploy
         check "deploy: $name のリンクに失敗すると、終了コードが 0 でない" [ "$RC" -ne 0 ]
@@ -1036,7 +1589,7 @@ dh10() {
     mkdir "$FHOME/.claude"
     ln -s "$FIXTURE/claude/hooks" "$FHOME/.claude/hooks"
     # 途中の失敗を無視して進んでも、保護が外れないこと
-    make_failing ln "$FHOME/.claude/skills/sample"
+    make_failing ln "$FHOME/.claude/skills/commit"
     for target in deploy clean; do
         PATH="$FAIL_BIN:$PATH" make_target -i "$target"
         check "$target: リポジトリを指すとき、git status に差分が無い" fixture_is_clean
@@ -1052,6 +1605,20 @@ dh10() {
         check "$target: 別の場所を指すとき、リンク先の一覧が変わらない" [ "$before" = "$(list_tree "$outside")" ]
         check "$target: リンク先のファイルが変わらない" has_content "$outside/$HOOK_NAME" "mine"
     done
+}
+
+dh11() {
+    e_header "DH-11: 一覧にあるのに無い hook のスクリプト"
+    setup_fixture
+    rm "$FIXTURE/claude/hooks/$HOOK_NAME"
+    make_target deploy
+    check "deploy の終了コードが 0 でない" [ "$RC" -ne 0 ]
+    check "無いスクリプトの名前が出る" contains "$OUT" "error: hook のスクリプトがありません: claude/hooks/$HOOK_NAME"
+    check "壊れたリンクを張らない" is_absent "$FHOME/.claude/hooks/$HOOK_NAME"
+    check "skill は張る" links_to "$FHOME/.claude/skills/commit" "$FIXTURE/claude/skills/commit"
+    check "nvim も張る" links_to "$FHOME/.config/nvim" "$FIXTURE/nvim"
+    make_target clean
+    check "clean の終了コード 0" [ "$RC" -eq 0 ]
 }
 
 # テストの実行
@@ -1077,6 +1644,17 @@ main() {
     unit20
     unit21
     unit22
+    unit26
+    unit27
+    unit28
+    unit29
+    unit30
+    unit31
+    unit32
+    unit33
+    unit34
+    unit35
+    unit36
     dh01
     dh02
     dh03
@@ -1086,6 +1664,7 @@ main() {
     dh08
     dh09
     dh10
+    dh11
 
     # 自分自身を実行するテストは、入れ子の実行では行わない
     if [ -z "${DEPLOY_TEST_NESTED:-}" ]; then

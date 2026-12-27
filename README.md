@@ -195,11 +195,18 @@ zsh -lc 'env | grep "^FPATH="'
 - `make clean` removes only symlinks that point into this repo; real files,
   backups and links owned by anything else are left alone.
 - `make uninstall` runs `make clean` and then deletes the repo itself. It refuses
-  to start, changing nothing, if `~/.claude` points into the repo or is broken, or
-  if the repo's `.claude/` is not empty. Exception: with `make -i` (ignore errors)
+  to start, changing nothing, if `~/.claude` points into the repo or is broken, if
+  `$HOME` cannot be searched, or if the repo's `.claude/` is not empty. Exception: with `make -i` (ignore errors)
   the `make clean` step still runs, so links such as `~/.zshrc` are removed; the
   repo, the Claude Code state and the `~/.claude` link are kept, and `make deploy`
   restores the links.
+- Every target refuses to run, changing nothing, unless the repo path and `$HOME` are
+  absolute paths without single or double quotes, backquotes, `$`, backslashes, tabs
+  or newlines. Spaces and non-ASCII characters are fine. The check sees the values
+  `make` hands to the `Makefile`; it cannot undo changes `make` already made while
+  parsing `MAKEFLAGS` or command-line `:=` assignments.
+- If a link cannot be created or removed, `deploy` and `clean` still process the rest
+  and then fail (non-zero exit status).
 - If `~/.claude` points into the repo or is broken, `deploy` and `clean` print a
   warning and leave the Claude Code links alone. See
   [`~/.claude` の移行](#claude-の移行).
@@ -253,7 +260,8 @@ any non-zero code becomes `2`.
 using the same `ln -sfnv` convention as the rest. Config files (`CLAUDE.md`,
 `settings.json`, `ai.env`), each skill under `skills/` and each script under `hooks/`
 are linked individually, so Claude Code's runtime state (`projects/`, `history/`, `settings.local.json`,
-global skills, …) is left untouched. The source directory is deliberately
+global skills, …) is left untouched. When you add a skill, also add its name to
+`CLAUDE_SKILLS` in the `Makefile`; `make test` reports any mismatch. The source directory is deliberately
 dot-less so Claude Code does not pick it up as project config while you are
 editing the dotfiles repo itself.
 
