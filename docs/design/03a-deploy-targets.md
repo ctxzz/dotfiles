@@ -412,15 +412,15 @@ case "$$(readlink "$$1")" in "$(DOTPATH)"/*) rm -v "$$1" ;;
 | テスト | リポジトリ | `HOME` |
 |---|---|---|
 | 既存の `deploy_test.sh` `unit1` から `unit6` | 実リポジトリ | 一時 `HOME` |
-| D-01 から D-04（対象の定義） | 実リポジトリ（読み取りだけ） | 使わない |
+| D-01 から D-04、D-12（対象の定義） | 実リポジトリ（読み取りだけ） | 使わない |
 | S-01 から S-16（`claude_home_state`） | 一時ディレクトリ | 一時 `HOME` |
-| D-05 から D-11（`deploy` と `clean`） | fixture | 一時 `HOME` |
+| D-05 から D-11、D-13 から D-16（`deploy` と `clean`） | fixture | 一時 `HOME` |
 | U-01 から U-11（`uninstall`） | fixture | 一時 `HOME` |
 | R-01 から R-05（doctor） | 実リポジトリ（読み取りだけ） | 一時 `HOME` |
 | X-01 から X-03（隔離） | `deploy_test.sh` 全体を入れ子で実行する | 一時 `HOME` |
 | X-04（扱えない文字の判定） | 使わない（make を実行しない） | 使わない |
 
-- **fixture** は、一時ディレクトリに作る最小構成のリポジトリである。実リポジトリの `Makefile` と `etc/lib/` をコピーし、`DOTFILES` の各名前、`claude/CLAUDE.md`、`claude/settings.json`、`claude/ai.env`、`claude/skills/sample/SKILL.md`、`nvim/` を空のファイルまたはディレクトリとして作る。実リポジトリの追跡外のファイル、submodule、`.git` は含めない。
+- **fixture** は、一時ディレクトリに作る最小構成のリポジトリである。実リポジトリの `Makefile` と `etc/lib/` をコピーし、`DOTFILES` の各名前、`claude/CLAUDE.md`、`claude/settings.json`、`claude/ai.env`、`CLAUDE_SKILLS` の各 skill の `SKILL.md`、`nvim/` を空のファイルまたはディレクトリとして作る。実リポジトリの追跡外のファイル、submodule、`.git` は含めない。
 - リポジトリ直下にファイルを作るテストと、`clean` `uninstall` を実行する新規のテストは、fixture だけを対象にする。
 - テストから make を呼ぶときは、必ず次の関数を通す。環境変数を引き継がず、`HOME` を make のコマンドラインでも指定する。
 
@@ -491,7 +491,7 @@ CI でも、上の安全条件は省略しない。
 
 | ID | 内容 | 期待 |
 |---|---|---|
-| D-05 | fixture の直下に `.claude/` `.env` `.venv/` `.vscode/` を作り、空の一時 `HOME` に `make deploy` を実行する | 一時 `HOME` に `.env` `.venv` `.vscode` が無い。`~/.claude` は実ディレクトリで、その中に `CLAUDE.md` `settings.json` `skills/sample` のリンクがある |
+| D-05 | fixture の直下に `.claude/` `.env` `.venv/` `.vscode/` を作り、空の一時 `HOME` に `make deploy` を実行する | 一時 `HOME` に `.env` `.venv` `.vscode` が無い。`~/.claude` は実ディレクトリで、その中に `CLAUDE.md` `settings.json` `skills/commit` のリンクがある |
 | D-06 | D-05 の fixture で、一時 `HOME` に実体の `.env`、`.venv/`、`.vscode/`、`.claude/`（それぞれ目印のファイル入り）を置いてから `make deploy` を実行する | 4 つとも実体のままで、目印のファイルの内容が変わっていない。一時 `HOME` の直下に、名前に `.bak.` を含むものが無い（`find` で、ドットで始まる名前も含めて調べる） |
 | D-07 | 一時 `HOME` の `.claude` を fixture の `.claude`（目印のファイル入り）へのリンクにしてから `make deploy` を実行する | 終了コード 0。警告が出る。`~/.zshrc` などの `DOTFILES` のリンクは張られている。fixture の `.claude/` に新しいリンクが作られていない。目印のファイルが残っている |
 | D-08 | 一時 `HOME` の `.claude` を fixture の `claude`（ドットなし）へのリンクにしてから `make deploy` を実行する | 終了コード 0。警告が出る。fixture の `claude/settings.json` `claude/CLAUDE.md` `claude/ai.env` がリンクではなく実ファイルのままである。fixture の中に、名前に `.bak.` を含むものが無い |
@@ -795,3 +795,65 @@ done
 | P1-1 空白を含む `TMPDIR` で、テストが一時 `HOME` の外のディレクトリを退避し、リンクに置き換える | 採用。`deploy` `clean` `uninstall` のパスを引用符で囲み、扱えない文字を含むパスをテストの冒頭で拒否する（3.9 節、X-03、X-04） |
 | P2-1 「何も変更せずに中止する」という説明が、`make -i uninstall` では成り立たない | 採用。例外を書いた（6 章、7 章の条件 5、`README.md`、`STRUCTURE.md`） |
 | P3-1 PR の説明にある設計書 5 章へのリンクが働かない | 採用。PR の説明を直した |
+
+---
+
+## 10. D-5 と D-6 の対応
+
+基準は `master` @ `9f00d45`（PR #78 マージ後）である。
+`00-roadmap.md` の D-5 と D-6 を解消した（この章のテストの番号 D-12 などとは別の番号である）。
+
+### 10.1 D-5：skill の一覧をワイルドカードで決めない
+
+`CLAUDE_SKILLS := $(wildcard claude/skills/*/)` は、追跡していないディレクトリの名前も拾い、レシピに展開していた。
+空白で 2 件に分かれるほか、`y$(pwd>FILE)` のような空白の無い名前では、`make list-links` だけで名前の中のコマンドが実行された。
+`make doctor` も `list-links` を呼ぶので、同じことが起きる。
+
+- `CLAUDE_HOOKS` と同じく、名前を書き並べた一覧にした。追跡しているディレクトリとの食い違いは D-12 が検出し、追加する名前と消す名前を示す。
+- 一覧にあるのにディレクトリが無い skill は、リンクを張らず、名前を標準エラーに出し、残りを済ませてから `make deploy` を失敗として終える。リポジトリの側の誤りなので、警告だけにすると気付きにくいためである。`make clean` は、ディレクトリが無くてもリンクを消せるので、失敗にしない。
+- `list-links` の形式と対象は変わらない。順序だけが、一覧に書いた順になる（`commit` が `commit-help` の前に来る）。
+
+`CLAUDE_HOOKS`、`CLAUDE_FILES`、`DOTFILES`、`nvim` は、リンク元が無くても壊れたリンクを張り、失敗にしない。この PR では変えていない。
+追跡しているものとの一致は、`DOTFILES` を D-02 と D-04、`CLAUDE_HOOKS` を DH-08 が確かめる。
+
+### 10.2 D-6：リンクの失敗を隠さない
+
+`deploy` と `clean` は、`DOTFILES`、Claude 関連、`nvim` を 1 つのシェルで扱い、失敗を `failed` に記録する。
+残りをすべて済ませてから、`make` の失敗として終わる。
+
+`DOTFILES` の行だけに `failed` を加えて、その行を失敗にすると、後の行の Claude 関連と `nvim` が実行されなくなる。
+以前は `DOTFILES` の途中で失敗しても続いていたので、残りを処理できるよう、行を 1 つにまとめた。
+Claude 関連の処理の中の `exit` が `nvim` を止めないよう、その部分はサブシェルで行う。
+
+Makefile の中で、処理を「;」でつないでいる箇所の扱いを示す。
+
+| 箇所 | 隠れていた失敗 | 扱い |
+|---|---|---|
+| `deploy` の `DOTFILES` | 最後のもの以外の失敗 | 直した |
+| `clean` の `DOTFILES` | 同上 | 直した |
+| `deploy` と `clean` の `nvim` | 隠れない。ただし、前の行の Claude 関連が失敗すると実行されなかった | 前の失敗によらず実行するようにした |
+| `list` | 最後のもの以外の表示の失敗 | 直した |
+| `deploy` と `clean` の `CLAUDE_FILES`、`CLAUDE_SKILLS`、`CLAUDE_HOOKS` | 無い（PR #75 で対応済み） | メッセージを、全体で 1 つにまとめた |
+| `list-links` と `list-not-deployed` の `printf` | 最後のもの以外の書き込みの失敗 | 直さない。一覧の文字列を出力するだけで、対象ごとに失敗することがないため |
+
+`make -i` では、これまでどおり、失敗があっても残りを処理する。終了コードは 0 になりうる。
+`make uninstall` は `clean` が失敗すると止まるので、`DOTFILES` のリンクを消せなかった場合、リポジトリを削除せずに終わるようになった。
+
+### 10.3 テスト
+
+| ID | 内容 | 期待 |
+|---|---|---|
+| D-12 | 追跡している `claude/skills/` のディレクトリと `CLAUDE_SKILLS` を比べる | 一致する。食い違えば、追加する名前と消す名前を示して失敗する |
+| D-13 | fixture の `claude/skills/` に、空白、`$( )`、引用符と `;` を含む名前のディレクトリを作る | `list-links` と `doctor` の出力、標準エラー、終了コードが変わらない（doctor の経過秒数を除く）。`deploy` と `clean` が成功し、一覧の skill だけを扱う。名前がコマンドとして実行されない |
+| D-14 | 一覧にある skill のディレクトリを消して `make deploy` を実行する | 終了コードが 0 でない。名前が出る。壊れたリンクを張らず、ほかのリンクは張る。`make clean` は成功する |
+| D-15 | `DOTFILES` の最初、途中、最後、Claude 関連、`nvim` のそれぞれで、1 件だけ失敗させる | `deploy` も `clean` も終了コードが 0 でなく、失敗した対象が出て、残りはすべて処理される。`make -i` でも残りを処理する |
+| D-16 | fixture の `.bashrc` を消して `make list` を実行する | 終了コードが 0 でない。残りは表示する |
+
+### 10.4 挙動の変更
+
+| 対象 | 変更前 | 変更後 |
+|---|---|---|
+| 追跡していない `claude/skills/<名前>` | `make deploy` がリンクし、`make clean` が消す | どちらも扱わない。以前に張ったリンクは残るので、不要なら手で消す |
+| `make deploy`、`make clean` | `DOTFILES` の途中の失敗が、終了コードに出ない | 残りを済ませてから、失敗として終わる |
+| `make install` | 同じ失敗があっても `make init` に進む | `make deploy` の失敗で止まり、`make init` に進まない |
+| `make uninstall` | `DOTFILES` のリンクを消せなくても、リポジトリを削除する | リポジトリを削除せずに止まる |
