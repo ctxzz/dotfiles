@@ -948,11 +948,18 @@ unit31() {
 
 unit32() {
     e_header "D-18: 空白を含む場所のリポジトリで make を呼ぶ"
-    local target script args
-    new_tmp_dir; FIXTURE="$NEW_DIR/re po"
-    new_tmp_dir; FHOME="$NEW_DIR"
-    if ! make_fixture "$FIXTURE" || ! add_doctor; then
-        ng "fixture を作れない"
+    works_in "re po" "ho me"
+    e_header "D-18: 日本語を含む場所のリポジトリで make を呼ぶ"
+    works_in "日本語 の場所" "利用者のホーム"
+}
+
+# works_in REPO_NAME HOME_NAME: その名前のリポジトリと HOME で、make の各ターゲットが動く
+works_in() {
+    local target script args message
+    new_tmp_dir; FIXTURE="$NEW_DIR/$1"
+    new_tmp_dir; FHOME="$NEW_DIR/$2"
+    if ! message="$({ mkdir "$FHOME" && make_fixture "$FIXTURE" && add_doctor; } 2>&1)"; then
+        ng "この名前の fixture を作れない（$1、$2）: $message"
         return
     fi
     make_target list-links
@@ -981,6 +988,186 @@ lint-fix|shellcheck_fix.sh|
 test-container|run_container.sh|fedora
 test-container-full|run_container.sh|fedora --init
 EOF
+
+    make_target clean
+    check "clean の終了コード 0" [ "$RC" -eq 0 ]
+    check "clean でリンクが消える" [ -z "$(find "$FHOME" -type l)" ]
+    make_rm_stub
+    make_stubbed "$FIXTURE" "$FHOME" uninstall
+    check "uninstall の終了コード 0" [ "$RC" -eq 0 ]
+    check "uninstall はこのリポジトリだけを削除しようとする" [ "$(cat "$RM_LOG")" = "-rf|--|$FIXTURE" ]
+}
+
+# make_rm_stub: 引数を RM_LOG に記録する rm を RM_BIN に置く。clean が使う「rm -v」だけは
+# 本物を実行し、ほか（uninstall の rm -rf）は記録するだけで何も消さない
+RM_BIN=""
+RM_LOG=""
+make_rm_stub() {
+    new_tmp_dir; RM_BIN="$NEW_DIR"
+    new_tmp_dir; RM_LOG="$NEW_DIR/log"
+    : > "$RM_LOG"
+    {
+        printf '#!/bin/bash\nLOG=%q\nREAL=%q\n' "$RM_LOG" "$(command -v rm)"
+        cat <<'STUB'
+[ "$1" != -v ] || exec "$REAL" "$@"
+(IFS='|'; printf '%s\n' "$*" >> "$LOG")
+STUB
+    } > "$RM_BIN/rm"
+    chmod +x "$RM_BIN/rm"
+}
+
+# make_stubbed REPO HOME_DIR ARGS...: rm を記録用のものに替えて make を呼び、OUT と RC に入れる。
+# uninstall_is_safe は、make が拒否するパスでは確かめられないので、代わりに、対象が
+# テストの一時ディレクトリの中にあることと、rm が置き換わっていることを確かめる
+make_stubbed() {
+    local repo="$1" home="$2" dir phys; shift 2
+    RC=99; OUT="unsafe: 実行しなかった"
+    for dir in "$repo" ${home:+"$home"}; do
+        phys="$(unset CDPATH; cd -P "$dir" 2>/dev/null && pwd -P)" || return 0
+        case "$phys" in "$TEST_HOME"/?*) ;; *) return 0 ;; esac
+    done
+    [ "$(PATH="$RM_BIN:$PATH" bash -c 'command -v rm')" = "$RM_BIN/rm" ] || return 0
+    RC=0
+    OUT="$(PATH="$RM_BIN:$PATH" run_make "$repo" "$home" "$@" 2>&1)" || RC=$?
+}
+
+# snapshot DIR...: 一覧、ファイルの内容、リンク先を出力する
+snapshot() {
+    local dir
+    for dir in "$@"; do
+        (unset CDPATH; cd "$dir" && {
+            find . -exec ls -ld {} + | awk '{ print $1 }' | LC_ALL=C sort | uniq -c
+            list_tree .
+            find . -type f -exec cksum {} + | LC_ALL=C sort
+            find . -type l -exec readlink {} \; | LC_ALL=C sort
+        })
+    done
+}
+
+# rejected: 直前の make が、対応していないパスとして拒否した
+rejected() {
+    [ "$RC" -ne 0 ] && [ "$RC" -ne 99 ] && contains "$OUT" "対応していないパスです"
+}
+
+# expect_rejected LABEL REPO HOME_DIR DIR...: どのターゲットも拒否され、rm が呼ばれず、
+# DIR の中が変わらない
+expect_rejected() {
+    local label="$1" repo="$2" home="$3" before args bad=""; shift 3
+    before="$(snapshot "$@")"
+    make_rm_stub
+    make_stubbed "$repo" "$home" list-links
+    # HOME が空のときに拒否されなければ、deploy は / の直下に書き込む。ここで止める
+    if [ -z "$home" ] && ! rejected; then
+        ng "$label: 拒否されない。危険なので、ほかのターゲットは実行しない"
+        return
+    fi
+    for args in list-links doctor deploy "-i deploy" clean uninstall "-i uninstall" "-n uninstall"; do
+        # shellcheck disable=SC2086
+        make_stubbed "$repo" "$home" $args
+        rejected || bad="$bad [$args]"
+    done
+    check "$label: どのターゲットも拒否する（拒否しなかったもの:${bad:- 無し}）" [ -z "$bad" ]
+    check "$label: rm が呼ばれない" [ ! -s "$RM_LOG" ]
+    check "$label: 何も変わらない" [ "$before" = "$(snapshot "$@")" ]
+}
+
+unit33() {
+    e_header "D-19: 対応できない文字を含むパスを、レシピの前に拒否する"
+    local name shown plain repos homes
+    # 名前から引用符を除いた隣のディレクトリも用意する。別の場所として解釈されれば、変化が出る
+    # shellcheck disable=SC2016
+    for name in "a'b" "a'b'c" 'other"co"py' 'a`b' 'a$b' 'a\b' $'a\nb'; do
+        setup_fixture
+        shown="$(printf '%s' "$name" | tr '\n' '?')"
+        new_tmp_dir; repos="$NEW_DIR"
+        new_tmp_dir; homes="$NEW_DIR"
+        plain="$(printf '%s' "$name" | tr -d "'\"")"
+        cp -R "$FIXTURE" "$repos/$name" || { ng "作れない: $shown"; continue; }
+        [ "$plain" = "$name" ] || cp -R "$FIXTURE" "$repos/$plain"
+        mkdir "$repos/$name/.claude"
+        echo state > "$repos/$name/.claude/history"
+        expect_rejected "リポジトリ $shown" "$repos/$name" "$FHOME" "$repos" "$FHOME"
+
+        mkdir "$homes/$name" || { ng "作れない: $shown"; continue; }
+        [ "$plain" = "$name" ] || mkdir "$homes/$plain"
+        ln -s "$FIXTURE/claude" "$homes/$name/.claude"
+        expect_rejected "HOME $shown" "$FIXTURE" "$homes/$name" "$FIXTURE" "$homes"
+    done
+    setup_fixture
+    expect_rejected "HOME が空" "$FIXTURE" "" "$FIXTURE"
+
+    make_rm_stub
+    make_stubbed "$FIXTURE" "$FHOME" DOTPATH= print-dotpath
+    check "DOTPATH が空なら拒否する" rejected
+    make_stubbed "$FIXTURE" "$FHOME" HOME="/it's" print-dotpath
+    check "メッセージに変数の名前と値が出る" contains "$OUT" "HOME=[/it's]"
+    check "メッセージに見つかった文字が出る" contains "$OUT" "単一引用符"
+
+    # HOME の渡し方によらない（環境変数、MAKEFLAGS）。$ は、make が展開する前の値で判定する
+    # shellcheck disable=SC2016
+    for name in "/it's" '/a$b' '/a$(shell touch D19_MARKER)'; do
+        RC=0; OUT="$(env -i PATH="$PATH" HOME="$name" make -s -C "$FIXTURE" list-links 2>&1)" || RC=$?
+        check "環境変数の HOME でも拒否する: $name" rejected
+    done
+    check "HOME の中の関数が実行されない" is_absent "$FIXTURE/D19_MARKER"
+    RC=0
+    OUT="$(env -i PATH="$PATH" HOME="$FHOME" MAKEFLAGS="HOME=/it's" make -s -C "$FIXTURE" print-dotpath 2>&1)" || RC=$?
+    check "MAKEFLAGS の HOME でも拒否する" rejected
+}
+
+unit34() {
+    e_header "D-20: 拒否する文字のほかは、どの引用符でも同じに解釈される"
+    local name='!#%&()*+,-.:;<=>?@[]^_{|}~ x' links
+    new_tmp_dir; FIXTURE="$NEW_DIR/r$name"
+    new_tmp_dir; FHOME="$NEW_DIR/h$name"
+    if ! mkdir "$FHOME" || ! make_fixture "$FIXTURE"; then
+        ng "この名前の fixture を作れない: $name"
+        return
+    fi
+    make_target print-dotpath
+    check "print-dotpath が正しい" [ "$RC:$OUT" = "0:$FIXTURE" ]
+    make_target deploy
+    check "deploy の終了コード 0" [ "$RC" -eq 0 ]
+    check "list-links のとおりに張られる" deployed_except ""
+    links="$(find "$FHOME" -type l | wc -l)"
+    check "張られた数が list-links と同じ" \
+        [ "$links" -eq "$(run_make "$FIXTURE" "$FHOME" list-links | wc -l)" ]
+    make_rm_stub
+    make_stubbed "$FIXTURE" "$FHOME" uninstall
+    check "uninstall はこのリポジトリだけを削除しようとする" [ "$RC:$(cat "$RM_LOG")" = "0:-rf|--|$FIXTURE" ]
+    check "リンクはすべて消える" [ -z "$(find "$FHOME" -type l)" ]
+}
+
+unit35() {
+    e_header "D-21: uninstall は、確認したパスだけを削除する"
+    local repos log repo flag guarded
+    # 拒否の検査を外した写しで、引用符のために別の場所と解釈されるときも、確認と削除がずれない
+    setup_fixture
+    new_tmp_dir; log="$NEW_DIR/guard"
+    grep -v '^[$](call require_safe_path' "$FIXTURE/Makefile" > "$NEW_DIR/Makefile"
+    cp "$NEW_DIR/Makefile" "$FIXTURE/Makefile"
+    # shellcheck disable=SC2016
+    {
+        echo 'eval "$(declare -f uninstall_guard | sed "1s/uninstall_guard/real_guard/")"'
+        printf 'uninstall_guard() { printf "%%s\\n" "$2" >> %q; real_guard "$@"; }\n' "$log"
+    } >> "$FIXTURE/etc/lib/link.sh"
+    new_tmp_dir; repos="$NEW_DIR"
+    cp -R "$FIXTURE" "$repos/abc"
+    for repo in "$repos/abc" "$repos/a'b'c"; do
+        [ -d "$repo" ] || { cp -R "$FIXTURE" "$repo"; mkdir "$repo/.claude"; echo state > "$repo/.claude/history"; }
+        for flag in "" -i; do
+            : > "$log"
+            make_rm_stub
+            # shellcheck disable=SC2086
+            make_stubbed "$repo" "$FHOME" $flag uninstall
+            guarded="$(tail -n 1 "$log")"
+            check "make $flag uninstall: 確認を通ったパスだけを rm に渡す（${repo##*/}）" \
+                [ "$(cat "$RM_LOG")" = "-rf|--|${guarded:-確認が無い}" ]
+        done
+    done
+    make_rm_stub
+    make_stubbed "$repos/abc" "$FHOME" -n uninstall
+    check "make -n uninstall は rm を実行しない" [ "$RC:$(cat "$RM_LOG")" = "0:" ]
 }
 
 # 以下の番号（DH-NN）は docs/design/02a-claude-settings.md 4.1 節に対応する。
@@ -1335,6 +1522,9 @@ main() {
     unit30
     unit31
     unit32
+    unit33
+    unit34
+    unit35
     dh01
     dh02
     dh03

@@ -1,5 +1,42 @@
 DOTPATH    := $(realpath $(dir $(lastword $(MAKEFILE_LIST))))
 
+# レシピは DOTPATH と HOME を引用符で囲んで /bin/sh に渡す。引用符の中でも特別な意味を持つ
+# 文字があると、別のパスとして解釈され、uninstall が確認した場所と違う場所を削除しうる。
+# そこで、読み込みの段階で拒否する。$(error) は make -i でも make -n でも無視されない。
+# 空白、日本語、ほかの記号は、引用符の中でそのままの文字になるので拒否しない。
+#
+# 文字を変数に書くときの注意：
+# - $ は $$ と書く。
+# - 行末の \ は行の継続になるので、空の変数を後ろに置く。
+# - 改行は、空行 2 つの define で作る（最後の改行は値に含まれない）。
+# - 環境変数とコマンドラインの HOME は、参照するたびに中の $ が展開される。$(value) で、
+#   展開する前の値を調べる（$(HOME) では $ が消え、$(shell ...) なら実行される）。
+EMPTY     :=
+SQUOTE    := '
+DQUOTE    := "
+BACKQUOTE := `
+DOLLAR    := $$
+BACKSLASH := \$(EMPTY)
+define NEWLINE
+
+
+endef
+
+# unsafe_chars NAME: 変数 NAME の値に含まれる、対応していない文字の名前を並べる
+unsafe_chars = $(strip \
+	$(if $(findstring $(SQUOTE),$(value $(1))),単一引用符) \
+	$(if $(findstring $(DQUOTE),$(value $(1))),二重引用符) \
+	$(if $(findstring $(BACKQUOTE),$(value $(1))),バッククォート) \
+	$(if $(findstring $(DOLLAR),$(value $(1))),ドル記号) \
+	$(if $(findstring $(BACKSLASH),$(value $(1))),バックスラッシュ) \
+	$(if $(findstring $(NEWLINE),$(value $(1))),改行))
+
+# require_safe_path NAME: 変数 NAME の値が空か、対応していない文字を含めば、make を止める
+require_safe_path = $(if $(strip $(value $(1))),,$(error 対応していないパスです: $(1) が空です))$(if $(call unsafe_chars,$(1)),$(error 対応していないパスです: $(1)=[$(value $(1))] に、使えない文字（$(call unsafe_chars,$(1))）があります。単一引用符、二重引用符、バッククォート、ドル記号、バックスラッシュ、改行は使えません))
+
+$(call require_safe_path,DOTPATH)
+$(call require_safe_path,HOME)
+
 # make -j でも、ターゲットを 1 つずつ順に実行する。install: update deploy init は、
 # 依存を並べただけでは、並列実行のときに順序が保証されないためである。
 # このリポジトリに、並列に実行して意味のあるターゲットは無い。
@@ -229,7 +266,8 @@ clean:
 # $(MAKE) を含む行は make -n でも実行されるため、他のコマンドを同居させない。
 # 3 行目にも確認を置くのは、エラーを無視する make -i で起動されても削除しないため。
 # その場合も clean までは実行される（リンクは make deploy で戻せる）。
+# 確認した場所と削除する場所がずれないよう、3 行目は、確認に使った "$1" をそのまま rm に渡す。
 uninstall:
 	@bash -c '. "$$1/etc/lib/link.sh" && uninstall_guard "$$2" "$$1"' _ '$(DOTPATH)' '$(HOME)'
 	@$(MAKE) clean
-	@bash -c '. "$$1/etc/lib/link.sh" && uninstall_guard "$$2" "$$1"' _ '$(DOTPATH)' '$(HOME)' && rm -rf "$(DOTPATH)"
+	@bash -c '. "$$1/etc/lib/link.sh" && uninstall_guard "$$2" "$$1" && rm -rf -- "$$1"' _ '$(DOTPATH)' '$(HOME)'
