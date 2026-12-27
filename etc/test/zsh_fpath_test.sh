@@ -31,8 +31,7 @@ UNEXPORT="typeset +x FPATH"
 MISSING="colors: function definition file not found"
 
 TMP="$(mktemp -d "${TMPDIR:-/tmp}/zsh_fpath_test.XXXXXX")"
-cleanup() { rm -rf "${TMP:?}"; }
-trap cleanup EXIT
+trap 'rm -rf "${TMP:?}"' EXIT
 
 # 更新で消えた場所の代わり。作らない
 STALE="$TMP/Cellar/zsh/0.0.1/share/zsh/functions"
