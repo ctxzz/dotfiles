@@ -771,6 +771,13 @@ unit26() {
     fi
 }
 
+# add_doctor: fixture に、doctor とそれが読み込むファイルを写す
+add_doctor() {
+    mkdir "$FIXTURE/etc/test" || return 1
+    cp "$DOTPATH/etc/test/shellcheck_targets.sh" "$FIXTURE/etc/test/" || return 1
+    cp -R "$DOTPATH/etc/doctor" "$FIXTURE/etc/doctor"
+}
+
 # output_of FILE CMD...: CMD の標準出力、標準エラー、終了コードを FILE に書く。
 # doctor の集計に出る経過時間（(Ns)）は、実行のたびに変わるので伏せる
 output_of() {
@@ -785,12 +792,7 @@ unit27() {
     local dir name skills names=() markers="D5_MARKER D5_Q D5_DOLLAR D5_SQUOTE"
     setup_fixture
     new_tmp_dir; dir="$NEW_DIR"
-    if ! mkdir "$FIXTURE/etc/test" \
-        || ! cp "$DOTPATH/etc/test/shellcheck_targets.sh" "$FIXTURE/etc/test/" \
-        || ! cp -R "$DOTPATH/etc/doctor" "$FIXTURE/etc/doctor"; then
-        ng "doctor を写せない"
-        return
-    fi
+    add_doctor || { ng "doctor を写せない"; return; }
     skills="$(list_skills "$FIXTURE" | LC_ALL=C sort)"
     # 後の 2 つは空白を含まない。make に分割されず、名前がそのままレシピに入る
     # shellcheck disable=SC2016
@@ -949,9 +951,10 @@ unit32() {
     local target script args
     new_tmp_dir; FIXTURE="$NEW_DIR/re po"
     new_tmp_dir; FHOME="$NEW_DIR"
-    make_fixture "$FIXTURE" && mkdir "$FIXTURE/etc/test" \
-        && cp "$DOTPATH/etc/test/shellcheck_targets.sh" "$FIXTURE/etc/test/" \
-        && cp -R "$DOTPATH/etc/doctor" "$FIXTURE/etc/doctor" || { ng "fixture を作れない"; return; }
+    if ! make_fixture "$FIXTURE" || ! add_doctor; then
+        ng "fixture を作れない"
+        return
+    fi
     make_target list-links
     check "list-links の終了コード 0" [ "$RC" -eq 0 ]
     check "list-links のリンク元が正しい" contains "$OUT" "$FIXTURE/claude/skills/commit"$'\t'
