@@ -772,11 +772,12 @@ unit26() {
 }
 
 # fixture_output FILE TARGET...: fixture に対する make の標準出力、標準エラー、終了コードを
-# FILE に書く
+# FILE に書く。doctor の集計に出る経過時間（(Ns)）は、実行のたびに変わるので伏せる
 fixture_output() {
     local file="$1" rc=0; shift
     run_make "$FIXTURE" "$FHOME" "$@" > "$file" 2> "$file.err" || rc=$?
-    { echo "--- stderr"; cat "$file.err"; echo "--- rc=$rc"; } >> "$file"
+    { sed 's/([0-9][0-9]*s)$/(Ns)/' "$file"; echo "--- stderr"; cat "$file.err"; echo "--- rc=$rc"; } > "$file.all"
+    mv "$file.all" "$file"
 }
 
 unit27() {
@@ -784,7 +785,12 @@ unit27() {
     local dir name skills names=() markers="D5_MARKER D5_Q D5_DOLLAR D5_SQUOTE"
     setup_fixture
     new_tmp_dir; dir="$NEW_DIR"
-    cp -R "$DOTPATH/etc/doctor" "$FIXTURE/etc/doctor" || { ng "doctor を写せない"; return; }
+    if ! mkdir "$FIXTURE/etc/test" \
+        || ! cp "$DOTPATH/etc/test/shellcheck_targets.sh" "$FIXTURE/etc/test/" \
+        || ! cp -R "$DOTPATH/etc/doctor" "$FIXTURE/etc/doctor"; then
+        ng "doctor を写せない"
+        return
+    fi
     skills="$(list_skills "$FIXTURE" | LC_ALL=C sort)"
     # 後の 2 つは空白を含まない。make に分割されず、名前がそのままレシピに入る
     # shellcheck disable=SC2016
@@ -796,6 +802,7 @@ unit27() {
     make_target deploy
     check "前提: 作る前の deploy の終了コード 0" [ "$RC" -eq 0 ]
     fixture_output "$dir/doctor.before" doctor DOCTOR_ARGS="--only dotfiles --verbose"
+    check "前提: doctor がリンクを調べている" grep -q "リンク: [0-9]* 件すべて正常" "$dir/doctor.before"
     make_target clean
 
     for name in "${names[@]}"; do
