@@ -10,13 +10,20 @@ Auth (env): GEMINI_API_KEY (gemini) or OPENROUTER_API_KEY (openrouter).
 Backend: --backend, else $GEN_IMAGE_BACKEND, else whichever key is set.
 Models:  -m, else $GEMINI_IMAGE_MODEL / $OPENROUTER_IMAGE_MODEL, else sane defaults.
 Prints the saved file path on success.
+
+Output: refuses to write if anything already exists at the output path. With
+--overwrite it replaces a regular file, but never a symlink or anything else.
+This is checked before the API is called, and again when the image is saved.
 """
 import argparse
 import base64
+import contextlib
 import json
 import mimetypes
 import os
+import stat
 import sys
+import tempfile
 import urllib.error
 import urllib.request
 
@@ -46,12 +53,60 @@ def _need(var):
   return v
 
 
-def _save(out, b64):
-  with open(out, "wb") as f:
-    f.write(base64.b64decode(b64))
+def _check_out(out, overwrite):
+  """Exit unless out may be written. Return its lstat, or None if nothing is there."""
+  parent = os.path.dirname(out) or "."
+  if not os.path.basename(out):
+    sys.exit(f"error: output path has no file name: {out}")
+  if not os.path.isdir(parent):
+    sys.exit(f"error: output directory does not exist or is not a directory: {out}")
+  if not os.access(parent, os.W_OK | os.X_OK):
+    sys.exit(f"error: output directory is not writable: {out}")
+  try:
+    st = os.lstat(out)
+  except FileNotFoundError:
+    return None
+  except OSError as e:
+    sys.exit(f"error: cannot check output path {out}: {e.strerror}")
+  if stat.S_ISLNK(st.st_mode):
+    sys.exit(f"error: output path is a symlink, not writing to it: {out}")
+  if not stat.S_ISREG(st.st_mode):
+    sys.exit(f"error: output path exists and is not a regular file: {out}")
+  if not overwrite:
+    sys.exit(f"error: output file already exists: {out} (pass --overwrite to replace it)")
+  return st
 
 
-def gen_gemini(prompt, inputs, model, out):
+def _write(fd, data):
+  with os.fdopen(fd, "wb") as f:
+    f.write(data)
+
+
+def _save(out, b64, overwrite=False):
+  data = base64.b64decode(b64)
+  old = _check_out(out, overwrite)  # things may have changed during the API call
+  made = None  # the file we created and must remove on failure
+  try:
+    if old is None:
+      fd = os.open(out, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o666)
+      made = out
+      _write(fd, data)
+    else:
+      fd, made = tempfile.mkstemp(prefix=".gen_image-", dir=os.path.dirname(out) or ".")
+      _write(fd, data)
+      os.chmod(made, stat.S_IMODE(old.st_mode) & 0o777)
+      _check_out(out, overwrite)
+      os.replace(made, out)  # replaces the name itself, never a symlink's target
+    made = None
+  except OSError as e:
+    sys.exit(f"error: cannot write {out}: {e.strerror}")
+  finally:
+    if made is not None:
+      with contextlib.suppress(OSError):
+        os.unlink(made)
+
+
+def gen_gemini(prompt, inputs, model, out, overwrite=False):
   model = model or os.environ.get("GEMINI_IMAGE_MODEL", "gemini-2.5-flash-image")
   parts = [{"text": prompt}]
   for p in inputs:
@@ -66,12 +121,12 @@ def gen_gemini(prompt, inputs, model, out):
     for part in cand.get("content", {}).get("parts", []):
       inline = part.get("inlineData") or part.get("inline_data")
       if inline and inline.get("data"):
-        _save(out, inline["data"])
+        _save(out, inline["data"], overwrite)
         return out
   sys.exit("no image in response:\n" + json.dumps(payload)[:2000])
 
 
-def gen_openrouter(prompt, inputs, model, out):
+def gen_openrouter(prompt, inputs, model, out, overwrite=False):
   model = model or os.environ.get("OPENROUTER_IMAGE_MODEL", "google/gemini-2.5-flash-image")
   content = [{"type": "text", "text": prompt}]
   for p in inputs:
@@ -86,7 +141,7 @@ def gen_openrouter(prompt, inputs, model, out):
     for img in choice.get("message", {}).get("images", []) or []:
       url = (img.get("image_url") or {}).get("url", "")
       if url.startswith("data:"):
-        _save(out, url.split(",", 1)[1])
+        _save(out, url.split(",", 1)[1], overwrite)
         return out
   sys.exit("no image in response:\n" + json.dumps(payload)[:2000])
 
@@ -95,11 +150,16 @@ def main():
   ap = argparse.ArgumentParser(description="Generate or edit an image (Gemini / OpenRouter).")
   ap.add_argument("prompt")
   ap.add_argument("-o", "--out", default="generated.png")
+  ap.add_argument("--overwrite", action="store_true",
+                  help="replace the output file if it already exists (never a symlink)")
   ap.add_argument("-i", "--input", action="append", default=[],
                   help="input image to edit (repeatable)")
   ap.add_argument("--backend", choices=["gemini", "openrouter"])
   ap.add_argument("-m", "--model")
   a = ap.parse_args()
+
+  # Before the key and the paid API call.
+  _check_out(a.out, a.overwrite)
 
   backend = a.backend or os.environ.get("GEN_IMAGE_BACKEND") or (
     "gemini" if os.environ.get("GEMINI_API_KEY")
@@ -109,7 +169,7 @@ def main():
     sys.exit("error: set GEMINI_API_KEY or OPENROUTER_API_KEY (or pass --backend)")
 
   fn = gen_gemini if backend == "gemini" else gen_openrouter
-  print(fn(a.prompt, a.input, a.model, a.out))
+  print(fn(a.prompt, a.input, a.model, a.out, a.overwrite))
 
 
 if __name__ == "__main__":
