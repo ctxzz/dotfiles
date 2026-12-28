@@ -194,13 +194,14 @@ context_verify() {
         fi
     done 3< "$work/files" 4< "$work/ids" 5< "$work/hashes"
 
-    # リンク先。末尾の改行がコマンド置換で消えないよう、x を付けて比べる
+    # リンク先。末尾の改行がコマンド置換で消えないよう、x を付けて比べる。readlink に -n を
+    # 付けるのは、リンク先が改行で終わるときに、改行を足すかどうかが OS によって違うためである
     while IFS= read -r -d '' record; do
         id="${record%%"$tab"*}"
         path="${record#*"$tab"}"
         want="$(context_git "$repo" cat-file blob "$id" && echo x)"
-        target="$(readlink "$dir/$path" && echo x)"
-        if [ -z "$want" ] || [ "$target" != "${want%x}"$'\n'x ]; then
+        target="$(readlink -n "$dir/$path" && echo x)"
+        if [ -z "$want" ] || [ "$target" != "$want" ]; then
             context_mismatch "リンク先が違う" "$path"
             bad=1
         fi
