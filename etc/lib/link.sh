@@ -85,7 +85,7 @@ claude_hooks_state() {
 # 確かめられなかったことを、「無い」とはみなさない。検索の権限が無いディレクトリでは、
 # 中にあるものについて [ -e ] も [ -L ] も偽になるので、先に検索できることを確かめる。
 uninstall_guard() {
-    local home_dir="$1" repo="$2" entries
+    local home_dir="$1" repo="$2" state entries
     if [ ! -d "$home_dir" ] || [ ! -x "$home_dir" ]; then
         {
             echo "error: HOME（${home_dir}）を確認できないため、削除を中止します。"
@@ -100,7 +100,9 @@ uninstall_guard() {
         } >&2
         return 1
     fi
-    case "$(claude_home_state "$home_dir/.claude" "$repo")" in
+    # 失敗した場合は、出力が何であっても使わない（下の「*」で中止する）
+    state="$(claude_home_state "$home_dir/.claude" "$repo")" || state=""
+    case "$state" in
         dir|absent|outside) ;;
         inside)
             {
