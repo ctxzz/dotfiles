@@ -80,21 +80,23 @@ clear_keys()
 os.environ["OPENROUTER_API_KEY"] = "x"
 gi.gen_gemini = lambda *a: "GEMINI"
 gi.gen_openrouter = lambda *a: "OPENROUTER"
-sys.argv = ["gen_image.py", "prompt", "-o", "/tmp/x.png"]
-buf, old = io.StringIO(), sys.stdout
-sys.stdout = buf
-gi.main()
-sys.stdout = old
+buf = io.StringIO()
+with tempfile.TemporaryDirectory() as d, contextlib.redirect_stdout(buf):
+  sys.argv = ["gen_image.py", "prompt", "-o", f"{d}/x.png"]
+  gi.main()
 check("gen_image picks openrouter when only OR key set",
       buf.getvalue().strip() == "OPENROUTER")
 
 clear_keys()
-sys.argv = ["gen_image.py", "prompt"]
-try:
-  gi.main()
-  check("gen_image exits when no key/backend", False)
-except SystemExit:
-  check("gen_image exits when no key/backend", True)
+with tempfile.TemporaryDirectory() as d:
+  sys.argv = ["gen_image.py", "prompt", "-o", f"{d}/x.png"]
+  try:
+    gi.main()
+    reason = ""
+  except SystemExit as e:
+    reason = str(e.code)
+check("gen_image exits when no key/backend, because of the key",
+      reason.startswith("error: set GEMINI_API_KEY"))
 
 # --- describe_image: text extraction for both backends ---
 with tempfile.TemporaryDirectory() as d:
@@ -212,9 +214,10 @@ def make_fifo(path):
 def command(script, *args):
   """Run the script the way SKILL.md does, but without any API key."""
   env = {k: v for k, v in os.environ.items() if k == "PATH"}
-  return subprocess.run([sys.executable, "-I", script, *args], env=env, timeout=60,
-                        stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-                        stderr=subprocess.PIPE, universal_newlines=True)
+  with tempfile.TemporaryDirectory() as cwd:
+    return subprocess.run([sys.executable, "-I", script, *args], env=env, timeout=60,
+                          cwd=cwd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                          stderr=subprocess.PIPE, universal_newlines=True)
 
 
 # --- gen_image: where it writes ---
@@ -277,13 +280,15 @@ with tempfile.TemporaryDirectory() as d:
   os.chmod(f"{d}/locked", 0o700)
 
   # the default output name goes through the same check
+  put(f"{d}/generated.png", OLD)
   cwd = os.getcwd()
   os.chdir(d)
-  put("generated.png", OLD)
-  res = run_main(GEN, ["p"])
+  try:
+    res = run_main(GEN, ["p"])
+  finally:
+    os.chdir(cwd)
   check("output: the default name is checked too",
-        refused(res, "generated.png") and get("generated.png") == OLD)
-  os.chdir(cwd)
+        refused(res, "generated.png") and get(f"{d}/generated.png") == OLD)
 
 # permissions: like open() for a new file, unchanged for a replaced one
 with tempfile.TemporaryDirectory() as d:
@@ -423,6 +428,22 @@ def grow(path, size):
   os.truncate(path, size)  # sparse: takes no real space
 
 
+def device_stat(mod):
+  """Make every opened file look like a device (creating a real one needs root)."""
+  real = mod.os
+
+  class Os:
+    def __getattr__(self, attr):
+      return getattr(real, attr)
+
+    def fstat(self, fd):
+      st = list(real.fstat(fd))
+      st[stat.ST_MODE] = stat.S_IFCHR | 0o600
+      return real.stat_result(st)
+
+  mod.os = Os()
+
+
 LIMIT = 20 * 1000 * 1000
 for name, script in SCRIPTS.items():
   for backend in ("gemini", "openrouter"):
@@ -460,11 +481,13 @@ for name, script in SCRIPTS.items():
     bad["a missing file"] = f"{d}/missing.png"
     bad["a file over the size limit"] = f"{d}/big.png"
     grow(f"{d}/big.png", LIMIT + 1)
-    bad["a device"] = "/dev/null"
+    bad["a device"] = f"{d}/device.png"
+    put(bad["a device"], NEW)
     if make_fifo(f"{d}/fifo.png"):
       bad["a FIFO"] = f"{d}/fifo.png"
     for kind, path in bad.items():
-      res = run_main(script, in_args(name, d, path))
+      res = run_main(script, in_args(name, d, path),
+                     patch=device_stat if kind == "a device" else None)
       check(f"{name}: refuses {kind} without calling the API",
             refused(res, path) and REASONS.get(kind, "is not a PNG") in res.error)
     r = command(script, *in_args(name, d, bad["text"]))
