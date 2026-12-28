@@ -14,18 +14,25 @@ Prints the saved file path on success.
 Output: refuses to write if anything already exists at the output path. With
 --overwrite it replaces a regular file, but never a symlink or anything else.
 This is checked before the API is called, and again when the image is saved.
+
+Input: only regular files up to 20 MB that start like a PNG, JPEG, GIF, WebP or
+HEIC image are sent; this is checked before the API is called. Only the first
+bytes are looked at, so other data appended to an image is not noticed. The check
+is there to stop a file that is not an image from being sent by mistake.
 """
 import argparse
 import base64
 import contextlib
 import json
-import mimetypes
 import os
 import stat
 import sys
 import tempfile
 import urllib.error
 import urllib.request
+
+MAX_IMAGE_BYTES = 20 * 1000 * 1000
+HEIF_BRANDS = (b"heic", b"heix", b"hevc", b"hevx", b"mif1", b"msf1", b"heif")
 
 
 def _post(url, headers, body):
@@ -41,9 +48,49 @@ def _post(url, headers, body):
     sys.exit(f"network error: {e.reason}")
 
 
+def _image_mime(head):
+  """MIME type from the first bytes of a file, or None if it is not a known image."""
+  if head.startswith(b"\x89PNG\r\n\x1a\n"):
+    return "image/png"
+  if head.startswith(b"\xff\xd8\xff"):
+    return "image/jpeg"
+  if head.startswith((b"GIF87a", b"GIF89a")):
+    return "image/gif"
+  if head[:4] == b"RIFF" and head[8:12] == b"WEBP":
+    return "image/webp"
+  if head[4:8] == b"ftyp" and head[8:12] in HEIF_BRANDS:
+    return "image/heif" if head[8:12] == b"heif" else "image/heic"
+  return None
+
+
+# Keep this and the parts it uses identical in gen_image.py and describe_image.py:
+# python3 -I cannot import a module from the script's own directory.
 def _read_b64(path):
-  with open(path, "rb") as f:
-    return base64.b64encode(f.read()).decode(), (mimetypes.guess_type(path)[0] or "image/png")
+  """Return (base64 data, MIME type) of an image file; exit if it is anything else."""
+  try:
+    # O_NONBLOCK: do not hang on a FIFO. Everything below uses this one descriptor.
+    fd = os.open(path, os.O_RDONLY | os.O_NONBLOCK | os.O_NOCTTY)
+    try:
+      st = os.fstat(fd)
+      if not stat.S_ISREG(st.st_mode):
+        sys.exit(f"error: input is not a regular file: {path}")
+      size, data = st.st_size, b""
+      if size <= MAX_IMAGE_BYTES:
+        with os.fdopen(fd, "rb", closefd=False) as f:
+          data = f.read(MAX_IMAGE_BYTES + 1)
+        size = len(data)
+    finally:
+      os.close(fd)
+  except OSError as e:
+    sys.exit(f"error: cannot read input {path}: {e.strerror}")
+  if size > MAX_IMAGE_BYTES:
+    sys.exit(f"error: input is larger than {MAX_IMAGE_BYTES // 1000000} MB: {path}")
+  if not data:
+    sys.exit(f"error: input is empty: {path}")
+  mime = _image_mime(data[:12])
+  if mime is None:
+    sys.exit(f"error: input is not a PNG, JPEG, GIF, WebP or HEIC image: {path}")
+  return base64.b64encode(data).decode(), mime
 
 
 def _need(var):
@@ -106,11 +153,10 @@ def _save(out, b64, overwrite=False):
         os.unlink(made)
 
 
-def gen_gemini(prompt, inputs, model, out, overwrite=False):
+def gen_gemini(prompt, images, model, out, overwrite=False):
   model = model or os.environ.get("GEMINI_IMAGE_MODEL", "gemini-2.5-flash-image")
   parts = [{"text": prompt}]
-  for p in inputs:
-    data, mime = _read_b64(p)
+  for data, mime in images:
     parts.append({"inline_data": {"mime_type": mime, "data": data}})
   payload = _post(
     f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent",
@@ -126,11 +172,10 @@ def gen_gemini(prompt, inputs, model, out, overwrite=False):
   sys.exit("no image in response:\n" + json.dumps(payload)[:2000])
 
 
-def gen_openrouter(prompt, inputs, model, out, overwrite=False):
+def gen_openrouter(prompt, images, model, out, overwrite=False):
   model = model or os.environ.get("OPENROUTER_IMAGE_MODEL", "google/gemini-2.5-flash-image")
   content = [{"type": "text", "text": prompt}]
-  for p in inputs:
-    data, mime = _read_b64(p)
+  for data, mime in images:
     content.append({"type": "image_url", "image_url": {"url": f"data:{mime};base64,{data}"}})
   payload = _post(
     "https://openrouter.ai/api/v1/chat/completions",
@@ -160,6 +205,7 @@ def main():
 
   # Before the key and the paid API call.
   _check_out(a.out, a.overwrite)
+  images = [_read_b64(p) for p in a.input]
 
   backend = a.backend or os.environ.get("GEN_IMAGE_BACKEND") or (
     "gemini" if os.environ.get("GEMINI_API_KEY")
@@ -169,7 +215,7 @@ def main():
     sys.exit("error: set GEMINI_API_KEY or OPENROUTER_API_KEY (or pass --backend)")
 
   fn = gen_gemini if backend == "gemini" else gen_openrouter
-  print(fn(a.prompt, a.input, a.model, a.out, a.overwrite))
+  print(fn(a.prompt, images, a.model, a.out, a.overwrite))
 
 
 if __name__ == "__main__":

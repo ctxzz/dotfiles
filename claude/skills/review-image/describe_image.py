@@ -9,15 +9,23 @@ Usage:
 Auth (env): GEMINI_API_KEY (gemini) or OPENROUTER_API_KEY (openrouter).
 Backend: --backend, else $IMAGE_LLM_BACKEND, else whichever key is set.
 Prints the model's text answer to stdout.
+
+Input: only regular files up to 20 MB that start like a PNG, JPEG, GIF, WebP or
+HEIC image are sent; this is checked before the API is called. Only the first
+bytes are looked at, so other data appended to an image is not noticed. The check
+is there to stop a file that is not an image from being sent by mistake.
 """
 import argparse
 import base64
 import json
-import mimetypes
 import os
+import stat
 import sys
 import urllib.error
 import urllib.request
+
+MAX_IMAGE_BYTES = 20 * 1000 * 1000
+HEIF_BRANDS = (b"heic", b"heix", b"hevc", b"hevx", b"mif1", b"msf1", b"heif")
 
 DEFAULT_PROMPT = ("Describe this image in detail: key elements, any text, "
                   "layout, style, and anything notable or unusual.")
@@ -36,9 +44,49 @@ def _post(url, headers, body):
     sys.exit(f"network error: {e.reason}")
 
 
+def _image_mime(head):
+  """MIME type from the first bytes of a file, or None if it is not a known image."""
+  if head.startswith(b"\x89PNG\r\n\x1a\n"):
+    return "image/png"
+  if head.startswith(b"\xff\xd8\xff"):
+    return "image/jpeg"
+  if head.startswith((b"GIF87a", b"GIF89a")):
+    return "image/gif"
+  if head[:4] == b"RIFF" and head[8:12] == b"WEBP":
+    return "image/webp"
+  if head[4:8] == b"ftyp" and head[8:12] in HEIF_BRANDS:
+    return "image/heif" if head[8:12] == b"heif" else "image/heic"
+  return None
+
+
+# Keep this and the parts it uses identical in gen_image.py and describe_image.py:
+# python3 -I cannot import a module from the script's own directory.
 def _read_b64(path):
-  with open(path, "rb") as f:
-    return base64.b64encode(f.read()).decode(), (mimetypes.guess_type(path)[0] or "image/png")
+  """Return (base64 data, MIME type) of an image file; exit if it is anything else."""
+  try:
+    # O_NONBLOCK: do not hang on a FIFO. Everything below uses this one descriptor.
+    fd = os.open(path, os.O_RDONLY | os.O_NONBLOCK | os.O_NOCTTY)
+    try:
+      st = os.fstat(fd)
+      if not stat.S_ISREG(st.st_mode):
+        sys.exit(f"error: input is not a regular file: {path}")
+      size, data = st.st_size, b""
+      if size <= MAX_IMAGE_BYTES:
+        with os.fdopen(fd, "rb", closefd=False) as f:
+          data = f.read(MAX_IMAGE_BYTES + 1)
+        size = len(data)
+    finally:
+      os.close(fd)
+  except OSError as e:
+    sys.exit(f"error: cannot read input {path}: {e.strerror}")
+  if size > MAX_IMAGE_BYTES:
+    sys.exit(f"error: input is larger than {MAX_IMAGE_BYTES // 1000000} MB: {path}")
+  if not data:
+    sys.exit(f"error: input is empty: {path}")
+  mime = _image_mime(data[:12])
+  if mime is None:
+    sys.exit(f"error: input is not a PNG, JPEG, GIF, WebP or HEIC image: {path}")
+  return base64.b64encode(data).decode(), mime
 
 
 def _need(var):
@@ -48,9 +96,9 @@ def _need(var):
   return v
 
 
-def gemini(path, prompt, model):
+def gemini(image, prompt, model):
   model = model or os.environ.get("GEMINI_VISION_MODEL", "gemini-2.5-flash")
-  data, mime = _read_b64(path)
+  data, mime = image
   payload = _post(
     f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent",
     {"x-goog-api-key": _need("GEMINI_API_KEY")},
@@ -64,9 +112,9 @@ def gemini(path, prompt, model):
   return "\n".join(out) or json.dumps(payload)[:2000]
 
 
-def openrouter(path, prompt, model):
+def openrouter(image, prompt, model):
   model = model or os.environ.get("OPENROUTER_VISION_MODEL", "google/gemini-2.5-flash")
-  data, mime = _read_b64(path)
+  data, mime = image
   payload = _post(
     "https://openrouter.ai/api/v1/chat/completions",
     {"Authorization": f"Bearer {_need('OPENROUTER_API_KEY')}"},
@@ -85,6 +133,8 @@ def main():
   ap.add_argument("-m", "--model")
   a = ap.parse_args()
 
+  image = _read_b64(a.image)  # before the key and the paid API call
+
   backend = a.backend or os.environ.get("IMAGE_LLM_BACKEND") or (
     "gemini" if os.environ.get("GEMINI_API_KEY")
     else "openrouter" if os.environ.get("OPENROUTER_API_KEY")
@@ -93,7 +143,7 @@ def main():
     sys.exit("error: set GEMINI_API_KEY or OPENROUTER_API_KEY (or pass --backend)")
 
   fn = gemini if backend == "gemini" else openrouter
-  print(fn(a.image, a.prompt, a.model))
+  print(fn(image, a.prompt, a.model))
 
 
 if __name__ == "__main__":

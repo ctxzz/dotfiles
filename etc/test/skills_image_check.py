@@ -4,13 +4,14 @@
 Loads gen_image.py / describe_image.py by path (their dirs contain a hyphen so
 they are not importable as packages), stubs out the HTTP layer (`_post`), and
 checks response parsing, the missing-key guard, backend auto-selection, and
-which files the scripts write. Everything happens in temporary directories.
+which files the scripts read and write. Everything happens in temporary directories.
 Exits non-zero if any check fails.
 """
 import base64
 import contextlib
 import errno
 import importlib.util
+import inspect
 import io
 import os
 import signal
@@ -99,17 +100,17 @@ except SystemExit:
 with tempfile.TemporaryDirectory() as d:
   img = f"{d}/in.png"
   with open(img, "wb") as f:
-    f.write(b"\x89PNGdata")
+    f.write(base64.b64decode(PNG))
   clear_keys()
   os.environ["GEMINI_API_KEY"] = "x"
   di._post = lambda *a, **k: {
     "candidates": [{"content": {"parts": [{"text": "hello"}]}}]}
-  check("describe_image.gemini returns text", di.gemini(img, "p", None) == "hello")
+  check("describe_image.gemini returns text", di.gemini(di._read_b64(img), "p", None) == "hello")
 
   os.environ["OPENROUTER_API_KEY"] = "x"
   di._post = lambda *a, **k: {"choices": [{"message": {"content": "world"}}]}
   check("describe_image.openrouter returns text",
-        di.openrouter(img, "p", None) == "world")
+        di.openrouter(di._read_b64(img), "p", None) == "world")
 
 # --- helpers for running main() ---
 GEN = f"{ROOT}/claude/skills/gen-image/gen_image.py"
@@ -363,6 +364,146 @@ with tempfile.TemporaryDirectory() as d:
   res = run_main(GEN, ["p", "-o", f"{d}/out.png"], patch=fail_write)
   check("output: no partial new file is left when the write fails",
         refused(res, f"{d}/out.png", posts=1) and tree(d) == {})
+
+# --- both scripts: which files they read ---
+def ftyp(brand):
+  return b"\0\0\0\x18ftyp" + brand + b"\0\0\0\0"
+
+
+IMAGES = {
+  "PNG": (b"\x89PNG\r\n\x1a\nx", "image/png"),
+  "JPEG": (b"\xff\xd8\xff\xe0x", "image/jpeg"),
+  "GIF87a": (b"GIF87ax", "image/gif"),
+  "GIF89a": (b"GIF89ax", "image/gif"),
+  "WebP": (b"RIFF\x10\0\0\0WEBPVP8 ", "image/webp"),
+  "heif": (ftyp(b"heif"), "image/heif"),
+}
+for brand in ("heic", "heix", "hevc", "hevx", "mif1", "msf1"):
+  IMAGES[brand] = (ftyp(brand.encode()), "image/heic")
+
+NOT_IMAGES = {
+  "text": b"SECRET=value\n",
+  "a truncated PNG signature": b"\x89PNG\r\n",
+  "RIFF that is not WebP": b"RIFF\x10\0\0\0WAVEfmt ",
+  "a video with an ftyp box": ftyp(b"isom"),
+  "an image signature after the first byte": b" \x89PNG\r\n\x1a\n",
+}
+SCRIPTS = {"gen_image": GEN, "describe_image": DESCRIBE}
+
+
+def in_args(name, d, *inputs):
+  if name == "describe_image":
+    return list(inputs)
+  return ["p", "-o", f"{d}/new-output.png"] + [x for i in inputs for x in ("-i", i)]
+
+
+def sent(body):
+  """The (mime, bytes) pairs in a request body of either backend."""
+  if "contents" in body:
+    parts = [p["inline_data"] for p in body["contents"][0]["parts"] if "inline_data" in p]
+    return [(p["mime_type"], base64.b64decode(p["data"])) for p in parts]
+  urls = [c["image_url"]["url"] for c in body["messages"][0]["content"] if "image_url" in c]
+  return [(u[len("data:"):u.index(";")], base64.b64decode(u.split(",", 1)[1])) for u in urls]
+
+
+def grow(path, size):
+  put(path, IMAGES["PNG"][0])
+  os.truncate(path, size)  # sparse: takes no real space
+
+
+LIMIT = 20 * 1000 * 1000
+for name, script in SCRIPTS.items():
+  for backend in ("gemini", "openrouter"):
+    with tempfile.TemporaryDirectory() as d:
+      for kind, (data, mime) in IMAGES.items():
+        path = f"{d}/{kind}.txt"  # the name must not matter
+        put(path, data)
+        res = run_main(script, in_args(name, d, path), backend=backend)
+        check(f"{name} {backend}: sends {kind} as {mime} whatever the file name",
+              res.error is None and [sent(b) for b in res.posts] == [[(mime, data)]])
+        if os.path.exists(f"{d}/new-output.png"):
+          os.unlink(f"{d}/new-output.png")
+
+  with tempfile.TemporaryDirectory() as d:
+    good = f"{d}/good.png"
+    put(good, NEW)
+    os.symlink("good.png", f"{d}/link")
+    res = run_main(script, in_args(name, d, f"{d}/link"))
+    check(f"{name}: follows a link to an image",
+          res.error is None and sent(res.posts[0]) == [("image/png", NEW)])
+
+  with tempfile.TemporaryDirectory() as d:
+    bad = {}
+    for kind, data in NOT_IMAGES.items():
+      bad[kind] = f"{d}/{kind}.png"
+      put(bad[kind], data)
+    bad["an empty file"] = f"{d}/empty.png"
+    put(bad["an empty file"], b"")
+    bad["a directory"] = f"{d}/dir.png"
+    os.mkdir(bad["a directory"])
+    bad["a link to a file that is not an image"] = f"{d}/link.png"
+    os.symlink("text.png", f"{d}/link.png")
+    bad["a broken link"] = f"{d}/broken.png"
+    os.symlink("nowhere", f"{d}/broken.png")
+    bad["a missing file"] = f"{d}/missing.png"
+    bad["a file over the size limit"] = f"{d}/big.png"
+    grow(f"{d}/big.png", LIMIT + 1)
+    bad["a device"] = "/dev/null"
+    if make_fifo(f"{d}/fifo.png"):
+      bad["a FIFO"] = f"{d}/fifo.png"
+    for kind, path in bad.items():
+      res = run_main(script, in_args(name, d, path))
+      check(f"{name}: refuses {kind} without calling the API", refused(res, path))
+    r = command(script, *in_args(name, d, bad["text"]))
+    check(f"command: {name} reports a bad input before the missing key",
+          r.returncode != 0 and bad["text"] in r.stderr and "API_KEY" not in r.stderr
+          and "SECRET" not in r.stderr and r.stdout == "")
+
+  with tempfile.TemporaryDirectory() as d:
+    grow(f"{d}/max.png", LIMIT)
+    res = run_main(script, in_args(name, d, f"{d}/max.png"))
+    check(f"{name}: accepts a file of exactly the size limit",
+          res.error is None and len(sent(res.posts[0])[0][1]) == LIMIT)
+
+    # a file that grows after its size was checked
+    def small_stat(mod):
+      real = mod.os
+
+      class Os:
+        def __getattr__(self, attr):
+          return getattr(real, attr)
+
+        def fstat(self, fd):
+          st = list(real.fstat(fd))
+          st[stat.ST_SIZE] = 10
+          return real.stat_result(st)
+
+      mod.os = Os()
+
+    if os.path.exists(f"{d}/new-output.png"):
+      os.unlink(f"{d}/new-output.png")
+    grow(f"{d}/max.png", LIMIT + 1)
+    res = run_main(script, in_args(name, d, f"{d}/max.png"), patch=small_stat)
+    check(f"{name}: stops reading at the size limit", refused(res, f"{d}/max.png"))
+
+with tempfile.TemporaryDirectory() as d:
+  put(f"{d}/good.png", NEW)
+  put(f"{d}/bad.png", b"text")
+  for order in (["good", "bad"], ["bad", "good"]):
+    res = run_main(GEN, in_args("gen_image", d, *(f"{d}/{n}.png" for n in order)))
+    check(f"gen_image: one bad input out of two stops everything ({order[0]} first)",
+          refused(res, f"{d}/bad.png"))
+  res = run_main(GEN, in_args("gen_image", d, f"{d}/good.png", f"{d}/good.png"))
+  check("gen_image: two good inputs are both sent",
+        res.error is None and sent(res.posts[0]) == [("image/png", NEW)] * 2)
+
+# python3 -I cannot import a shared module, so both files carry the same code
+gi, di = load(GEN, "gen_image"), load(DESCRIBE, "describe_image")
+for fn in ("_image_mime", "_read_b64"):
+  check(f"both scripts have the same {fn}",
+        inspect.getsource(getattr(gi, fn)) == inspect.getsource(getattr(di, fn)))
+for const in ("MAX_IMAGE_BYTES", "HEIF_BRANDS"):
+  check(f"both scripts have the same {const}", getattr(gi, const) == getattr(di, const))
 
 # as a command, without a key: the reason is the output path, not the key
 with tempfile.TemporaryDirectory() as d:

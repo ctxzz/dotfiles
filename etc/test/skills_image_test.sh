@@ -26,9 +26,29 @@ unit1() {
     fi
 }
 
+# macOS に付属の Python（古い版）でも動くことを確かめる。Command Line Tools が無いと、
+# /usr/bin/python3 は導入を促す画面を出すので、入っている場合だけ実行する
+unit2() {
+    [ "$(uname)" = Darwin ] || return 0
+    e_header "画像スキルのスモークテスト（/usr/bin/python3）"
+
+    if ! xcode-select -p >/dev/null 2>&1; then
+        test_skip "画像スキル（/usr/bin/python3）" "Command Line Tools がありません"
+        return 0
+    fi
+    /usr/bin/python3 --version
+    if DOTPATH="$DOTPATH" PYTHONDONTWRITEBYTECODE=1 /usr/bin/python3 "$DOTPATH/etc/test/skills_image_check.py"; then
+        e_success "/usr/bin/python3 でも、画像スキルのスモークテストが成功しました"
+    else
+        e_failure "/usr/bin/python3 で、画像スキルのスモークテストが失敗しました"
+        ERR=1
+    fi
+}
+
 # テストの実行
 main() {
     unit1
+    unit2
 
     if [ "$ERR" -eq 0 ]; then
         e_success "すべての画像スキルテストが成功しました"
