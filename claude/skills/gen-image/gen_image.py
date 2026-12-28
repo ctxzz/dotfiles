@@ -19,7 +19,7 @@ appeared there since, or another file in place of the one to replace, is left al
 A very short gap remains between the last check and the replacement (or the removal
 of an unfinished file); a file put there in that gap is replaced (or removed).
 
-Input: only regular files up to 20 MB that start like a PNG, JPEG, GIF, WebP or
+Input: only regular files up to 20 MB (in total) that start like a PNG, JPEG, GIF, WebP or
 HEIC image are sent; this is checked before the API is called. HEIC means the major
 brands heic and heix, as in iPhone photos; other HEIF files (mif1, avif, ...) are
 refused. Only the first bytes are looked at, so other data appended to an image is
@@ -72,8 +72,11 @@ def _image_mime(head):
 
 # Keep this and the parts it uses identical in gen_image.py and describe_image.py:
 # python3 -I cannot import a module from the script's own directory.
-def _read_b64(path):
-  """Return (base64 data, MIME type) of an image file; exit if it is anything else."""
+def _read_b64(path, limit=MAX_IMAGE_BYTES):
+  """Return (base64 data, MIME type, size) of an image file; exit if it is anything else.
+
+  limit is what is left of MAX_IMAGE_BYTES when there are several inputs.
+  """
   try:
     # O_NONBLOCK: do not hang on a FIFO. Everything below uses this one descriptor.
     fd = os.open(path, os.O_RDONLY | os.O_NONBLOCK | os.O_NOCTTY)
@@ -82,22 +85,23 @@ def _read_b64(path):
       if not stat.S_ISREG(st.st_mode):
         sys.exit(f"error: input is not a regular file: {path}")
       size, data = st.st_size, b""
-      if size <= MAX_IMAGE_BYTES:
+      if size <= limit:
         with os.fdopen(fd, "rb", closefd=False) as f:
-          data = f.read(MAX_IMAGE_BYTES + 1)
+          data = f.read(limit + 1)
         size = len(data)
     finally:
       os.close(fd)
   except OSError as e:
     sys.exit(f"error: cannot read input {path}: {e.strerror}")
-  if size > MAX_IMAGE_BYTES:
-    sys.exit(f"error: input is larger than {MAX_IMAGE_BYTES // 1000000} MB: {path}")
+  if size > limit:
+    what = "input is" if limit == MAX_IMAGE_BYTES else "inputs are, in total,"
+    sys.exit(f"error: {what} larger than {MAX_IMAGE_BYTES // 1000000} MB: {path}")
   if not data:
     sys.exit(f"error: input is empty: {path}")
   mime = _image_mime(data[:12])
   if mime is None:
     sys.exit(f"error: input is not a PNG, JPEG, GIF, WebP or HEIC image: {path}")
-  return base64.b64encode(data).decode(), mime
+  return base64.b64encode(data).decode(), mime, size
 
 
 def _need(var):
@@ -325,7 +329,11 @@ def main():
   # Before the key and the paid API call.
   target = _check_out(a.out, a.overwrite)
   try:
-    images = [_read_b64(p) for p in a.input]
+    images, left = [], MAX_IMAGE_BYTES  # the limit is for all inputs together
+    for path in a.input:
+      data, mime, size = _read_b64(path, left)
+      images.append((data, mime))
+      left -= size
 
     backend = a.backend or os.environ.get("GEN_IMAGE_BACKEND") or (
       "gemini" if os.environ.get("GEMINI_API_KEY")

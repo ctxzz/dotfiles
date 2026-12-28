@@ -111,12 +111,12 @@ with tempfile.TemporaryDirectory() as d:
   os.environ["GEMINI_API_KEY"] = "x"
   di._post = lambda *a, **k: {
     "candidates": [{"content": {"parts": [{"text": "hello"}]}}]}
-  check("describe_image.gemini returns text", di.gemini(di._read_b64(img), "p", None) == "hello")
+  check("describe_image.gemini returns text", di.gemini(di._read_b64(img)[:2], "p", None) == "hello")
 
   os.environ["OPENROUTER_API_KEY"] = "x"
   di._post = lambda *a, **k: {"choices": [{"message": {"content": "world"}}]}
   check("describe_image.openrouter returns text",
-        di.openrouter(di._read_b64(img), "p", None) == "world")
+        di.openrouter(di._read_b64(img)[:2], "p", None) == "world")
 
 # --- helpers for running main() ---
 GEN = f"{ROOT}/claude/skills/gen-image/gen_image.py"
@@ -705,6 +705,45 @@ def device_stat(mod):
   mod.os = Os()
 
 
+def record_reads(reads, claim=None):
+  """Record the arguments of every read of an input; let fstat claim another size."""
+  def patch(mod):
+    real = mod.os
+
+    class File:
+      def __init__(self, f):
+        self.f = f
+
+      def __enter__(self):
+        return self
+
+      def __exit__(self, *_):
+        self.f.close()
+
+      def __getattr__(self, attr):
+        return getattr(self.f, attr)
+
+      def read(self, *args):
+        reads.append(args)
+        return self.f.read(*args)
+
+    def fdopen(*args, **kw):
+      return File(real.fdopen(*args, **kw))
+
+    def read(fd, *args):
+      reads.append(args)
+      return real.read(fd, *args)
+
+    def fstat(fd):
+      st = list(real.fstat(fd))
+      if claim is not None:
+        st[stat.ST_SIZE] = claim
+      return real.stat_result(st)
+
+    patch_os(fdopen=fdopen, read=read, fstat=fstat)(mod)
+  return patch
+
+
 LIMIT = 20 * 1000 * 1000
 for name, script in SCRIPTS.items():
   for backend in ("gemini", "openrouter"):
@@ -751,6 +790,8 @@ for name, script in SCRIPTS.items():
                      patch=device_stat if kind == "a device" else None)
       check(f"{name}: refuses {kind} without calling the API",
             refused(res, path) and REASONS.get(kind, "is not a PNG") in res.error)
+      if os.path.exists(f"{d}/new-output.png"):  # one failure must not cause the next
+        os.unlink(f"{d}/new-output.png")
     r = command(script, *in_args(name, d, bad["text"]))
     check(f"command: {name} reports a bad input before the missing key",
           r.returncode != 0 and bad["text"] in r.stderr and "API_KEY" not in r.stderr
@@ -762,26 +803,18 @@ for name, script in SCRIPTS.items():
     check(f"{name}: accepts a file of exactly the size limit",
           res.error is None and len(sent(res.posts[0])[0][1]) == LIMIT)
 
-    # a file that grows after its size was checked
-    def small_stat(mod):
-      real = mod.os
-
-      class Os:
-        def __getattr__(self, attr):
-          return getattr(real, attr)
-
-        def fstat(self, fd):
-          st = list(real.fstat(fd))
-          st[stat.ST_SIZE] = 10
-          return real.stat_result(st)
-
-      mod.os = Os()
-
     if os.path.exists(f"{d}/new-output.png"):
       os.unlink(f"{d}/new-output.png")
     grow(f"{d}/max.png", LIMIT + 1)
-    res = run_main(script, in_args(name, d, f"{d}/max.png"), patch=small_stat)
-    check(f"{name}: stops reading at the size limit", refused(res, f"{d}/max.png"))
+    reads = []
+    res = run_main(script, in_args(name, d, f"{d}/max.png"), patch=record_reads(reads))
+    check(f"{name}: does not read a file over the size limit at all",
+          refused(res, f"{d}/max.png") and reads == [])
+    # a file that grows after its size was checked
+    res = run_main(script, in_args(name, d, f"{d}/max.png"),
+                   patch=record_reads(reads, claim=10))
+    check(f"{name}: stops reading at the size limit",
+          refused(res, f"{d}/max.png") and reads == [(LIMIT + 1,)])
 
 with tempfile.TemporaryDirectory() as d:
   put(f"{d}/good.png", NEW)
@@ -793,6 +826,29 @@ with tempfile.TemporaryDirectory() as d:
   res = run_main(GEN, in_args("gen_image", d, f"{d}/good.png", f"{d}/good.png"))
   check("gen_image: two good inputs are both sent",
         res.error is None and sent(res.posts[0]) == [("image/png", NEW)] * 2)
+
+# several inputs share one limit
+with tempfile.TemporaryDirectory() as d:
+  grow(f"{d}/a.png", LIMIT - 100)
+  grow(f"{d}/b.png", 100)
+  grow(f"{d}/c.png", 101)
+  put(f"{d}/tiny.png", NEW)
+  res = run_main(GEN, in_args("gen_image", d, f"{d}/a.png", f"{d}/b.png"))
+  check("gen_image: inputs of exactly the limit in total are sent",
+        res.error is None and [len(b) for _, b in sent(res.posts[0])] == [LIMIT - 100, 100])
+  os.unlink(f"{d}/new-output.png")
+  reads = []
+  res = run_main(GEN, in_args("gen_image", d, f"{d}/a.png", f"{d}/c.png", f"{d}/tiny.png"),
+                 patch=record_reads(reads))
+  check("gen_image: inputs over the limit in total stop everything",
+        refused(res, f"{d}/c.png") and "in total" in res.error)
+  check("gen_image: reading stops at the input that exceeds the total",
+        reads == [(LIMIT + 1,)])
+  reads = []
+  res = run_main(GEN, in_args("gen_image", d, f"{d}/a.png", f"{d}/c.png"),
+                 patch=record_reads(reads, claim=10))
+  check("gen_image: what is read is limited by the rest of the total",
+        refused(res, f"{d}/c.png") and reads == [(LIMIT + 1,), (101,)])
 
 # python3 -I cannot import a shared module, so both files carry the same code
 gi, di = load(GEN, "gen_image"), load(DESCRIBE, "describe_image")
