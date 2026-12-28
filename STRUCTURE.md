@@ -74,6 +74,9 @@ etc/test/
 ├── claude_hook_test.sh     # Claude Code の hook（claude/hooks/、settings.json の hooks）のテスト
 ├── claude_settings_test.sh # claude/settings.json の権限規則と sandbox の静的な検査
 ├── claude_migration_test.sh # README の ~/.claude 移行スクリプトのテスト（一時 HOME と fixture を使用）
+├── container_context.sh    # コンテナのイメージに写すファイルを、コミット済みの内容から用意して照合する（source して使う）
+├── container_context_test.sh # 上記と run_container.sh のテスト（使い捨てのリポジトリと podman のスタブを使用）
+├── run_container.sh        # Podman のコンテナで make test を実行（make test-container）
 ├── deploy_helpers.sh       # deploy / clean / uninstall のテストの補助関数（run_make、fixture、安全確認）
 ├── deploy_test.sh          # deploy / clean / uninstall のテスト（一時 HOME と fixture を使用）
 ├── doctor_test.sh          # make doctor / make list-links のテスト（一時 HOME とスタブを使用）

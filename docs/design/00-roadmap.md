@@ -113,11 +113,12 @@ Actions は SHA 固定、権限は `contents: read`、Dependabot が Actions と
 | T-4 | 中 | 【解消済み：`03b-test-runner.md`】ShellCheck の出力に `warning` という文字列があると、error が同時に出ていても失敗にならない | `etc/test/shellcheck_test.sh` 53–60 行目 |
 | T-5 | 中 | 【解消済み：`03b-test-runner.md`】OS 別テストの多くは実行環境の診断であり、リポジトリのテストではない。`brew doctor` や `brew list` を実行するものもある | `etc/test/osx/init_brew_test.sh`、`etc/test/linux/linux_install_test.sh` の `unit4` 以降、`etc/test/win/win_mise_test.sh` |
 | T-6 | 低 | 【解消済み：`03b-test-runner.md`】テストがリポジトリのファイルを変更しうる | `etc/test/osx/init_bundle_test.sh` の `chmod +x` |
-| T-7 | 低 | `.dockerignore` の `*.env` が `claude/ai.env` を除外するため、コンテナ内の `deploy_test.sh` `unit4` はリンク元なしで失敗すると推定される（未検証） | `.dockerignore`、`etc/test/deploy_test.sh` 104–107 行目 |
+| T-7 | 低 | 【解消済み：`03c-integration-tests.md` 3.2 節】`.dockerignore` が、`make deploy` のリンク元である `.gitconfig` と `claude/ai.env` を除いていた。`make deploy` はリンク元が無くても成功するため、コンテナの中に壊れたリンクが 2 件でき、`make doctor` が失敗する状態だった。あわせて、`.dockerignore` に書いていない、追跡していないファイルがイメージに入ることも解消した | `.dockerignore`、`etc/test/run_container.sh`。`.dockerignore` は変えず、写すものをコミット済みの内容に限った |
 | T-8 | 低 | 【解消済み：`03b-test-runner.md`】集計の「テストケース数」は `grep` による関数定義の数であり、実行数ではない | `etc/test/test.sh` 98 行目 |
 | T-9 | 低 | doctor の CLD-02 は、検証コマンド自体の失敗（実行できない python3、読み取り権限なし、settings.json がディレクトリ）を JSON の構文エラーとして報告する | `etc/doctor/checks/80_claude.sh`。Codex の再レビューで確認 |
 | T-10 | 中 | 【解消済み：`03b-test-runner.md`】`make HOME=<パス> test` のように起動すると、`doctor_test.sh` の中の make が、一時 `HOME` ではなく指定されたパスにリンクを作る | `etc/test/doctor_test.sh` の `make deploy` と `make list-links` が `MAKEFLAGS` を引き継ぐ。PR #66 のレビュー対応中に確認 |
 | T-11 | 中 | 【解消済み：`03b-test-runner.md`】`/tmp/ws_test_$$` のような決まった名前の一時ディレクトリを使い、終了時に `rm -rf` する。同じ名前のディレクトリが実行前からあると、それを使って削除してしまう | `etc/test/osx/init_workspace_test.sh` の `unit3` から `unit5` |
+| T-12 | 低 | 【未対応】`make test-container-full` を `OS=` なしで実行すると、`--init` が OS の名前として扱われ、「不明な OS 指定」で止まる（PR #81 の作業中に判明） | `Makefile` が `$(OS) --init` を渡し、`etc/test/run_container.sh` が 1 つ目の引数を OS とみなす |
 
 ### 2.2 セットアップの冪等性と更新
 
@@ -148,6 +149,7 @@ Actions は SHA 固定、権限は `contents: read`、Dependabot が Actions と
 | D-8 | 高 | 【解消済み：`03a-deploy-targets.md` 10.6 節】リポジトリの場所や `HOME` に引用符などを含むと、`make uninstall` の保護の確認と削除が別のパスを指す。保護をすり抜けたり、別のディレクトリを削除の対象にしたりする（PR #79 の Codex のレビューで判明） | `Makefile` の `uninstall` が、確認では単一引用符、削除では二重引用符でパスを囲む |
 | D-9 | 高 | 【解消済み：`03a-deploy-targets.md` 10.8 節】`HOME` に検索の権限が無いと、`~/.claude` がリポジトリ内を指していても、`make uninstall` がリポジトリの削除に進む（PR #79 の Codex の再レビューで判明） | `etc/lib/link.sh` の `uninstall_guard` が、確かめられないことを、存在しないことと同じに扱う |
 | D-10 | 低 | 【未対応：既知の制約。`03a-deploy-targets.md` 10.7 節】`~/.config` など、`HOME` より下のディレクトリに検索の権限が無いと、`make clean` がその中のリンクを無いとみなして成功する。`make uninstall` のあとに壊れたリンクが残るが、Claude Code の状態の保護はすり抜けない | `Makefile` の `unlink_own` が `[ -L ]` で有無を調べる |
+| D-11 | 低 | 【未対応】`make deploy` は、`DOTFILES`、`CLAUDE_FILES`、`nvim` のリンク元が無くても、リンク先の無いリンクを作って成功する（T-7 の調査で判明）。コンテナに写すファイルについては、`etc/test/container_context.sh` がリンク元の有無を確かめる。`make deploy` の動作は変えていない | `Makefile` の `link` が、リンク元の有無を調べない（skill と hook のスクリプトは調べる） |
 
 ### 2.4 セキュリティ
 
@@ -342,7 +344,7 @@ flowchart TD
 | PR-6 | Phase 2a-2。`permissions` の整理（`make` と `git` の許可を列挙型にし、破壊的な操作を ask へ）。sandbox との役割分担を文書化 | 中 | S-2、S-5 |
 | PR-7 | Phase 5a-1。`make init` から `brew update` `brew upgrade` を外し、明示的な更新ターゲットを新設。Brewfile のバックアップを廃止。macOS の初期化は PR #70（`05a-init-upgrade.md` の PR-A1）、更新ターゲットは PR #71（同 PR-A2。I-7 も解消）、Linux は PR #72（同 PR-B）、実機での確認で見つかった問題の修正は PR #73 | 中 | I-1、I-3、I-6、I-7、I-9、I-10 |
 | PR-8 | Phase 5a-2。`make update` の修正（現在のブランチを対象にし、submodule は記録済みコミットに合わせる）。PR #69（`05a-init-upgrade.md` の PR-C） | 小 | I-2、I-4 |
-| PR-9 | Phase 3b。コンテナでの冪等性テスト（init を 2 回実行して差分なし）、Neovim のヘッドレス起動、zsh の起動スモークテスト。CI で Ubuntu コンテナだけを定期実行 | 中 | Phase 3.2、3.3、3.5 |
+| PR-9 | Phase 3b。コンテナでの冪等性テスト（init を 2 回実行して差分なし）、Neovim のヘッドレス起動、zsh の起動スモークテスト。CI で Ubuntu コンテナだけを定期実行。PR-9A（イメージに写すファイルをコミット済みの内容に限る）と PR-9B（統合テスト）に分ける（`03c-integration-tests.md`） | 中 | T-7（PR-9A）、Phase 3.2、3.3、3.5（PR-9B） |
 | PR-10 | Phase 5b。外部スクリプトの取得元をバージョン固定し、可能なものはチェックサムを検証。ツールごとの管理主体の表を作成。fzf などの重複を解消 | 中 | S-3、S-4、R-1 |
 | PR-11 | Phase 4。計測スクリプトと計測結果。目標値を超える場合のみ最適化 | 小〜中 | R-2 |
 | PR-12 | Phase 6。README、`STRUCTURE.md` の全面更新、トラブルシューティング、デッドコードの削除 | 中 | X-1、X-3、R-3、R-4 |
@@ -448,6 +450,8 @@ flowchart TD
 - 更新の前後に `make doctor` を実行する手順を README に書く。
 
 ### Phase 3b 冪等性と起動の統合テスト
+
+状態：PR-9A（イメージに写すファイルを、コミット済みの内容に限る）を実装した。PR-9B（統合テスト）は未着手。設計は `03c-integration-tests.md` にあり、次の概要と違う点は、設計書を優先する。
 
 - コンテナで `make deploy && make init` を 2 回実行し、2 回目の前後で `$HOME` とリポジトリに差分がないことを確認する。
 - Neovim は `nvim --headless` で起動し、エラーメッセージの有無を `v:errmsg` と終了コードで判定する。
