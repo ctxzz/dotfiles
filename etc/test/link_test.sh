@@ -304,6 +304,10 @@ unit13() {
         if [ "$case" = unknown-state ]; then
             # shellcheck disable=SC2329
             msg="$(claude_home_state() { :; }; uninstall_guard "$home" "$TMP/repo" 2>&1 >/dev/null)" || rc=$?
+        elif [ "$case" = failed-state ]; then
+            # shellcheck disable=SC2329
+            msg="$(claude_home_state() { echo outside; return 1; }
+                uninstall_guard "$home" "$TMP/repo" 2>&1 >/dev/null)" || rc=$?
         else
             msg="$(uninstall_guard "$home" "$TMP/repo" 2>&1 >/dev/null)" || rc=$?
         fi
@@ -324,6 +328,7 @@ home-empty HOME（
 repo-0600 リポジトリ（
 repo-0000 リポジトリ（
 unknown-state 確認できません
+failed-state 確認できません
 CASES
 }
 
