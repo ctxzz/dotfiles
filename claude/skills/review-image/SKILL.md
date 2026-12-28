@@ -45,9 +45,11 @@ Quoting does not limit which files are read. So, every time:
   the image file, and the question.
 
 The script sends only PNG, JPEG, GIF, WebP and HEIC files of at most 20 MB, and stops
-with an error before it calls the API for anything else. It looks at the first bytes,
-not at the file name, so it cannot tell whether an image is private or has other data
-appended. This is a backup for the steps above, not a replacement for them.
+with an error before it calls the API for anything else. HEIC means still images like
+iPhone photos (major brand `heic` or `heix`); other HEIF files, such as AVIF or the
+brand `mif1`, are refused. It looks at the first bytes, not at the file name, so it
+cannot tell whether an image is private or has other data appended. This is a backup
+for the steps above, not a replacement for them.
 
 ```bash
 op run --env-file="$HOME/.claude/ai.env" -- python3 -I "$HOME/.claude/skills/review-image/describe_image.py" '<image.png>' -p 'Critique this UI'\''s accessibility and visual hierarchy'
