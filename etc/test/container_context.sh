@@ -66,15 +66,17 @@ context_prepare() {
     if base="$(context_physical_dir "$CONTEXT_BASE")"; then
         CONTEXT_BASE="$base"
         CONTEXT_DIR="$base/context"
-        # make list-links などが写すものを変えることもあるので、ほかの処理がすべて終わってから
-        # もう一度照合する。そのあとに行うのは .dockerignore の削除だけである
+        # make list-links などが写すものを変えることもあるので、ほかのコマンドの実行がすべて
+        # 終わってから、もう一度照合する。そのあとに行うのは、.dockerignore の削除と、保存した
+        # 一覧による検査だけである。リンク元は、.dockerignore を消した最後の状態で検査する
         if mkdir "$CONTEXT_DIR" "$base/work" \
             && context_expand "$repo" "$CONTEXT_COMMIT" "$CONTEXT_DIR" "$base/work" \
             && context_verify "$repo" "$CONTEXT_COMMIT" "$CONTEXT_DIR" "$base/work" \
-            && context_check_links "$CONTEXT_DIR" "$base/work" \
+            && context_list_links "$CONTEXT_DIR" "$base/work" \
             && context_describe "$repo" \
             && context_verify "$repo" "$CONTEXT_COMMIT" "$CONTEXT_DIR" "$base/work" \
-            && context_drop_ignore "$CONTEXT_DIR" "$base/work"; then
+            && context_drop_ignore "$CONTEXT_DIR" "$base/work" \
+            && context_check_links "$CONTEXT_DIR" "$base/work"; then
             return 0
         fi
     fi
@@ -320,10 +322,10 @@ context_check_file() {
     return 1
 }
 
-# context_check_links DIR WORK: make deploy のリンク元が、DIR の中にすべてあることを確かめる。
-# make deploy は、リンク元が無くても成功するためである。一覧は DIR の Makefile から取る
-context_check_links() {
-    local dir="$1" work="$2" tab=$'\t' line kind src rest real bad=0
+# context_list_links DIR WORK: make deploy のリンクの一覧を、DIR の Makefile から取り、
+# WORK/list-links に保存する
+context_list_links() {
+    local dir="$1" work="$2"
     dir="$(context_physical_dir "$dir")" || return 1
     context_check_file "$dir" Makefile || return 1
     # 環境変数（MAKEFLAGS など）と、利用者の HOME を引き継がない
@@ -335,6 +337,18 @@ context_check_links() {
     fi
     if [ ! -s "$work/list-links" ]; then
         context_error "make list-links の出力が空です"
+        return 1
+    fi
+}
+
+# context_check_links DIR WORK: context_list_links が保存した一覧を使って、make deploy の
+# リンク元が、DIR の中にすべてあることを確かめる。make deploy は、リンク元が無くても成功する
+# ためである。写すものを変えないよう、make は実行しない
+context_check_links() {
+    local dir="$1" work="$2" tab=$'\t' line kind src rest real bad=0
+    dir="$(context_physical_dir "$dir")" || return 1
+    if [ ! -s "$work/list-links" ]; then
+        context_error "リンクの一覧がありません"
         return 1
     fi
     while IFS= read -r line || [ -n "$line" ]; do

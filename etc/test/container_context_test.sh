@@ -125,6 +125,9 @@ rejected() {
     context_cleanup
 }
 
+# list_and_check DIR WORK: 展開を通さずに、リンクの一覧の取得とリンク元の確認だけを行う
+list_and_check() { context_list_links "$1" "$2" && context_check_links "$1" "$2"; }
+
 # make_stub NAME BODY: 本物の NAME の前に BODY を実行するスタブを、STUB_BIN に置く。
 # BODY の中では、本物を "$REAL" で呼べる
 STUB_BIN=""
@@ -410,7 +413,7 @@ cc10() {
         # 外を指すリンクを展開しない tar があるので、展開を通さずに、リンク元の確認だけでも調べる
         new_tmp_dir
         RC=0
-        OUT="$(context_check_links "$REPO" "$NEW_DIR" 2>&1)" || RC=$?
+        OUT="$(list_and_check "$REPO" "$NEW_DIR" 2>&1)" || RC=$?
         check "リンク元の確認が失敗する（$target）" [ "$RC" -ne 0 ]
         check "実体が外にあると伝える" contains "$OUT" "リンク元の実体が外にある: .zshrc"
         g add -A; g commit -q -m 'outside link'
@@ -422,7 +425,7 @@ cc10() {
     rm "$REPO/.zshrc"; ln -s claude/../plain.txt "$REPO/.zshrc"
     new_tmp_dir
     RC=0
-    OUT="$(context_check_links "$REPO" "$NEW_DIR" 2>&1)" || RC=$?
+    OUT="$(list_and_check "$REPO" "$NEW_DIR" 2>&1)" || RC=$?
     check ".. を含むリンクでも、実体が中にあれば成功する" [ "$RC" -eq 0 ]
     rm "$REPO/.zshrc"; ln -s plain.txt "$REPO/.zshrc"
     g add -A; g commit -q -m 'inside link'
@@ -473,7 +476,7 @@ cc12() {
     e_header "CC-12: このリポジトリの make deploy のリンク元がすべてある"
     new_tmp_dir
     RC=0
-    OUT="$(context_check_links "$DOTPATH" "$NEW_DIR" 2>&1)" || RC=$?
+    OUT="$(list_and_check "$DOTPATH" "$NEW_DIR" 2>&1)" || RC=$?
     check "リンク元の確認が成功する" [ "$RC" -eq 0 ]
 
     e_header "CC-12: このリポジトリの HEAD"
@@ -575,7 +578,7 @@ cc14() {
 links_check() {
     new_tmp_dir
     RC=0
-    OUT="$(context_check_links "$REPO" "$NEW_DIR" 2>&1)" || RC=$?
+    OUT="$(list_and_check "$REPO" "$NEW_DIR" 2>&1)" || RC=$?
 }
 
 cc15() {
@@ -623,6 +626,24 @@ cc16() {
         GIT_NAMESPACE=other GIT_DEFAULT_HASH=sha256 GIT_CONFIG=/nonexistent GIT_LITERAL_PATHSPECS=1 \
         bash "$0" cc09 2>&1)" || RC=$?
     check "CC-09 が成功する" [ "$RC" -eq 0 ]
+}
+
+cc17() {
+    local link
+    for link in .dockerignore intermediate; do
+        e_header "CC-17: .dockerignore を消すと切れるリンク元があれば止まる（.zshrc -> ${link}）"
+        new_repo
+        ln -s .dockerignore "$REPO/intermediate"
+        rm "$REPO/.zshrc"; ln -s "$link" "$REPO/.zshrc"
+        g add -A; g commit -q -m 'link to .dockerignore'
+        check "消す前は切れていない" [ -e "$REPO/.zshrc" ]
+        rejected .zshrc
+        run_container
+        check "run_container.sh が失敗する" [ "$RC" -ne 0 ]
+        check "問題のあるリンク元が出る" contains "$OUT" "リンク元が無いか、たどれない: .zshrc"
+        check "podman build を呼ばない" not called build
+        check "一時ディレクトリが残らない" no_leftover
+    done
 }
 
 # run_container [ARGS...]: podman をスタブに替えて REPO の run_container.sh を実行する。
@@ -770,7 +791,7 @@ main() {
 
     # 引数があれば、その名前の検査だけを実行する
     [ "$#" -gt 0 ] || set -- cc01 cc02 cc03 cc04 cc05 cc06 cc07 cc08 cc09 cc10 cc11 cc12 \
-        cc13 cc14 cc15 cc16 rc01 rc02 rc03 rc04
+        cc13 cc14 cc15 cc16 cc17 rc01 rc02 rc03 rc04
     for name in "$@"; do
         "$name"
     done
