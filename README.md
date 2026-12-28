@@ -228,6 +228,15 @@ zsh -lc 'env | grep "^FPATH="'
 - Checks whose prerequisites are missing are counted and listed as skipped, not
   as passed. With `CI=true`, a missing ShellCheck, zsh or python3 is a failure.
 - `make lint-fix` applies ShellCheck's auto-fixes (modifies files).
+- `make test-container` runs `make deploy` and `make test` in a Podman container
+  (`OS=ubuntu`, `fedora`, `arch`, `macos` or `windows`; default `ubuntu`).
+  `make test-container-full OS=ubuntu` also runs `make init` while building the image.
+  Both use the network (base image and packages).
+  - They test the **committed** contents of `HEAD`. Uncommitted changes and untracked
+    files are not included; commit first to test them. The commit is printed, with a
+    warning and a count if the working tree has such changes.
+  - They need a Git checkout. The build stops if the exported files differ from the
+    commit, for example because of `export-ignore` or a filter in `.git/info/attributes`.
 
 ### Doctor
 
