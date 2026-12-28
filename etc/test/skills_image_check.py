@@ -344,6 +344,19 @@ def wrap_write(before=None, after=None, fail=False):
   return patch
 
 
+def patch_os(**changes):
+  """Patch the script's os module; everything not in changes is the real one."""
+  def patch(mod):
+    real = mod.os
+
+    class Os:
+      def __getattr__(self, name):
+        return changes[name] if name in changes else getattr(real, name)
+
+    mod.os = Os()
+  return patch
+
+
 def temp_files(d):
   return [p for p in tree(d) if os.path.basename(p).startswith(".gen_image-")]
 
@@ -417,6 +430,51 @@ with tempfile.TemporaryDirectory() as d:
         refused(res, f"{d}/out.png", posts=1) and get(f"{d}/out.png") == THEIRS)
   check("output: the file to replace is kept open, so its number is not reused",
         held == [True])
+
+# a file that cannot be kept open could be swapped unnoticed: refused before the API call
+def recreate_in(d):
+  def recreate():
+    os.unlink(f"{d}/out.png")
+    put(f"{d}/out.png", THEIRS)
+  return recreate
+
+
+for mode in (0o000, 0o200):
+  with tempfile.TemporaryDirectory() as d:
+    put(f"{d}/out.png", OLD)
+    os.chmod(f"{d}/out.png", mode)
+    if os.access(f"{d}/out.png", os.R_OK):
+      print(f"skip output with mode {mode:04o}: this user can read it anyway")
+      continue
+    res = run_main(GEN, ["p", "-o", f"{d}/out.png", "--overwrite"],
+                   during_post=recreate_in(d))
+    check(f"output: a file with mode {mode:04o} is refused without calling the API",
+          refused(res, f"{d}/out.png") and "cannot be read" in res.error)
+    kept = stat.S_IMODE(os.stat(f"{d}/out.png").st_mode)
+    os.chmod(f"{d}/out.png", 0o600)
+    check(f"output: a file with mode {mode:04o} is left as it was",
+          kept == mode and get(f"{d}/out.png") == OLD)
+
+
+def unreadable_output(mod):
+  """The same without real permissions, so that it is also checked as root."""
+  real = mod.os
+
+  def fake_open(path, flags, *args, **kw):
+    if path == "out.png" and not flags & real.O_CREAT:
+      raise PermissionError(errno.EACCES, "Permission denied")
+    return real.open(path, flags, *args, **kw)
+
+  patch_os(open=fake_open, supports_dir_fd=real.supports_dir_fd | {fake_open})(mod)
+
+
+with tempfile.TemporaryDirectory() as d:
+  put(f"{d}/out.png", OLD)
+  res = run_main(GEN, ["p", "-o", f"{d}/out.png", "--overwrite"],
+                 during_post=recreate_in(d), patch=unreadable_output)
+  check("output: a file that cannot be opened is refused without calling the API",
+        refused(res, f"{d}/out.png") and "cannot be read" in res.error
+        and get(f"{d}/out.png") == OLD)
 
 with tempfile.TemporaryDirectory() as d:
   put(f"{d}/out.png", OLD)
@@ -544,19 +602,6 @@ with tempfile.TemporaryDirectory() as d:
 
 
 # failures while writing
-def patch_os(**changes):
-  """Patch the script's os module; everything not in changes is the real one."""
-  def patch(mod):
-    real = mod.os
-
-    class Os:
-      def __getattr__(self, name):
-        return changes[name] if name in changes else getattr(real, name)
-
-    mod.os = Os()
-  return patch
-
-
 def failing_replace(*a, **k):
   raise OSError(errno.EIO, "replace failed")
 

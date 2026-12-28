@@ -179,12 +179,14 @@ def _inspect(target, overwrite):
       sys.exit(f"error: output path exists and is not a regular file: {out}")
     if not overwrite:
       sys.exit(f"error: output file already exists: {out} (pass --overwrite to replace it)")
-    # A file that may be replaced but not read is only compared by its numbers.
-    with contextlib.suppress(PermissionError):
+    try:
       target.old_fd = os.open(target.name, os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW,
                               dir_fd=target.parent)
-      if not _same_file(st, os.fstat(target.old_fd)):
-        sys.exit(f"error: output path is changing, not writing to it: {out}")
+    except PermissionError:
+      # Without old_fd another file could take its inode number during the API call.
+      sys.exit(f"error: output file cannot be read, so it cannot be replaced safely: {out}")
+    if not _same_file(st, os.fstat(target.old_fd)):
+      sys.exit(f"error: output path is changing, not writing to it: {out}")
     target.old = st
   except OSError as e:
     sys.exit(f"error: cannot check output path {out}: {e.strerror}")
