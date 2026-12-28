@@ -12,18 +12,23 @@ export ERR
 #
 # -- END
 
+# run_check PYTHON LABEL: skills_image_check.py を PYTHON で実行する（DOTPATH を環境変数で受け取る）
+run_check() {
+    export DOTPATH
+    if PYTHONDONTWRITEBYTECODE=1 "$1" "$DOTPATH/etc/test/skills_image_check.py"; then
+        e_success "$2が成功しました"
+    else
+        e_failure "$2が失敗しました"
+        ERR=1
+    fi
+}
+
 # 画像スキル（gen-image / review-image）のスモークテスト
 unit1() {
     e_header "画像スキルのスモークテスト"
 
     test_require python3 "画像スキルのスモークテスト" || return 0
-
-    if DOTPATH="$DOTPATH" PYTHONDONTWRITEBYTECODE=1 python3 "$DOTPATH/etc/test/skills_image_check.py"; then
-        e_success "画像スキルのスモークテストが成功しました"
-    else
-        e_failure "画像スキルのスモークテストが失敗しました"
-        ERR=1
-    fi
+    run_check python3 "画像スキルのスモークテスト"
 }
 
 # macOS に付属の Python（古い版）でも動くことを確かめる。Command Line Tools が無いと、
@@ -37,12 +42,7 @@ unit2() {
         return 0
     fi
     /usr/bin/python3 --version
-    if DOTPATH="$DOTPATH" PYTHONDONTWRITEBYTECODE=1 /usr/bin/python3 "$DOTPATH/etc/test/skills_image_check.py"; then
-        e_success "/usr/bin/python3 でも、画像スキルのスモークテストが成功しました"
-    else
-        e_failure "/usr/bin/python3 で、画像スキルのスモークテストが失敗しました"
-        ERR=1
-    fi
+    run_check /usr/bin/python3 "画像スキルのスモークテスト（/usr/bin/python3）"
 }
 
 # テストの実行
