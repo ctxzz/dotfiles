@@ -82,7 +82,8 @@ Quoting does not limit which files are read or written. So, every time:
 The script also checks, before it calls the API, and stops with an error. This is a
 backup for the steps above, not a replacement for them:
 - Output: it does not write to a path where something already exists. `--overwrite`
-  lets it replace a regular file, but never a symlink. It does not create directories.
+  lets it replace a regular file that the user can read, but never a symlink. It does
+  not create directories.
 - Input: it sends only PNG, JPEG, GIF, WebP and HEIC files, of at most 20 MB in total.
   HEIC means still images like iPhone photos (major brand `heic` or `heix`); other HEIF
   files, such as AVIF or the brand `mif1`, are refused. It looks at the first bytes, not

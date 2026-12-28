@@ -16,6 +16,7 @@ Output: refuses to write if anything already exists at the output path. With
 This is checked before the API is called. The image is then saved in the directory
 that was checked, and only if the output path is still as it was: something that has
 appeared there since, or another file in place of the one to replace, is left alone.
+A file that cannot be read is not replaced, because it cannot be watched for that.
 A very short gap remains between the last check and the replacement (or the removal
 of an unfinished file); a file put there in that gap is replaced (or removed).
 
