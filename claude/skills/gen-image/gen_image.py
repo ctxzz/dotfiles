@@ -307,7 +307,9 @@ def gen_openrouter(prompt, images, model, target):
 
 
 def main():
-  ap = argparse.ArgumentParser(description="Generate or edit an image (Gemini / OpenRouter).")
+  # No abbreviations: --overwrite must be written out in full.
+  ap = argparse.ArgumentParser(description="Generate or edit an image (Gemini / OpenRouter).",
+                               allow_abbrev=False)
   ap.add_argument("prompt")
   ap.add_argument("-o", "--out", default="generated.png")
   ap.add_argument("--overwrite", action="store_true",

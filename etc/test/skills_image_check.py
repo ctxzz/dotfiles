@@ -799,6 +799,19 @@ for fn in ("_image_mime", "_read_b64"):
 for const in ("MAX_IMAGE_BYTES", "HEIF_BRANDS"):
   check(f"both scripts have the same {const}", getattr(gi, const) == getattr(di, const))
 
+# abbreviated options: --overwrite must be spelled out
+with tempfile.TemporaryDirectory() as d:
+  put(f"{d}/out.png", OLD)
+  for option in ("--ov", "--over", "--overwrit"):
+    res = run_main(GEN, ["p", "-o", f"{d}/out.png", option])
+    check(f"gen_image: {option} is not taken for --overwrite",
+          res.error == "2" and f"unrecognized arguments: {option}" in res.err
+          and res.posts == [] and tree(d) == {"out.png": (stat.S_IFREG, OLD)})
+  put(f"{d}/in.png", NEW)
+  res = run_main(DESCRIBE, [f"{d}/in.png", "--prom", "p"])
+  check("describe_image: --prom is not taken for --prompt",
+        res.error == "2" and "unrecognized arguments: --prom" in res.err and res.posts == [])
+
 # as a command, without a key: the reason is the output path, not the key
 with tempfile.TemporaryDirectory() as d:
   put(f"{d}/out.png", OLD)

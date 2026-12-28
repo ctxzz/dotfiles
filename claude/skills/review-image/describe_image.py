@@ -126,7 +126,8 @@ def openrouter(image, prompt, model):
 
 
 def main():
-  ap = argparse.ArgumentParser(description="Describe an image with an LLM (Gemini / OpenRouter).")
+  ap = argparse.ArgumentParser(description="Describe an image with an LLM (Gemini / OpenRouter).",
+                               allow_abbrev=False)
   ap.add_argument("image")
   ap.add_argument("-p", "--prompt", default=DEFAULT_PROMPT)
   ap.add_argument("--backend", choices=["gemini", "openrouter"])
