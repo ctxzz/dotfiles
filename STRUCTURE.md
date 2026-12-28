@@ -85,7 +85,7 @@ etc/test/
 ├── mise_config_test.sh     # mise 設定のリンク・旧設定からの移行テスト（etc/lib/mise.sh）
 ├── fixtures/               # テスト用の固定データ（mise の旧設定など）
 ├── skills_image_test.sh    # 画像スキルのスモークテスト（skills_image_check.py を実行）
-├── skills_image_check.py   # gen-image / review-image のネットワーク不要テスト
+├── skills_image_check.py   # gen-image / review-image のネットワーク不要テスト（応答の読み方、読み書きするファイルの検査）
 ├── redirect_test.sh        # dot.omata.meリダイレクトテスト
 ├── runner_test.sh          # テストランナー（test.sh）とスキップの記録のテスト
 ├── shellcheck_judge_test.sh # ShellCheck の判定（shellcheck_lib.sh）のテスト
