@@ -31,13 +31,12 @@ cleanup_context_test() {
 }
 trap cleanup_context_test EXIT
 
-# 利用者の HOME と Git の設定から切り離す
+# 利用者の HOME と Git の設定から切り離す。Git の環境変数は、名前を列挙せずにすべて消す
+unset "${!GIT_@}" XDG_CONFIG_HOME
 export HOME="$TEST_HOME/home"
 mkdir "$HOME"
 export GIT_CONFIG_GLOBAL="$HOME/gitconfig" GIT_CONFIG_SYSTEM=/dev/null GIT_CONFIG_NOSYSTEM=1
 : > "$GIT_CONFIG_GLOBAL"
-unset XDG_CONFIG_HOME GIT_CONFIG_PARAMETERS GIT_CONFIG_COUNT GIT_TEMPLATE_DIR GIT_ATTR_SOURCE
-unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_OBJECT_DIRECTORY GIT_COMMON_DIR GIT_CEILING_DIRECTORIES
 
 # 準備したものが残っていないことを、このディレクトリの中身で確かめる
 CTX_TMP="$TEST_HOME/context tmp"
@@ -336,6 +335,7 @@ cc08() {
     RC=0
     OUT="$(context_describe "$REPO")" || RC=$?
     check "確定したコミットを表示する" contains "$OUT" "$(g rev-parse --short "$first") first commit"
+    check "HEAD が動いたことを警告する" contains "$OUT" "HEAD が動きました"
     finish
 }
 
@@ -488,6 +488,143 @@ cc12() {
     finish
 }
 
+# add_to_list_links CMD: make list-links が、CMD も実行するようにしてコミットする
+add_to_list_links() {
+    printf '\nlist-links: extra-output\nextra-output:\n\t@%s\n' "$1" >> "$REPO/Makefile"
+    g commit -q -a -m 'list-links with a side effect'
+}
+
+cc13() {
+    e_header "CC-13: make list-links が、写すものを変えたら止まる"
+    local name command reason
+    while IFS='|' read -r name command reason; do
+        new_repo
+        add_to_list_links "$command"
+        e_header "CC-13: $name"
+        rejected "$reason"
+        run_container
+        check "$name: 失敗する" [ "$RC" -ne 0 ]
+        check "$name: podman build を呼ばない" not called build
+        check "$name: 一時ディレクトリが残らない" no_leftover
+    done <<'END'
+新しいファイル|touch added-later|added-later
+既存のファイルの変更|echo tampered >> plain.txt|plain.txt
+実行権限の変更|chmod 0755 plain.txt|plain.txt
+.containerignore の生成|echo '*' > .containerignore|.containerignore
+.dockerignore の変更|echo '*' > .dockerignore|.dockerignore
+.dockerignore の削除|rm .dockerignore|.dockerignore
+END
+}
+
+# file_check REL: REPO を写す先とみなして、ビルドに使うファイルの確認だけを呼ぶ
+file_check() {
+    RC=0
+    OUT="$(context_check_file "$REPO" "$1" 2>&1)" || RC=$?
+}
+
+cc14() {
+    e_header "CC-14: ビルドに使うファイルは、写すものの中にある通常のファイルに限る"
+    new_repo
+    local outside
+    new_tmp_dir; outside="$NEW_DIR"; echo 'FROM outside' > "$outside/Containerfile"
+    file_check Containerfile
+    check "通常のファイルは使える" [ "$RC" -eq 0 ]
+    mkdir -p "$REPO/etc/test/integration"; echo 'FROM scratch' > "$REPO/etc/test/integration/Containerfile"
+    file_check etc/test/integration/Containerfile
+    check "下のディレクトリにあっても使える" [ "$RC" -eq 0 ]
+    ln -s "$outside" "$REPO/outer"; ln -s "$outside/Containerfile" "$REPO/outer.file"
+    ln -s Containerfile "$REPO/inner.file"
+    local rel
+    for rel in outer.file inner.file outer/Containerfile "../${REPO##*/}x" missing dir; do
+        file_check "$rel"
+        check "使えない: $rel" [ "$RC" -ne 0 ]
+        check "パスが出る: $rel" contains "$OUT" "${rel%% *}"
+    done
+
+    local target
+    for target in "$outside/Containerfile" etc/Containerfile.real; do
+        e_header "CC-14: Containerfile がリンクならビルドしない（$target）"
+        new_repo
+        echo 'FROM scratch' > "$REPO/etc/Containerfile.real"
+        rm "$REPO/Containerfile"; ln -s "$target" "$REPO/Containerfile"
+        g add -A; g commit -q -m 'Containerfile is a link'
+        run_container
+        check "失敗する" [ "$RC" -ne 0 ]
+        check "理由が出る" contains "$OUT" Containerfile
+        check "podman build を呼ばない" not called build
+        check "一時ディレクトリが残らない" no_leftover
+    done
+
+    e_header "CC-14: Makefile がリンクなら、make を実行せずに止まる"
+    new_repo
+    add_to_list_links "touch $(printf %q "$outside/executed")"
+    mv "$REPO/Makefile" "$REPO/real.mk"; ln -s real.mk "$REPO/Makefile"
+    g add -A; g commit -q -m 'Makefile is a link'
+    rejected Makefile
+    check "make を実行していない" is_absent "$outside/executed"
+
+    e_header "CC-14: GNUmakefile があっても、Makefile の一覧を使う"
+    new_repo
+    printf 'list-links:\n\t@exit 1\n' > "$REPO/GNUmakefile"
+    g add -A; g commit -q -m GNUmakefile
+    prepared
+    finish
+}
+
+# links_check: REPO を写す先とみなして、リンク元の確認だけを呼ぶ
+links_check() {
+    new_tmp_dir
+    RC=0
+    OUT="$(context_check_links "$REPO" "$NEW_DIR" 2>&1)" || RC=$?
+}
+
+cc15() {
+    e_header "CC-15: リンク先の末尾の改行を落とさない"
+    new_repo
+    echo inside > "$REPO/in"
+    rm "$REPO/.zshrc"; ln -s "in$NL" "$REPO/.zshrc"
+    links_check
+    check "改行付きの名前へのリンク切れで失敗する" [ "$RC" -ne 0 ]
+    check "パスが出る" contains "$OUT" .zshrc
+    g add -A; g commit -q -m 'link to a name with a newline'
+    rejected .zshrc
+
+    e_header "CC-15: 改行付きの名前が、外へのリンクである"
+    local outside base
+    new_tmp_dir; outside="$NEW_DIR"; echo outside > "$outside/file"
+    ln -s "$outside/file" "$REPO/in$NL"
+    links_check
+    check "失敗する" [ "$RC" -ne 0 ]
+    check "パスが出る" contains "$OUT" .zshrc
+
+    e_header "CC-15: 外のディレクトリの名前が、写す先の名前に改行を足したものである"
+    # pwd の出力の末尾の改行を落とすと、外のファイルが中にあるように見える
+    base="${REPO%/*}"
+    mkdir "$REPO$NL"; echo outside > "$REPO$NL/in"
+    ln -s "${REPO##*/}$NL" "$base/alias"
+    rm "$REPO/.zshrc"; ln -s ../alias/in "$REPO/.zshrc"
+    links_check
+    check "失敗する" [ "$RC" -ne 0 ]
+    check "パスが出る" contains "$OUT" .zshrc
+}
+
+cc16() {
+    e_header "CC-16: submodule の場所を調べられなければ止まる"
+    new_repo
+    make_stub ls 'exit 2'
+    rejected sub/mod
+    STUB_BIN=""
+
+    e_header "CC-16: このテストが、呼び出し側の Git の環境変数に影響されない"
+    if [ -n "${CONTEXT_TEST_NESTED:-}" ]; then return 0; fi
+    RC=0
+    OUT="$(CONTEXT_TEST_NESTED=1 GIT_NO_REPLACE_OBJECTS=1 GIT_REPLACE_REF_BASE=refs/other/ \
+        GIT_DIR=/nonexistent GIT_INDEX_FILE=/nonexistent GIT_ALTERNATE_OBJECT_DIRECTORIES=/nonexistent \
+        GIT_NAMESPACE=other GIT_DEFAULT_HASH=sha256 GIT_CONFIG=/nonexistent GIT_LITERAL_PATHSPECS=1 \
+        bash "$0" cc09 2>&1)" || RC=$?
+    check "CC-09 が成功する" [ "$RC" -eq 0 ]
+}
+
 # run_container [ARGS...]: podman をスタブに替えて REPO の run_container.sh を実行する。
 # スタブは、引数を 1 行 1 件で LOG に、build の対象の一覧を LOG.tree に書く。
 # BUILD_RC は build の終了コード、KILL_AT は途中で TERM を送る時点（archive か build）
@@ -620,7 +757,7 @@ rc04() {
 }
 
 main() {
-    local tool
+    local tool name
     for tool in git tar make; do
         test_require "$tool" "container_context_test.sh 全体" || return 0
     done
@@ -631,22 +768,12 @@ main() {
     # shellcheck source=etc/test/container_context.sh
     . "$LIB"
 
-    cc01
-    cc02
-    cc03
-    cc04
-    cc05
-    cc06
-    cc07
-    cc08
-    cc09
-    cc10
-    cc11
-    cc12
-    rc01
-    rc02
-    rc03
-    rc04
+    # 引数があれば、その名前の検査だけを実行する
+    [ "$#" -gt 0 ] || set -- cc01 cc02 cc03 cc04 cc05 cc06 cc07 cc08 cc09 cc10 cc11 cc12 \
+        cc13 cc14 cc15 cc16 rc01 rc02 rc03 rc04
+    for name in "$@"; do
+        "$name"
+    done
 
     if [ "$ERR" -eq 0 ]; then
         e_success "すべてのコンテナの準備のテストが成功しました"
@@ -655,6 +782,6 @@ main() {
     fi
 }
 
-main
+main "$@"
 cleanup_context_test
 exit "$ERR"

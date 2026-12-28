@@ -7,8 +7,8 @@
 #
 # 使い方:
 #   trap context_cleanup EXIT         # 中断に備えて、先に設定する
-#   context_prepare "$DOTPATH" || exit 1
-#   context_describe "$DOTPATH" || exit 1
+#   context_prepare "$DOTPATH" || exit 1    # 対象のコミットも表示する
+#   context_check_file "$CONTEXT_DIR" Containerfile || exit 1
 #   podman build -f "$CONTEXT_DIR/Containerfile" "$CONTEXT_DIR"
 #
 # 失敗は 0 でない戻り値で伝え、理由を標準エラーに出す。ファイルの内容は出さない。
@@ -49,7 +49,7 @@ context_cleanup() {
 }
 
 # context_prepare REPO: 一時ディレクトリに写すものを用意し、CONTEXT_DIR と CONTEXT_COMMIT に入れる。
-# 失敗したら、作ったものを消して 1 を返す
+# 対象のコミットなどを標準出力に表示する。失敗したら、作ったものを消して 1 を返す
 context_prepare() {
     local repo="$1" base
     if [ -n "$CONTEXT_BASE" ]; then
@@ -63,14 +63,18 @@ context_prepare() {
         context_error "一時ディレクトリを作れません"
         return 1
     fi
-    if base="$(unset CDPATH; cd -P -- "$CONTEXT_BASE" && pwd -P)" && [ -n "$base" ]; then
+    if base="$(context_physical_dir "$CONTEXT_BASE")"; then
         CONTEXT_BASE="$base"
         CONTEXT_DIR="$base/context"
+        # make list-links などが写すものを変えることもあるので、ほかの処理がすべて終わってから
+        # もう一度照合する。そのあとに行うのは .dockerignore の削除だけである
         if mkdir "$CONTEXT_DIR" "$base/work" \
             && context_expand "$repo" "$CONTEXT_COMMIT" "$CONTEXT_DIR" "$base/work" \
             && context_verify "$repo" "$CONTEXT_COMMIT" "$CONTEXT_DIR" "$base/work" \
-            && context_drop_ignore "$CONTEXT_DIR" "$base/work" \
-            && context_check_links "$CONTEXT_DIR" "$base/work"; then
+            && context_check_links "$CONTEXT_DIR" "$base/work" \
+            && context_describe "$repo" \
+            && context_verify "$repo" "$CONTEXT_COMMIT" "$CONTEXT_DIR" "$base/work" \
+            && context_drop_ignore "$CONTEXT_DIR" "$base/work"; then
             return 0
         fi
     fi
@@ -114,10 +118,11 @@ context_expand() {
 
 # context_verify REPO COMMIT DIR WORK: DIR の中身がコミットと一致することを確かめる。
 # Git の属性（export-ignore、export-subst、フィルタ）は、リポジトリの外の設定からも指定でき、
-# git archive の出力から、ファイルが抜けたり、内容が変わったりするためである
+# git archive の出力から、ファイルが抜けたり、内容が変わったりするためである。
+# コミットは空のディレクトリを記録しないので、一覧に無い空のディレクトリは調べない
 context_verify() {
     local repo="$1" commit="$2" dir="$3" work="$4"
-    local tab=$'\t' record mode id path target want bad=0
+    local tab=$'\t' record mode id path target want inner bad=0
 
     if ! context_git "$repo" ls-tree -r -z --full-tree "$commit" > "$work/tree" || [ ! -s "$work/tree" ]; then
         context_error "コミットの一覧を取得できません"
@@ -141,7 +146,8 @@ context_verify() {
             160000)
                 # submodule の中身は写さない。空のディレクトリとしてあるか、無い
                 if [ -e "$dir/$path" ] || [ -L "$dir/$path" ]; then
-                    if [ -L "$dir/$path" ] || [ ! -d "$dir/$path" ] || [ -n "$(ls -A "$dir/$path")" ]; then
+                    if [ -L "$dir/$path" ] || [ ! -d "$dir/$path" ] \
+                        || ! inner="$(ls -A "$dir/$path")" || [ -n "$inner" ]; then
                         context_mismatch "submodule の場所が空のディレクトリでない" "$path"
                         bad=1
                     fi
@@ -261,37 +267,69 @@ context_drop_ignore() {
     fi
 }
 
-# context_real_path PATH: リンクをすべてたどった物理パスを出力する。たどれなければ 1 を返す
+# context_physical_dir DIR: DIR の物理パスを出力する。改行を含むなら 1 を返す。
+# 末尾の改行はコマンド置換で消え、別の場所のパスに見えるためである（context_real_path も同じ）
+context_physical_dir() {
+    local dir nl=$'\n'
+    dir="$(unset CDPATH; cd -P -- "$1" && pwd -P && echo x)" || return 1
+    dir="${dir%"${nl}x"}"
+    case "$dir" in
+        *"$nl"*|"") return 1 ;;
+    esac
+    printf '%s\n' "$dir"
+}
+
+# context_real_path PATH: リンクをすべてたどった物理パスを出力する。たどれないか、
+# 途中のリンク先か結果に改行があれば、1 を返す
 context_real_path() {
     local path="$1" target dir count=0
     while [ -L "$path" ]; do
         count=$((count + 1))
         [ "$count" -le 40 ] || return 1
-        target="$(readlink "$path")" || return 1
+        target="$(readlink -n "$path" && echo x)" || return 1
+        target="${target%x}"
         case "$target" in
+            *$'\n'*) return 1 ;;
             /*) path="$target" ;;
             *) path="$(dirname -- "$path")/$target" ;;
         esac
     done
     if [ -d "$path" ]; then
-        (unset CDPATH; cd -P -- "$path" && pwd -P)
+        context_physical_dir "$path"
     elif [ -e "$path" ]; then
-        dir="$(unset CDPATH; cd -P -- "$(dirname -- "$path")" && pwd -P)" || return 1
+        dir="$(context_physical_dir "$(dirname -- "$path")")" || return 1
         printf '%s/%s\n' "$dir" "${path##*/}"
     else
         return 1
     fi
 }
 
+# context_check_file DIR REL: DIR の中の REL が、ビルドなどに使えるファイルであることを確かめる。
+# 通常のファイルで、リンクではなく、親を含む実体が DIR の中にあること。
+# 外を指すリンクは、コミットと一致していても、コミットに無い内容を使わせるためである
+context_check_file() {
+    local dir="$1" rel="$2" real
+    if dir="$(context_physical_dir "$dir")" && [ -f "$dir/$rel" ] && [ ! -L "$dir/$rel" ] \
+        && real="$(context_real_path "$dir/$rel")"; then
+        case "$real" in
+            "$dir"/*) return 0 ;;
+        esac
+    fi
+    context_mismatch "写すものの中にある通常のファイルでない" "$rel"
+    context_error "使うファイルに問題があります: $rel"
+    return 1
+}
+
 # context_check_links DIR WORK: make deploy のリンク元が、DIR の中にすべてあることを確かめる。
 # make deploy は、リンク元が無くても成功するためである。一覧は DIR の Makefile から取る
 context_check_links() {
     local dir="$1" work="$2" tab=$'\t' line kind src rest real bad=0
-    dir="$(unset CDPATH; cd -P -- "$dir" && pwd -P)" || return 1
+    dir="$(context_physical_dir "$dir")" || return 1
+    context_check_file "$dir" Makefile || return 1
     # 環境変数（MAKEFLAGS など）と、利用者の HOME を引き継がない
     if ! mkdir -p "$work/home" \
         || ! env -i PATH="$PATH" HOME="$work/home" \
-            make -s --no-print-directory -C "$dir" HOME="$work/home" list-links > "$work/list-links"; then
+            make -s --no-print-directory -C "$dir" -f Makefile HOME="$work/home" list-links > "$work/list-links"; then
         context_error "make list-links に失敗しました"
         return 1
     fi
@@ -322,7 +360,7 @@ context_check_links() {
             *) context_mismatch "リンク元が外にある" "$src"; bad=1; continue ;;
         esac
         if ! real="$(context_real_path "$src")"; then
-            context_mismatch "リンク元が無い" "${src#"$dir/"}"
+            context_mismatch "リンク元が無いか、たどれない" "${src#"$dir/"}"
             bad=1
             continue
         fi
@@ -342,9 +380,9 @@ context_check_links() {
 }
 
 # context_describe REPO: 対象のコミットと、対象に含まれない変更の件数を表示する。
-# context_prepare のあとに呼ぶ。変更したファイルの名前と中身は表示しない
+# context_prepare から呼ばれる。変更したファイルの名前と中身は表示しない
 context_describe() {
-    local repo="$1" short subject record count=0
+    local repo="$1" short subject record head count=0
     if ! short="$(context_git "$repo" rev-parse --short "$CONTEXT_COMMIT")" \
         || ! subject="$(context_git "$repo" -c log.showSignature=false log -1 --no-color --format=%s "$CONTEXT_COMMIT")"; then
         context_error "対象のコミットを表示できません"
@@ -366,5 +404,13 @@ context_describe() {
     if [ "$count" -gt 0 ]; then
         echo "警告: 作業ディレクトリに、コミットしていない変更や追跡していないファイルが $count 件あります。"
         echo "      それらは対象に含まれません。"
+    fi
+    # git status は、今の HEAD と比べる
+    if ! head="$(context_commit "$repo")"; then
+        return 1
+    fi
+    if [ "$head" != "$CONTEXT_COMMIT" ]; then
+        echo "警告: 準備のあいだに HEAD が動きました。対象は、上に表示したコミットのままです。"
+        echo "      変更の件数は、新しい HEAD と比べたものです。"
     fi
 }

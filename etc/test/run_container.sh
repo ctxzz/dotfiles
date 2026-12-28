@@ -87,7 +87,6 @@ trap 'context_cleanup || exit 1' EXIT
 trap 'exit 129' HUP
 trap 'exit 130' INT
 trap 'exit 143' TERM
-context_prepare "$DOTPATH" || exit 1
 
 echo "=================================================="
 if [ -n "$MOCK_OS" ]; then
@@ -98,7 +97,8 @@ else
 fi
 echo " RUN_INIT: $RUN_INIT"
 echo "=================================================="
-context_describe "$DOTPATH" || exit 1
+context_prepare "$DOTPATH" || exit 1
+context_check_file "$CONTEXT_DIR" Containerfile || exit 1
 echo ""
 
 echo "==> イメージをビルド中..."
