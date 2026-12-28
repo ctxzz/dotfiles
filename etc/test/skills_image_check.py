@@ -431,6 +431,24 @@ with tempfile.TemporaryDirectory() as d:
   check("output: the file to replace is kept open, so its number is not reused",
         held == [True])
 
+# permissions changed after the check: neither undone nor carried over
+for when in ("during the API call", "while the temporary file is written"):
+  for old_mode, new_mode in ((0o644, 0o600), (0o600, 0o644)):
+    with tempfile.TemporaryDirectory() as d:
+      put(f"{d}/out.png", OLD)
+      os.chmod(f"{d}/out.png", old_mode)
+
+      def change_mode():
+        os.chmod(f"{d}/out.png", new_mode)
+
+      kw = ({"during_post": change_mode} if when == "during the API call"
+            else {"patch": wrap_write(after=change_mode)})
+      res = run_main(GEN, ["p", "-o", f"{d}/out.png", "--overwrite"], **kw)
+      check(f"output: {old_mode:04o} changed to {new_mode:04o} {when} stays, and stops it",
+            refused(res, f"{d}/out.png", posts=1)
+            and stat.S_IMODE(os.stat(f"{d}/out.png").st_mode) == new_mode
+            and {k: v[1] for k, v in tree(d).items()} == {"out.png": OLD})
+
 # a file that cannot be kept open could be swapped unnoticed: refused before the API call
 def recreate_in(d):
   def recreate():

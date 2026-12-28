@@ -244,6 +244,8 @@ def _replace(target, data):
     now = target.lstat(target.name)
     if not (_same_file(now, target.old) and stat.S_ISREG(now.st_mode)):
       sys.exit(f"error: output file is not the one that was checked: {target.path}")
+    if stat.S_IMODE(now.st_mode) != stat.S_IMODE(target.old.st_mode):
+      sys.exit(f"error: permissions of the output file were changed: {target.path}")
     if not _same_file(target.lstat(temp), os.fstat(fd)):
       sys.exit(f"error: the temporary file was changed, not replacing {target.path}")
     os.replace(temp, target.name, src_dir_fd=target.parent, dst_dir_fd=target.parent)
