@@ -219,6 +219,8 @@ def _save_new(target, data):
   saved = False
   try:
     _write(fd, data)
+    if not _same_file(target.lstat(target.name), os.fstat(fd)):
+      sys.exit(f"error: the new file was moved while it was written: {target.path}")
     saved = True
   finally:
     if not saved:

@@ -585,6 +585,26 @@ with tempfile.TemporaryDirectory() as d:
         refused(res, f"{d}/out.png", posts=1) and "not removing" in res.err
         and get(f"{d}/out.png") == THEIRS)
 
+# the same without a failure: the path would not show the generated image
+for how in ("link", "file", "nothing"):
+  with tempfile.TemporaryDirectory() as d:
+    put(f"{d}/victim", THEIRS)
+
+    def move_and_take():
+      os.rename(f"{d}/out.png", f"{d}/moved")
+      if how == "link":
+        os.symlink("victim", f"{d}/out.png")
+      elif how == "file":
+        put(f"{d}/out.png", THEIRS)
+
+    res = run_main(GEN, ["p", "-o", f"{d}/out.png"], patch=wrap_write(before=move_and_take))
+    check(f"output: a new file moved away, with {how} in its place, is not a success",
+          refused(res, f"{d}/out.png", posts=1) and res.out == "")
+    check(f"output: ... and {how} at that path is left as it was",
+          get(f"{d}/victim") == THEIRS and "not removing" in res.err
+          and os.path.islink(f"{d}/out.png") == (how == "link")
+          and get(f"{d}/out.png") == (None if how == "nothing" else THEIRS))
+
 
 # what the API returns: checked before the output is touched
 BAD_BASE64 = {
