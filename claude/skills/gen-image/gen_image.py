@@ -13,7 +13,11 @@ Prints the saved file path on success.
 
 Output: refuses to write if anything already exists at the output path. With
 --overwrite it replaces a regular file, but never a symlink or anything else.
-This is checked before the API is called, and again when the image is saved.
+This is checked before the API is called. The image is then saved in the directory
+that was checked, and only if the output path is still as it was: something that has
+appeared there since, or another file in place of the one to replace, is left alone.
+A very short gap remains between the last check and the replacement (or the removal
+of an unfinished file); a file put there in that gap is replaced (or removed).
 
 Input: only regular files up to 20 MB that start like a PNG, JPEG, GIF, WebP or
 HEIC image are sent; this is checked before the API is called. Only the first
@@ -25,9 +29,9 @@ import base64
 import contextlib
 import json
 import os
+import secrets
 import stat
 import sys
-import tempfile
 import urllib.error
 import urllib.request
 
@@ -100,60 +104,159 @@ def _need(var):
   return v
 
 
+CREATE = os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW
+
+
+class _Target:
+  """Where the image goes, as it was when _check_out looked.
+
+  parent is a descriptor of the directory. Everything after the check works on it and
+  a plain file name, so it stays the same directory whatever happens to the path. old
+  is the lstat of the file to replace, or None if nothing was there. old_fd keeps that
+  file open, so that a new file cannot get its inode number.
+  """
+
+  def __init__(self, path, name, parent):
+    self.path, self.name, self.parent = path, name, parent
+    self.old = self.old_fd = None
+
+  def lstat(self, name):
+    try:
+      return os.stat(name, dir_fd=self.parent, follow_symlinks=False)
+    except FileNotFoundError:
+      return None
+
+  def close(self):
+    for fd in (self.old_fd, self.parent):
+      if fd is not None:
+        with contextlib.suppress(OSError):
+          os.close(fd)
+
+
+def _same_file(a, b):
+  return a is not None and (a.st_dev, a.st_ino) == (b.st_dev, b.st_ino)
+
+
 def _check_out(out, overwrite):
-  """Exit unless out may be written. Return its lstat, or None if nothing is there."""
-  parent = os.path.dirname(out) or "."
-  if not os.path.basename(out):
+  """Return a _Target for out, to be closed by the caller; exit if out must not be written."""
+  # Split only. Normalizing the text would resolve "link/.." to another directory.
+  parent, name = os.path.split(out)
+  if name in ("", ".", ".."):
     sys.exit(f"error: output path has no file name: {out}")
-  if not os.path.isdir(parent):
-    sys.exit(f"error: output directory does not exist or is not a directory: {out}")
-  if not os.access(parent, os.W_OK | os.X_OK):
-    sys.exit(f"error: output directory is not writable: {out}")
+  if not {os.open, os.stat, os.access, os.rename, os.unlink} <= os.supports_dir_fd:
+    sys.exit(f"error: this system cannot save safely (no dir_fd support): {out}")
   try:
-    st = os.lstat(out)
-  except FileNotFoundError:
-    return None
+    fd = os.open(parent or ".", os.O_RDONLY | os.O_DIRECTORY)
+  except OSError as e:
+    sys.exit(f"error: cannot open output directory of {out}: {e.strerror}")
+  target = _Target(out, name, fd)
+  try:
+    _inspect(target, overwrite)
+  except BaseException:
+    target.close()
+    raise
+  return target
+
+
+def _inspect(target, overwrite):
+  out = target.path
+  try:
+    if not os.access(".", os.W_OK | os.X_OK, dir_fd=target.parent):
+      sys.exit(f"error: output directory is not writable: {out}")
+    st = target.lstat(target.name)
+    if st is None:
+      return
+    if stat.S_ISLNK(st.st_mode):
+      sys.exit(f"error: output path is a symlink, not writing to it: {out}")
+    if not stat.S_ISREG(st.st_mode):
+      sys.exit(f"error: output path exists and is not a regular file: {out}")
+    if not overwrite:
+      sys.exit(f"error: output file already exists: {out} (pass --overwrite to replace it)")
+    # A file that may be replaced but not read is only compared by its numbers.
+    with contextlib.suppress(PermissionError):
+      target.old_fd = os.open(target.name, os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW,
+                              dir_fd=target.parent)
+      if not _same_file(st, os.fstat(target.old_fd)):
+        sys.exit(f"error: output path is changing, not writing to it: {out}")
+    target.old = st
   except OSError as e:
     sys.exit(f"error: cannot check output path {out}: {e.strerror}")
-  if stat.S_ISLNK(st.st_mode):
-    sys.exit(f"error: output path is a symlink, not writing to it: {out}")
-  if not stat.S_ISREG(st.st_mode):
-    sys.exit(f"error: output path exists and is not a regular file: {out}")
-  if not overwrite:
-    sys.exit(f"error: output file already exists: {out} (pass --overwrite to replace it)")
-  return st
 
 
 def _write(fd, data):
-  with os.fdopen(fd, "wb") as f:
+  with os.fdopen(fd, "wb", closefd=False) as f:
     f.write(data)
 
 
-def _save(out, b64, overwrite=False):
-  data = base64.b64decode(b64)
-  old = _check_out(out, overwrite)  # things may have changed during the API call
-  made = None  # the file we created and must remove on failure
+def _remove_own(target, name, fd):
+  """Remove name after a failure, but only if it is still the file we created (fd)."""
   try:
-    if old is None:
-      fd = os.open(out, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o666)
-      made = out
-      _write(fd, data)
-    else:
-      fd, made = tempfile.mkstemp(prefix=".gen_image-", dir=os.path.dirname(out) or ".")
-      _write(fd, data)
-      os.chmod(made, stat.S_IMODE(old.st_mode) & 0o777)
-      _check_out(out, overwrite)
-      os.replace(made, out)  # replaces the name itself, never a symlink's target
-    made = None
+    if _same_file(target.lstat(name), os.fstat(fd)):
+      os.unlink(name, dir_fd=target.parent)
+      return
+    reason = "it is no longer the file this script created"
   except OSError as e:
-    sys.exit(f"error: cannot write {out}: {e.strerror}")
+    reason = e.strerror
+  print(f"warning: not removing {name} in the directory of {target.path}: {reason}",
+        file=sys.stderr)
+
+
+def _save_new(target, data):
+  try:
+    fd = os.open(target.name, CREATE, 0o666, dir_fd=target.parent)
+  except FileExistsError:
+    # Also with --overwrite: that was about a file seen by the check.
+    sys.exit(f"error: something appeared at the output path: {target.path}")
+  saved = False
+  try:
+    _write(fd, data)
+    saved = True
   finally:
-    if made is not None:
-      with contextlib.suppress(OSError):
-        os.unlink(made)
+    if not saved:
+      _remove_own(target, target.name, fd)
+    os.close(fd)
 
 
-def gen_gemini(prompt, images, model, out, overwrite=False):
+def _open_temp(target):
+  for _ in range(5):
+    name = f".gen_image-{secrets.token_hex(8)}"
+    with contextlib.suppress(FileExistsError):
+      return name, os.open(name, CREATE, 0o600, dir_fd=target.parent)
+  sys.exit(f"error: cannot find a free temporary name in the directory of {target.path}")
+
+
+def _replace(target, data):
+  temp, fd = _open_temp(target)
+  saved = False
+  try:
+    _write(fd, data)
+    os.fchmod(fd, stat.S_IMODE(target.old.st_mode) & 0o777)
+    # Nothing in the standard library joins these checks and the replace into one step.
+    now = target.lstat(target.name)
+    if not (_same_file(now, target.old) and stat.S_ISREG(now.st_mode)):
+      sys.exit(f"error: output file is not the one that was checked: {target.path}")
+    if not _same_file(target.lstat(temp), os.fstat(fd)):
+      sys.exit(f"error: the temporary file was changed, not replacing {target.path}")
+    os.replace(temp, target.name, src_dir_fd=target.parent, dst_dir_fd=target.parent)
+    saved = True
+  finally:
+    if not saved:
+      _remove_own(target, temp, fd)
+    os.close(fd)
+
+
+def _save(target, b64):
+  data = base64.b64decode(b64)
+  try:
+    if target.old is None:
+      _save_new(target, data)
+    else:
+      _replace(target, data)
+  except OSError as e:
+    sys.exit(f"error: cannot write {target.path}: {e.strerror}")
+
+
+def gen_gemini(prompt, images, model, target):
   model = model or os.environ.get("GEMINI_IMAGE_MODEL", "gemini-2.5-flash-image")
   parts = [{"text": prompt}]
   for data, mime in images:
@@ -167,12 +270,12 @@ def gen_gemini(prompt, images, model, out, overwrite=False):
     for part in cand.get("content", {}).get("parts", []):
       inline = part.get("inlineData") or part.get("inline_data")
       if inline and inline.get("data"):
-        _save(out, inline["data"], overwrite)
-        return out
+        _save(target, inline["data"])
+        return target.path
   sys.exit("no image in response:\n" + json.dumps(payload)[:2000])
 
 
-def gen_openrouter(prompt, images, model, out, overwrite=False):
+def gen_openrouter(prompt, images, model, target):
   model = model or os.environ.get("OPENROUTER_IMAGE_MODEL", "google/gemini-2.5-flash-image")
   content = [{"type": "text", "text": prompt}]
   for data, mime in images:
@@ -186,8 +289,8 @@ def gen_openrouter(prompt, images, model, out, overwrite=False):
     for img in choice.get("message", {}).get("images", []) or []:
       url = (img.get("image_url") or {}).get("url", "")
       if url.startswith("data:"):
-        _save(out, url.split(",", 1)[1], overwrite)
-        return out
+        _save(target, url.split(",", 1)[1])
+        return target.path
   sys.exit("no image in response:\n" + json.dumps(payload)[:2000])
 
 
@@ -204,18 +307,21 @@ def main():
   a = ap.parse_args()
 
   # Before the key and the paid API call.
-  _check_out(a.out, a.overwrite)
-  images = [_read_b64(p) for p in a.input]
+  target = _check_out(a.out, a.overwrite)
+  try:
+    images = [_read_b64(p) for p in a.input]
 
-  backend = a.backend or os.environ.get("GEN_IMAGE_BACKEND") or (
-    "gemini" if os.environ.get("GEMINI_API_KEY")
-    else "openrouter" if os.environ.get("OPENROUTER_API_KEY")
-    else None)
-  if not backend:
-    sys.exit("error: set GEMINI_API_KEY or OPENROUTER_API_KEY (or pass --backend)")
+    backend = a.backend or os.environ.get("GEN_IMAGE_BACKEND") or (
+      "gemini" if os.environ.get("GEMINI_API_KEY")
+      else "openrouter" if os.environ.get("OPENROUTER_API_KEY")
+      else None)
+    if not backend:
+      sys.exit("error: set GEMINI_API_KEY or OPENROUTER_API_KEY (or pass --backend)")
 
-  fn = gen_gemini if backend == "gemini" else gen_openrouter
-  print(fn(a.prompt, images, a.model, a.out, a.overwrite))
+    fn = gen_gemini if backend == "gemini" else gen_openrouter
+    print(fn(a.prompt, images, a.model, target))
+  finally:
+    target.close()
 
 
 if __name__ == "__main__":

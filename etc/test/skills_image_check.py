@@ -54,7 +54,9 @@ gi._post = lambda *a, **k: {
   "candidates": [{"content": {"parts": [{"inlineData": {"data": PNG}}]}}]}
 with tempfile.TemporaryDirectory() as d:
   out = f"{d}/o.png"
-  gi.gen_gemini("prompt", [], None, out)
+  target = gi._check_out(out, False)
+  gi.gen_gemini("prompt", [], None, target)
+  target.close()
   with open(out, "rb") as f:
     check("gen_image.gemini saves decoded image", f.read() == base64.b64decode(PNG))
 
@@ -64,7 +66,9 @@ gi._post = lambda *a, **k: {
 os.environ["OPENROUTER_API_KEY"] = "x"
 with tempfile.TemporaryDirectory() as d:
   out = f"{d}/o.png"
-  gi.gen_openrouter("prompt", [], None, out)
+  target = gi._check_out(out, False)
+  gi.gen_openrouter("prompt", [], None, target)
+  target.close()
   check("gen_image.openrouter saves image", os.path.exists(out))
 
 # --- missing-key guard ---
@@ -124,6 +128,13 @@ class Result:
   """Outcome of a run: exit reason (None on success), stdout, request bodies."""
 
 
+leaks = []  # arguments of the runs that left a descriptor open
+
+
+def open_fds():
+  return len(os.listdir("/dev/fd"))
+
+
 def fake_reply(url):
   if "generativelanguage" in url:
     return {"candidates": [{"content": {"parts": [
@@ -152,11 +163,12 @@ def run_main(script, args, during_post=None, patch=None, backend="gemini"):
   clear_keys()
   os.environ["GEMINI_API_KEY"] = os.environ["OPENROUTER_API_KEY"] = "x"
   argv, sys.argv = sys.argv, [script, *args, "--backend", backend]
-  buf = io.StringIO()
+  buf, err = io.StringIO(), io.StringIO()
+  fds = open_fds()
   signal.signal(signal.SIGALRM, too_slow)
   signal.alarm(10)
   try:
-    with contextlib.redirect_stdout(buf):
+    with contextlib.redirect_stdout(buf), contextlib.redirect_stderr(err):
       mod.main()
     res.error = None
   except SystemExit as e:
@@ -167,7 +179,9 @@ def run_main(script, args, during_post=None, patch=None, backend="gemini"):
     signal.alarm(0)
     sys.argv = argv
     clear_keys()
-  res.out = buf.getvalue()
+  res.out, res.err = buf.getvalue(), err.getvalue()
+  if open_fds() != fds:
+    leaks.append(args)
   return res
 
 
@@ -185,8 +199,12 @@ def put(path, data):
 
 
 def get(path):
-  with open(path, "rb") as f:
-    return f.read()
+  """Contents of the file, or None if there is none."""
+  try:
+    with open(path, "rb") as f:
+      return f.read()
+  except FileNotFoundError:
+    return None
 
 
 def tree(d):
@@ -303,11 +321,38 @@ with tempfile.TemporaryDirectory() as d:
   check("output: a replaced file keeps its permissions",
         stat.S_IMODE(os.stat(f"{d}/old.png").st_mode) == 0o604)
 
-# something appears at the output path while the API is working
-for kind in ("file", "link", "broken link", "directory"):
-  for overwrite in (False, True):
-    if (kind, overwrite) == ("file", True):
-      continue
+# Changes made between the check and the end of the save. They happen inside the
+# stubbed _post (during the API call) or the patched _write, never in parallel.
+def wrap_write(before=None, after=None, fail=False):
+  """Patch _write: call before(), write (only partly when failing), call after()."""
+  def patch(mod):
+    real = mod._write
+
+    def write(fd, data):
+      if before:
+        before()
+      if fail:
+        os.write(fd, data[:4])
+      else:
+        real(fd, data)
+      if after:
+        after()
+      if fail:
+        raise OSError(errno.ENOSPC, "disk full")
+
+    mod._write = write
+  return patch
+
+
+def temp_files(d):
+  return [p for p in tree(d) if os.path.basename(p).startswith(".gen_image-")]
+
+
+THEIRS = b"written by someone else"
+
+for overwrite in (False, True):
+  suffix = " with --overwrite" if overwrite else ""
+  for kind in ("file", "link", "broken link", "directory"):
     with tempfile.TemporaryDirectory() as d:
       seen = {}
 
@@ -317,13 +362,12 @@ for kind in ("file", "link", "broken link", "directory"):
 
       res = run_main(GEN, ["p", "-o", f"{d}/out.png"] + ["--overwrite"] * overwrite,
                      during_post=appear)
-      check(f"output: a {kind} that appears later is left alone"
-            f"{' with --overwrite' if overwrite else ''}",
+      check(f"output: a {kind} that appears later is left alone{suffix}",
             refused(res, f"{d}/out.png", posts=1) and tree(d) == seen)
 
 with tempfile.TemporaryDirectory() as d:
   put(f"{d}/out.png", OLD)
-  put(f"{d}/target", OLD)
+  put(f"{d}/target", THEIRS)
 
   def become_link():
     os.unlink(f"{d}/out.png")
@@ -332,33 +376,147 @@ with tempfile.TemporaryDirectory() as d:
   res = run_main(GEN, ["p", "-o", f"{d}/out.png", "--overwrite"], during_post=become_link)
   check("output: a file that turns into a link is not replaced",
         refused(res, f"{d}/out.png", posts=1)
-        and os.path.islink(f"{d}/out.png") and get(f"{d}/target") == OLD)
+        and os.path.islink(f"{d}/out.png") and get(f"{d}/target") == THEIRS)
+
+for when in ("during the API call", "while the temporary file is written"):
+  with tempfile.TemporaryDirectory() as d:
+    put(f"{d}/out.png", OLD)
+    put(f"{d}/other", THEIRS)
+
+    def swap():
+      os.replace(f"{d}/other", f"{d}/out.png")
+
+    kw = ({"during_post": swap} if when == "during the API call"
+          else {"patch": wrap_write(after=swap)})
+    res = run_main(GEN, ["p", "-o", f"{d}/out.png", "--overwrite"], **kw)
+    check(f"output: a file swapped {when} is not replaced",
+          refused(res, f"{d}/out.png", posts=1)
+          and {k: v[1] for k, v in tree(d).items()} == {"out.png": THEIRS})
+
+# deleting and creating often reuses the inode number; the file is still another one
+with tempfile.TemporaryDirectory() as d:
+  put(f"{d}/out.png", OLD)
+
+  def recreate():
+    os.unlink(f"{d}/out.png")
+    put(f"{d}/out.png", THEIRS)
+
+  res = run_main(GEN, ["p", "-o", f"{d}/out.png", "--overwrite"], during_post=recreate)
+  check("output: a file deleted and created again is not replaced",
+        refused(res, f"{d}/out.png", posts=1) and get(f"{d}/out.png") == THEIRS)
+
+with tempfile.TemporaryDirectory() as d:
+  put(f"{d}/out.png", OLD)
+  res = run_main(GEN, ["p", "-o", f"{d}/out.png", "--overwrite"],
+                 during_post=lambda: os.unlink(f"{d}/out.png"))
+  check("output: a file that disappears is not created again",
+        refused(res, f"{d}/out.png", posts=1) and tree(d) == {})
+
+# the parent is a link to a directory, and is pointed elsewhere during the API call
+for overwrite in (False, True):
+  with tempfile.TemporaryDirectory() as d:
+    for sub in ("first", "second"):
+      os.mkdir(f"{d}/{sub}")
+    if overwrite:
+      put(f"{d}/first/out.png", OLD)
+      put(f"{d}/second/out.png", THEIRS)
+    os.symlink("first", f"{d}/dir")
+
+    def repoint():
+      os.unlink(f"{d}/dir")
+      os.symlink("second", f"{d}/dir")
+
+    res = run_main(GEN, ["p", "-o", f"{d}/dir/out.png"] + ["--overwrite"] * overwrite,
+                   during_post=repoint)
+    check("output: the directory that was checked is the one written to"
+          f"{' with --overwrite' if overwrite else ''}",
+          res.error is None and get(f"{d}/first/out.png") == NEW
+          and {k: v[1] for k, v in tree(f"{d}/second").items()}
+          == ({"out.png": THEIRS} if overwrite else {}))
+
+# "..": the system resolves it after the link, not on the text of the path
+with tempfile.TemporaryDirectory() as d:
+  os.makedirs(f"{d}/real/sub")
+  put(f"{d}/real/image.png", OLD)
+  put(f"{d}/image.png", THEIRS)
+  os.symlink("real/sub", f"{d}/via")
+  temps = []
+  res = run_main(GEN, ["p", "-o", f"{d}/via/../image.png", "--overwrite"],
+                 patch=wrap_write(before=lambda: temps.extend(temp_files(d))))
+  check("output: via/../image.png replaces the file the system resolves it to",
+        res.error is None and get(f"{d}/real/image.png") == NEW
+        and get(f"{d}/image.png") == THEIRS)
+  check("output: the temporary file is next to that file, and is gone afterwards",
+        [os.path.dirname(t) for t in temps] == ["real"] and temp_files(d) == [])
+
+for name in (".", ".."):
+  with tempfile.TemporaryDirectory() as d:
+    os.mkdir(f"{d}/sub")
+    res = run_main(GEN, ["p", "-o", f"{d}/sub/{name}"])
+    check(f"output: the name {name} is refused as a name",
+          refused(res, f"{d}/sub/{name}") and "no file name" in res.error)
+
+# the name of the temporary file is taken over after the write
+for how in ("link", "file"):
+  with tempfile.TemporaryDirectory() as d:
+    put(f"{d}/out.png", OLD)
+    os.chmod(f"{d}/out.png", 0o604)
+    os.mkdir(f"{d}/elsewhere")
+    put(f"{d}/elsewhere/victim", THEIRS)
+    os.chmod(f"{d}/elsewhere/victim", 0o640)
+
+    def take_over():
+      for t in temp_files(d):
+        os.unlink(f"{d}/{t}")
+        if how == "link":
+          os.symlink("elsewhere/victim", f"{d}/{t}")
+        else:
+          put(f"{d}/{t}", THEIRS)
+
+    res = run_main(GEN, ["p", "-o", f"{d}/out.png", "--overwrite"],
+                   patch=wrap_write(after=take_over))
+    check(f"output: a temporary name taken over by a {how} is not moved into place",
+          refused(res, f"{d}/out.png", posts=1)
+          and not os.path.islink(f"{d}/out.png") and get(f"{d}/out.png") == OLD)
+    check(f"output: a temporary name taken over by a {how} is not removed",
+          len(temp_files(d)) == 1 and "not removing" in res.err)
+    check(f"output: the victim of that {how} keeps its permissions and contents",
+          get(f"{d}/elsewhere/victim") == THEIRS
+          and stat.S_IMODE(os.stat(f"{d}/elsewhere/victim").st_mode) == 0o640)
+
+# the new file is moved away while it is written, something else takes its name
+with tempfile.TemporaryDirectory() as d:
+  def move_away():
+    os.rename(f"{d}/out.png", f"{d}/moved")
+    put(f"{d}/out.png", THEIRS)
+
+  res = run_main(GEN, ["p", "-o", f"{d}/out.png"],
+                 patch=wrap_write(after=move_away, fail=True))
+  check("output: cleaning up does not remove someone else's file",
+        refused(res, f"{d}/out.png", posts=1) and "not removing" in res.err
+        and get(f"{d}/out.png") == THEIRS)
 
 
 # failures while writing
-def fail_replace(mod):
-  real = mod.os
+def patch_os(**changes):
+  """Patch the script's os module; everything not in changes is the real one."""
+  def patch(mod):
+    real = mod.os
 
-  class Os:
-    def __getattr__(self, name):
-      return getattr(real, name)
+    class Os:
+      def __getattr__(self, name):
+        return changes[name] if name in changes else getattr(real, name)
 
-    def replace(self, *a, **k):
-      raise OSError(errno.EIO, "replace failed")
-
-  mod.os = Os()
-
-
-def fail_write(mod):
-  def write(fd, data):
-    with os.fdopen(fd, "wb") as f:
-      f.write(data[:4])
-    raise OSError(errno.ENOSPC, "disk full")
-
-  mod._write = write
+    mod.os = Os()
+  return patch
 
 
-for name, patch in (("os.replace", fail_replace), ("the write", fail_write)):
+def failing_replace(*a, **k):
+  raise OSError(errno.EIO, "replace failed")
+
+
+for name, patch in (("os.replace", patch_os(replace=failing_replace)),
+                    ("the write", wrap_write(fail=True))):
   with tempfile.TemporaryDirectory() as d:
     put(f"{d}/out.png", OLD)
     before = tree(d)
@@ -366,9 +524,76 @@ for name, patch in (("os.replace", fail_replace), ("the write", fail_write)):
     check(f"output: the old file survives when {name} fails",
           refused(res, f"{d}/out.png", posts=1) and tree(d) == before)
 with tempfile.TemporaryDirectory() as d:
-  res = run_main(GEN, ["p", "-o", f"{d}/out.png"], patch=fail_write)
+  res = run_main(GEN, ["p", "-o", f"{d}/out.png"], patch=wrap_write(fail=True))
   check("output: no partial new file is left when the write fails",
         refused(res, f"{d}/out.png", posts=1) and tree(d) == {})
+
+with tempfile.TemporaryDirectory() as d:
+  res = run_main(GEN, ["p", "-o", f"{d}/out.png"], patch=patch_os(supports_dir_fd=set()))
+  check("output: refuses to run where dir_fd is not supported",
+        refused(res, f"{d}/out.png") and tree(d) == {})
+
+# a taken temporary name is not reused, and is tried again only a few times
+for free, label in ((True, "another name is tried"), (False, "it gives up")):
+  with tempfile.TemporaryDirectory() as d:
+    put(f"{d}/out.png", OLD)
+    put(f"{d}/.gen_image-taken", THEIRS)
+
+    class Secrets:
+      calls = 0
+
+      def token_hex(self, *_):
+        Secrets.calls += 1
+        return "free" if free and Secrets.calls > 1 else "taken"
+
+    def use_names(mod):
+      mod.secrets = Secrets()
+
+    res = run_main(GEN, ["p", "-o", f"{d}/out.png", "--overwrite"], patch=use_names)
+    want = NEW if free else OLD
+    check(f"output: when the temporary name is taken, {label}",
+          (res.error is None if free else refused(res, f"{d}/out.png", posts=1))
+          and {k: v[1] for k, v in tree(d).items()}
+          == {"out.png": want, ".gen_image-taken": THEIRS})
+
+
+# every operation on the output goes through the descriptor of its directory
+def record_os(log):
+  def patch(mod):
+    real, wrapped = mod.os, {}
+
+    def wrap(name):
+      def call(*args, **kw):
+        log.append((name, args, kw))
+        return getattr(real, name)(*args, **kw)
+      return call
+
+    for name in ("open", "stat", "lstat", "access", "chmod", "unlink", "remove",
+                 "rename", "replace", "link", "symlink", "mkdir"):
+      wrapped[name] = wrap(name)
+    wrapped["supports_dir_fd"] = {
+      wrapped.get(f.__name__, f) for f in real.supports_dir_fd}
+    patch_os(**wrapped)(mod)
+  return patch
+
+
+for overwrite in (False, True):
+  with tempfile.TemporaryDirectory() as d:
+    if overwrite:
+      put(f"{d}/out.png", OLD)
+    log = []
+    res = run_main(GEN, ["p", "-o", f"{d}/out.png"] + ["--overwrite"] * overwrite,
+                   patch=record_os(log))
+    paths = [(n, a, k) for n, a, k in log if any("/" in str(x) for x in a)]
+    used = [(n, k) for n, a, k in log if (n, a, k) not in paths]
+    print("     dir_fd operations: " + " ".join(n for n, _ in used))
+    check("output: only the parent directory is opened by path"
+          f"{' with --overwrite' if overwrite else ''}",
+          res.error is None and [(n, a[0]) for n, a, _ in paths] == [("open", d)])
+    check("output: every other operation uses its descriptor"
+          f"{' with --overwrite' if overwrite else ''}",
+          used and all({"dir_fd"} <= set(k) or {"src_dir_fd", "dst_dir_fd"} <= set(k)
+                       for _, k in used))
 
 # --- both scripts: which files they read ---
 def ftyp(brand):
@@ -553,6 +778,8 @@ with tempfile.TemporaryDirectory() as d:
         r.returncode != 0 and "API_KEY" in r.stderr and not os.path.exists(f"{d}/new.png"))
   r = command(GEN, "--help")
   check("command: --help lists --overwrite", r.returncode == 0 and "--overwrite" in r.stdout)
+
+check("every run closes the descriptors it opened", leaks == [])
 
 if fails:
   print(f"\n{len(fails)} check(s) failed: {', '.join(fails)}")
