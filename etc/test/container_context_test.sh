@@ -3,6 +3,9 @@
 # etc/test/container_context.sh と etc/test/run_container.sh のテスト。
 # 一時ディレクトリの中に小さなリポジトリを作って確かめる。ネットワークと本物の podman は使わない。
 # 設計: docs/design/03c-integration-tests.md 3.2 節
+#
+# 関数の多くは、check や tampered の引数として呼ばれる。ShellCheck には呼び出しが見えない
+# shellcheck disable=SC2329
 
 # -- START sh test
 #
@@ -94,7 +97,7 @@ new_repo() {
 
 # prepare: REPO について context_prepare を呼び、結果を RC、OUT、CONTEXT_DIR、CONTEXT_COMMIT に入れる
 prepare() {
-    CONTEXT_BASE="" CONTEXT_DIR="" CONTEXT_COMMIT=""
+    CONTEXT_DIR="" CONTEXT_COMMIT=""
     local tmp="${TMPDIR-}" path="$PATH"
     export TMPDIR="$CTX_TMP"
     PATH="${STUB_BIN:+$STUB_BIN:}$PATH"
