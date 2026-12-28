@@ -639,16 +639,19 @@ IMAGES = {
   "GIF87a": (b"GIF87ax", "image/gif"),
   "GIF89a": (b"GIF89ax", "image/gif"),
   "WebP": (b"RIFF\x10\0\0\0WEBPVP8 ", "image/webp"),
-  "heif": (ftyp(b"heif"), "image/heif"),
+  "heic": (ftyp(b"heic"), "image/heic"),
+  "heix": (ftyp(b"heix"), "image/heic"),
 }
-for brand in ("heic", "heix", "hevc", "hevx", "mif1", "msf1"):
-  IMAGES[brand] = (ftyp(brand.encode()), "image/heic")
 
 NOT_IMAGES = {
   "text": b"SECRET=value\n",
   "a truncated PNG signature": b"\x89PNG\r\n",
   "RIFF that is not WebP": b"RIFF\x10\0\0\0WAVEfmt ",
   "a video with an ftyp box": ftyp(b"isom"),
+  # not only, or not certainly, a still HEVC image; the major brand decides
+  **{f"HEIF with the major brand {b}": ftyp(b.encode()) + b"mif1heic"
+     for b in ("mif1", "msf1", "hevc", "hevx", "heif", "avif", "HEIC")},
+  "heic outside an ftyp box": b"\0\0\0\x18free" + b"heic",
   "an image signature after the first byte": b" \x89PNG\r\n\x1a\n",
 }
 SCRIPTS = {"gen_image": GEN, "describe_image": DESCRIBE}
@@ -796,7 +799,7 @@ gi, di = load(GEN, "gen_image"), load(DESCRIBE, "describe_image")
 for fn in ("_image_mime", "_read_b64"):
   check(f"both scripts have the same {fn}",
         inspect.getsource(getattr(gi, fn)) == inspect.getsource(getattr(di, fn)))
-for const in ("MAX_IMAGE_BYTES", "HEIF_BRANDS"):
+for const in ("MAX_IMAGE_BYTES", "HEIC_BRANDS"):
   check(f"both scripts have the same {const}", getattr(gi, const) == getattr(di, const))
 
 # abbreviated options: --overwrite must be spelled out

@@ -11,9 +11,11 @@ Backend: --backend, else $IMAGE_LLM_BACKEND, else whichever key is set.
 Prints the model's text answer to stdout.
 
 Input: only regular files up to 20 MB that start like a PNG, JPEG, GIF, WebP or
-HEIC image are sent; this is checked before the API is called. Only the first
-bytes are looked at, so other data appended to an image is not noticed. The check
-is there to stop a file that is not an image from being sent by mistake.
+HEIC image are sent; this is checked before the API is called. HEIC means the major
+brands heic and heix, as in iPhone photos; other HEIF files (mif1, avif, ...) are
+refused. Only the first bytes are looked at, so other data appended to an image is
+not noticed. The check is there to stop a file that is not an image from being sent
+by mistake.
 """
 import argparse
 import base64
@@ -25,7 +27,7 @@ import urllib.error
 import urllib.request
 
 MAX_IMAGE_BYTES = 20 * 1000 * 1000
-HEIF_BRANDS = (b"heic", b"heix", b"hevc", b"hevx", b"mif1", b"msf1", b"heif")
+HEIC_BRANDS = (b"heic", b"heix")  # major brands of still HEVC images
 
 DEFAULT_PROMPT = ("Describe this image in detail: key elements, any text, "
                   "layout, style, and anything notable or unusual.")
@@ -54,8 +56,8 @@ def _image_mime(head):
     return "image/gif"
   if head[:4] == b"RIFF" and head[8:12] == b"WEBP":
     return "image/webp"
-  if head[4:8] == b"ftyp" and head[8:12] in HEIF_BRANDS:
-    return "image/heif" if head[8:12] == b"heif" else "image/heic"
+  if head[4:8] == b"ftyp" and head[8:12] in HEIC_BRANDS:
+    return "image/heic"
   return None
 
 
