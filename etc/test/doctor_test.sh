@@ -277,25 +277,32 @@ unit5() {
     teardown
 }
 
+# snapshot WITH_REPO: 一時 HOME の一覧と、WITH_REPO が 1 ならリポジトリの git status を出力する
 snapshot() {
-    ls -lAR "$T_HOME"
-    git -C "$DOTPATH" status --porcelain
+    ls -lAR "$T_HOME" || return 1
+    [ "$1" -eq 0 ] || git -C "$DOTPATH" status --porcelain
 }
 
 unit6() {
     e_header "T-06: 読み取り専用"
-    local state opt before after
+    local state opt before after with_repo=1 target="HOME とリポジトリ"
+    # git status が失敗すると、前後の出力がどちらも空になり、何も確かめずに一致する
+    if [ ! -e "$DOTPATH/.git" ] || ! has git; then
+        test_skip "T-06 リポジトリの変化" ".git または git が無いため、git status で確認できない"
+        with_repo=0
+        target="HOME "
+    fi
     for state in setup_deployed setup; do
         "$state"
-        before="$(snapshot)"
+        before="$(snapshot "$with_repo")" || ng "${target}の状態を調べられない（${state}、実行前）"
         for opt in "" --verbose --quiet; do
             run_doctor -- ${opt:+"$opt"}
         done
-        after="$(snapshot)"
+        after="$(snapshot "$with_repo")" || ng "${target}の状態を調べられない（${state}、実行後）"
         if [ "$before" = "$after" ]; then
-            ok "HOME とリポジトリが変化しない（${state}）"
+            ok "${target}が変化しない（${state}）"
         else
-            ng "HOME またはリポジトリが変化した（${state}）"
+            ng "${target}が変化した（${state}）"
         fi
         teardown
     done
