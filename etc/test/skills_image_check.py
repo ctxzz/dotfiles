@@ -135,15 +135,15 @@ def open_fds():
   return len(os.listdir("/dev/fd"))
 
 
-def fake_reply(url):
+def fake_reply(url, image):
   if "generativelanguage" in url:
     return {"candidates": [{"content": {"parts": [
-      {"text": "ok"}, {"inlineData": {"data": PNG}}]}}]}
+      {"text": "ok"}, {"inlineData": {"data": image}}]}}]}
   return {"choices": [{"message": {"content": "ok", "images": [
-    {"image_url": {"url": "data:image/png;base64," + PNG}}]}}]}
+    {"image_url": {"url": f"data:image/png;base64,{image}"}}]}}]}
 
 
-def run_main(script, args, during_post=None, patch=None, backend="gemini"):
+def run_main(script, args, during_post=None, patch=None, backend="gemini", image=PNG):
   """Run main() of a fresh copy of the script with _post stubbed out."""
   mod, res = load(script, "fresh"), Result()
   res.posts = []
@@ -152,7 +152,7 @@ def run_main(script, args, during_post=None, patch=None, backend="gemini"):
     res.posts.append(body)
     if during_post:
       during_post()
-    return fake_reply(url)
+    return fake_reply(url, image)
 
   def too_slow(*_):
     raise RuntimeError("blocked for too long")
@@ -495,6 +495,39 @@ with tempfile.TemporaryDirectory() as d:
   check("output: cleaning up does not remove someone else's file",
         refused(res, f"{d}/out.png", posts=1) and "not removing" in res.err
         and get(f"{d}/out.png") == THEIRS)
+
+
+# what the API returns: checked before the output is touched
+BAD_BASE64 = {
+  "characters that are not Base64": "!!!!",
+  "Base64 with a stray character": PNG[:8] + "!" + PNG[8:],
+  "Base64 that is cut off": PNG.rstrip("=")[:-2] + "A",
+  "text that is not ASCII": "\u753b\u50cf",
+  "an empty string": "",
+  "only white space": " \n",
+}
+for backend in ("gemini", "openrouter"):
+  for kind, image in BAD_BASE64.items():
+    for overwrite in (False, True):
+      with tempfile.TemporaryDirectory() as d:
+        if overwrite:
+          put(f"{d}/out.png", OLD)
+        before = tree(d)
+        res = run_main(GEN, ["p", "-o", f"{d}/out.png"] + ["--overwrite"] * overwrite,
+                       backend=backend, image=image)
+        check(f"response: {backend} returns {kind}: nothing is written"
+              f"{' with --overwrite' if overwrite else ''}",
+              refused(res, f"{d}/out.png", posts=1) and tree(d) == before
+              and (not image.strip() or image not in res.error))
+  with tempfile.TemporaryDirectory() as d:
+    res = run_main(GEN, ["p", "-o", f"{d}/out.png"], backend=backend,
+                   image=f" {PNG[:8]}\r\n{PNG[8:]}\n")
+    check(f"response: {backend} returns Base64 with line breaks: it is saved",
+          res.error is None and get(f"{d}/out.png") == NEW)
+with tempfile.TemporaryDirectory() as d:
+  res = run_main(GEN, ["p", "-o", f"{d}/out.png"], image=123)
+  check("response: data that is not text is refused",
+        refused(res, f"{d}/out.png", posts=1) and tree(d) == {})
 
 
 # failures while writing

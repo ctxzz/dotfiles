@@ -29,6 +29,7 @@ import base64
 import contextlib
 import json
 import os
+import re
 import secrets
 import stat
 import sys
@@ -245,8 +246,19 @@ def _replace(target, data):
     os.close(fd)
 
 
+def _decode(target, b64):
+  """Decode the image from the response, strictly: b64decode skips unknown characters."""
+  try:
+    data = base64.b64decode(re.sub(r"[ \t\n\r\f\v]", "", b64), validate=True)
+  except (TypeError, ValueError):
+    sys.exit(f"error: the API returned invalid image data, not writing {target.path}")
+  if not data:
+    sys.exit(f"error: the API returned empty image data, not writing {target.path}")
+  return data
+
+
 def _save(target, b64):
-  data = base64.b64decode(b64)
+  data = _decode(target, b64)
   try:
     if target.old is None:
       _save_new(target, data)
@@ -269,7 +281,7 @@ def gen_gemini(prompt, images, model, target):
   for cand in payload.get("candidates", []):
     for part in cand.get("content", {}).get("parts", []):
       inline = part.get("inlineData") or part.get("inline_data")
-      if inline and inline.get("data"):
+      if inline and inline.get("data") is not None:
         _save(target, inline["data"])
         return target.path
   sys.exit("no image in response:\n" + json.dumps(payload)[:2000])
@@ -289,7 +301,7 @@ def gen_openrouter(prompt, images, model, target):
     for img in choice.get("message", {}).get("images", []) or []:
       url = (img.get("image_url") or {}).get("url", "")
       if url.startswith("data:"):
-        _save(target, url.split(",", 1)[1])
+        _save(target, url.partition(",")[2])
         return target.path
   sys.exit("no image in response:\n" + json.dumps(payload)[:2000])
 
