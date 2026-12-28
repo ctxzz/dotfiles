@@ -1,7 +1,7 @@
 #!/bin/bash
 
-# etc/test/container_context.sh のテスト。
-# 一時ディレクトリの中に小さなリポジトリを作って確かめる。ネットワークは使わない。
+# etc/test/container_context.sh と etc/test/run_container.sh のテスト。
+# 一時ディレクトリの中に小さなリポジトリを作って確かめる。ネットワークと本物の podman は使わない。
 # 設計: docs/design/03c-integration-tests.md 3.2 節
 
 # -- START sh test
@@ -68,7 +68,7 @@ new_repo() {
     # 空のディレクトリはコミットに入らないので、中にファイルを置く
     while IFS= read -r dir; do : > "$dir/keep"; done < <(find "$REPO" -type d -empty)
     mkdir -p "$REPO/dir/deep" "$REPO/etc/test" || exit 1
-    cp "$LIB" "$REPO/etc/test/" || exit 1
+    cp "$LIB" "$DOTPATH/etc/test/run_container.sh" "$REPO/etc/test/" || exit 1
     echo 'FROM scratch' > "$REPO/Containerfile"
     printf '*.env\n.gitconfig\n' > "$REPO/.dockerignore"
     echo 'committed content' > "$REPO/plain.txt"
@@ -86,7 +86,8 @@ new_repo() {
     echo japanese > "$REPO/日本語 の名前"
     git init -q ${INIT_ARGS:+"$INIT_ARGS"} "$REPO" 2>/dev/null || return 1
     g add -A || exit 1
-    # 中身の無い submodule
+    # 取得していない submodule（空のディレクトリがある）
+    mkdir -p "$REPO/sub/mod" || exit 1
     g update-index --add --cacheinfo "160000,$(g hash-object --stdin < /dev/null),sub/mod" || exit 1
     g commit -q -m 'first commit' || exit 1
 }
@@ -289,7 +290,8 @@ cc06() {
         rejected ase.txt
     else
         prepared
-        check "両方が入る" [ -f "$CONTEXT_DIR/Case.txt" -a -f "$CONTEXT_DIR/case.txt" ]
+        check "1 つ目が入る" [ -f "$CONTEXT_DIR/Case.txt" ]
+        check "2 つ目が入る" [ -f "$CONTEXT_DIR/case.txt" ]
         finish
     fi
 }
@@ -363,6 +365,7 @@ cc09() {
     finish
 
     e_header "CC-09: 別のリポジトリを指す環境変数に影響されない"
+    REPO="$outer"; g commit -q --allow-empty -m 'another commit'
     new_repo
     export GIT_DIR="$outer/.git" GIT_INDEX_FILE="$outer/.git/index"
     prepare
@@ -482,6 +485,137 @@ cc12() {
     finish
 }
 
+# run_container [ARGS...]: podman をスタブに替えて REPO の run_container.sh を実行する。
+# スタブは、引数を 1 行 1 件で LOG に、build の対象の一覧を LOG.tree に書く。
+# BUILD_RC は build の終了コード、KILL_AT は途中で TERM を送る時点（archive か build）
+export LOG="" PID_FILE=""
+run_container() {
+    new_tmp_dir; LOG="$NEW_DIR/log"; PID_FILE="$NEW_DIR/pid"
+    : > "$LOG"
+    # shellcheck disable=SC2016
+    make_stub git '[ "${KILL_AT:-}" != archive ] || case " $* " in *" archive "*) kill -TERM "$(cat "$PID_FILE")" ;; esac
+    exec "$REAL" "$@"'
+    cat > "$STUB_BIN/podman" <<'END'
+#!/bin/bash
+printf '%s\n' "== $1" "$@" >> "$LOG"
+if [ "$1" = build ]; then
+    for dir in "$@"; do :; done
+    find "$dir" > "$LOG.tree"
+    if [ "${KILL_AT:-}" = build ]; then
+        kill -TERM "$(cat "$PID_FILE")"
+        # ビルドが続いているあいだは、対象が消えない
+        sleep 1
+        [ ! -f "$dir/Containerfile" ] || echo '== context kept' >> "$LOG"
+    fi
+    exit "${BUILD_RC:-0}"
+fi
+END
+    chmod 0755 "$STUB_BIN/podman"
+    RC=0
+    # shellcheck disable=SC2016
+    OUT="$(PATH="$STUB_BIN:$PATH" TMPDIR="$CTX_TMP" \
+        BUILD_RC="${BUILD_RC:-}" KILL_AT="${KILL_AT:-}" \
+        bash -c 'echo "$$" > "$PID_FILE"; exec bash "$@"' _ "$REPO/etc/test/run_container.sh" "$@" 2>&1)" || RC=$?
+    STUB_BIN=""
+}
+# build_file: -f に渡されたもの。build_dir: 最後の引数。called NAME: podman NAME が呼ばれた
+build_file() { sed -n '/^== build$/,/^== run$/p' "$LOG" | sed -n '/^-f$/{n;p;}'; }
+build_dir() { sed -n '/^== build$/,/^== run$/p' "$LOG" | grep -v '^== run$' | tail -n 1; }
+called() { grep -qxF "== $1" "$LOG"; }
+
+rc01() {
+    e_header "RC-01: 一時ディレクトリをビルドの対象にする"
+    new_repo
+    run_container fedora --init
+    check "成功する" [ "$RC" -eq 0 ]
+    local dir
+    dir="$(build_dir)"
+    case "$dir" in
+        "$CTX_TMP"/*) ok "ビルドの対象が一時ディレクトリの中にある" ;;
+        *) ng "ビルドの対象が一時ディレクトリの中にない: $dir" ;;
+    esac
+    check "-f が、その中の Containerfile である" [ "$(build_file)" = "$dir/Containerfile" ]
+    check "作業ディレクトリを渡していない" not grep -qF "$REPO" "$LOG"
+    check "Containerfile がある" grep -qxF "$dir/Containerfile" "$LOG.tree"
+    check "claude/ai.env がある" grep -qxF "$dir/claude/ai.env" "$LOG.tree"
+    check ".dockerignore が無い" not grep -qxF "$dir/.dockerignore" "$LOG.tree"
+    check "ほかの引数は変わらない" contains "$(cat "$LOG")" \
+        "BASE_IMAGE=fedora:39${NL}--build-arg${NL}DISTRO=fedora${NL}--build-arg${NL}RUN_INIT=true${NL}--build-arg${NL}MOCK_OS=${NL}-t${NL}dotfiles-test-fedora$NL"
+    check "podman run を呼ぶ" called run
+    check "コミットのハッシュと件名を表示する" contains "$OUT" "$(g rev-parse --short HEAD) first commit"
+    check "変更が無ければ警告しない" not contains "$OUT" "含まれません"
+    check "一時ディレクトリが残らない" no_leftover
+}
+
+rc02() {
+    e_header "RC-02: 未コミットの変更を警告する"
+    new_repo
+    echo changed-secret >> "$REPO/plain.txt"          # 1 件
+    g mv removed.txt renamed.txt                       # 1 件（名前の変更は 2 つのパスを持つ）
+    echo x > "$REPO/memo${NL}secret.key"               # 1 件
+    mkdir "$REPO/notes"; echo x > "$REPO/notes/a"; echo x > "$REPO/notes/b"   # 2 件
+    g config status.showUntrackedFiles no
+    run_container
+    check "成功する" [ "$RC" -eq 0 ]
+    check "警告と件数が出る" contains "$OUT" "5 件"
+    check "対象に含まれないと伝える" contains "$OUT" "含まれません"
+    local name
+    for name in plain.txt renamed removed memo secret notes; do
+        check "名前と中身が出ない（$name）" not contains "$OUT" "$name"
+    done
+    check "追跡していないファイルがビルドの対象に無い" not grep -qF memo "$LOG.tree"
+}
+
+rc03() {
+    e_header "RC-03: 準備が失敗したらビルドしない"
+    new_repo
+    echo 'plain.txt export-ignore' > "$REPO/.git/info/attributes"
+    run_container
+    check "失敗する" [ "$RC" -ne 0 ]
+    check "podman build を呼ばない" not called build
+    check "podman run を呼ばない" not called run
+    check "一時ディレクトリが残らない" no_leftover
+
+    e_header "RC-03: ビルドが失敗したとき"
+    new_repo
+    BUILD_RC=7 run_container
+    check "ビルドの終了コードで終わる" [ "$RC" -eq 7 ]
+    check "podman run を呼ばない" not called run
+    check "一時ディレクトリが残らない" no_leftover
+
+    local at
+    for at in archive build; do
+        e_header "RC-03: 途中で TERM を受けたとき（${at}）"
+        new_repo
+        KILL_AT="$at" run_container
+        check "143 で終わる" [ "$RC" -eq 143 ]
+        check "podman run を呼ばない" not called run
+        check "一時ディレクトリが残らない" no_leftover
+        [ "$at" != build ] || check "ビルドが終わるまで、対象を消さない" called 'context kept'
+    done
+}
+
+rc04() {
+    e_header "RC-04: podman が無ければ、一時ディレクトリを作る前に止まる"
+    new_repo
+    local name path
+    # podman 以外の、必要なコマンドだけを置く。mktemp と git は、呼ばれたら記録する
+    new_tmp_dir; LOG="$NEW_DIR/log"; : > "$LOG"
+    for name in bash dirname uname; do
+        path="$(command -v "$name")"
+        ln -s "$path" "$NEW_DIR/$name"
+    done
+    for name in git mktemp; do
+        printf '#!%s\necho %s >> %q\nexit 1\n' "$(command -v bash)" "$name" "$LOG" > "$NEW_DIR/$name"
+        chmod 0755 "$NEW_DIR/$name"
+    done
+    RC=0
+    OUT="$(PATH="$NEW_DIR" TMPDIR="$CTX_TMP" "$BASH" "$REPO/etc/test/run_container.sh" 2>&1)" || RC=$?
+    check "失敗する" [ "$RC" -eq 1 ]
+    check "理由が出る" contains "$OUT" "podman がインストールされていません"
+    check "git も mktemp も呼ばない" [ ! -s "$LOG" ]
+}
+
 main() {
     local tool
     for tool in git tar make; do
@@ -506,6 +640,10 @@ main() {
     cc10
     cc11
     cc12
+    rc01
+    rc02
+    rc03
+    rc04
 
     if [ "$ERR" -eq 0 ]; then
         e_success "すべてのコンテナの準備のテストが成功しました"

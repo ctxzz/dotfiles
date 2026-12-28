@@ -13,6 +13,9 @@
 #
 # オプション:
 #   --init   make init (パッケージインストール) も実行する
+#
+# イメージに写すのは、HEAD のコミット済みの内容だけである (container_context.sh)。
+# 未コミットの変更と、追跡していないファイルは含まれない。
 
 set -eu
 
@@ -77,6 +80,15 @@ if [[ "$(uname)" == "Darwin" ]]; then
     fi
 fi
 
+# イメージに写すファイルを、一時ディレクトリに用意する。どの終わり方でも消す。
+# シグナルにも trap を置くのは、実行中の podman が終わるのを待ってから消すためである
+. "$DOTPATH/etc/test/container_context.sh"
+trap 'context_cleanup || exit 1' EXIT
+trap 'exit 129' HUP
+trap 'exit 130' INT
+trap 'exit 143' TERM
+context_prepare "$DOTPATH" || exit 1
+
 echo "=================================================="
 if [ -n "$MOCK_OS" ]; then
     echo " OS: $OS  [擬似テスト / MOCK_OS=$MOCK_OS]"
@@ -86,6 +98,7 @@ else
 fi
 echo " RUN_INIT: $RUN_INIT"
 echo "=================================================="
+context_describe "$DOTPATH" || exit 1
 echo ""
 
 echo "==> イメージをビルド中..."
@@ -96,8 +109,8 @@ podman build \
     --build-arg RUN_INIT="$RUN_INIT" \
     --build-arg MOCK_OS="$MOCK_OS" \
     -t "$IMAGE_NAME" \
-    -f "$DOTPATH/Containerfile" \
-    "$DOTPATH"
+    -f "$CONTEXT_DIR/Containerfile" \
+    "$CONTEXT_DIR"
 
 echo ""
 echo "==> コンテナテストを実行中..."
