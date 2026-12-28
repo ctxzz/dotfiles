@@ -394,16 +394,29 @@ for when in ("during the API call", "while the temporary file is written"):
           and {k: v[1] for k, v in tree(d).items()} == {"out.png": THEIRS})
 
 # deleting and creating often reuses the inode number; the file is still another one
+def held_open(path):
+  """Whether this process has the file open, which keeps its inode number taken."""
+  st, held = os.stat(path), False
+  for fd in os.listdir("/dev/fd"):
+    with contextlib.suppress(OSError):
+      held = held or os.path.samestat(os.fstat(int(fd)), st)
+  return held
+
+
 with tempfile.TemporaryDirectory() as d:
   put(f"{d}/out.png", OLD)
+  held = []
 
   def recreate():
+    held.append(held_open(f"{d}/out.png"))
     os.unlink(f"{d}/out.png")
     put(f"{d}/out.png", THEIRS)
 
   res = run_main(GEN, ["p", "-o", f"{d}/out.png", "--overwrite"], during_post=recreate)
   check("output: a file deleted and created again is not replaced",
         refused(res, f"{d}/out.png", posts=1) and get(f"{d}/out.png") == THEIRS)
+  check("output: the file to replace is kept open, so its number is not reused",
+        held == [True])
 
 with tempfile.TemporaryDirectory() as d:
   put(f"{d}/out.png", OLD)
