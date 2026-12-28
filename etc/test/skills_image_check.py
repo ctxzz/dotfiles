@@ -391,6 +391,18 @@ NOT_IMAGES = {
 SCRIPTS = {"gen_image": GEN, "describe_image": DESCRIBE}
 
 
+# why each kind is refused, so that one check cannot stand in for another
+REASONS = {
+  "an empty file": "is empty",
+  "a directory": "not a regular file",
+  "a device": "not a regular file",
+  "a FIFO": "not a regular file",
+  "a broken link": "cannot read",
+  "a missing file": "cannot read",
+  "a file over the size limit": "larger than 20 MB",
+}
+
+
 def in_args(name, d, *inputs):
   if name == "describe_image":
     return list(inputs)
@@ -453,7 +465,8 @@ for name, script in SCRIPTS.items():
       bad["a FIFO"] = f"{d}/fifo.png"
     for kind, path in bad.items():
       res = run_main(script, in_args(name, d, path))
-      check(f"{name}: refuses {kind} without calling the API", refused(res, path))
+      check(f"{name}: refuses {kind} without calling the API",
+            refused(res, path) and REASONS.get(kind, "is not a PNG") in res.error)
     r = command(script, *in_args(name, d, bad["text"]))
     check(f"command: {name} reports a bad input before the missing key",
           r.returncode != 0 and bad["text"] in r.stderr and "API_KEY" not in r.stderr
