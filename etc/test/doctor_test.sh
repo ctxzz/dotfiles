@@ -473,13 +473,16 @@ unit15() {
     setup_deployed
     rm "$T_HOME/.claude/settings.json"
     echo '{ "a": 1, ' > "$T_HOME/.claude/settings.json"
-    run_doctor -- --only claude
-    expect_rc 1 "不正な JSON"
-    expect_out "✗ ~/.claude/settings.json が不正な JSON です" "CLD-02 が FAIL"
+    # doctor は jq か python3 のどちらかで検査する
+    if has jq || test_require python3 "T-15 不正な JSON の検出（jq か python3 が必要）"; then
+        run_doctor -- --only claude
+        expect_rc 1 "不正な JSON"
+        expect_out "✗ ~/.claude/settings.json が不正な JSON です" "CLD-02 が FAIL"
+    fi
 
     # jq が無ければ python3 で検査し、どちらも無ければ SKIP
     rm -f "$TMP/stub/jq"
-    if [ -x "$TMP/stub/python3" ]; then
+    if test_require python3 "T-15 python3 での検出"; then
         run_doctor -- --only claude
         expect_out "✗ ~/.claude/settings.json が不正な JSON です" "python3 でも検出する"
     fi
@@ -761,6 +764,10 @@ unit29() {
     fi
     run_doctor -- --only claude
     for name in nvim fzf zsh git python3 jq; do
+        # 本物を呼ぶスタブは、本物があるときだけ作られる（make_stubs）
+        case "$name" in
+            git|python3|jq) test_require "$name" "T-29 $name に渡す環境変数" || continue ;;
+        esac
         if ! grep -q "^$name	" "$TMP/calls.log"; then
             ng "$name の呼び出しが記録されていない"
             continue
@@ -848,10 +855,7 @@ unit31() {
     setup
     mkdir "$T_HOME/.claude"
     for tool in jq python3; do
-        if [ ! -x "$TMP/stub/$tool" ]; then
-            ng "$tool が無いため検査の経路を確認できない"
-            continue
-        fi
+        test_require "$tool" "T-31 $tool での検査" || continue
         : > "$TMP/calls.log"
         json_case '{}' 0 "$tool: {}"
         json_case '' 1 "$tool: 空のファイル"
@@ -979,6 +983,8 @@ unit39() {
 unit40() {
     e_header "T-35: Linux で shellcheck が無い場合の案内"
     setup
+    # hook が使うほかのコマンドは、あることにする（settings.json が無いので、jq は実行されない）
+    echo "exit 0" | make_stub jq
     rm "$TMP/stub/shellcheck"
     run_doctor -- --only claude
     expect_out "! hook が使うコマンドがありません: shellcheck" "CLD-03 が WARN"
