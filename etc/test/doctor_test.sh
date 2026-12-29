@@ -1203,7 +1203,7 @@ setup_nested() {
 run_nested() {
     local esc=$'\033'
     RC=0
-    OUT="$(env -u TEST_SKIP_LOG DOTPATH="$TMP/repo" PATH="$TMP/fake:$PATH" TMPDIR="$TMP/work" \
+    OUT="$(env -u TEST_SKIP_LOG -u GIT_OPTIONAL_LOCKS DOTPATH="$TMP/repo" PATH="$TMP/fake:$PATH" TMPDIR="$TMP/work" \
         "$BASH" "$TMP/repo/etc/test/doctor_test.sh" "$1" 2>&1)" || RC=$?
     OUT="$(printf '%s\n' "$OUT" | sed "s/${esc}\[[0-9;]*m//g")"
     if [ -z "$(ls -A "$TMP/work")" ]; then
