@@ -650,7 +650,14 @@ cc17() {
 # スタブは、引数を 1 行 1 件で LOG に、build の対象の一覧を LOG.tree に書く。
 # BUILD_RC は build の終了コード、KILL_AT は途中で TERM を送る時点（archive か build）
 export LOG="" PID_FILE=""
-run_container() {
+run_container() { run_stubbed bash "$REPO/etc/test/run_container.sh" "$@"; }
+# run_container_make ARGS...: REPO の Makefile から呼ぶ。外の make と OS の変数を引き継がない
+run_container_make() {
+    run_stubbed env -u OS -u MAKEFLAGS -u MFLAGS -u MAKEFILES -u GNUMAKEFLAGS \
+        make -s --no-print-directory -C "$REPO" "$@"
+}
+# run_stubbed CMD...: podman をスタブに替えて CMD を実行する
+run_stubbed() {
     new_tmp_dir; LOG="$NEW_DIR/log"; PID_FILE="$NEW_DIR/pid"
     : > "$LOG"
     # shellcheck disable=SC2016
@@ -676,7 +683,7 @@ END
     # shellcheck disable=SC2016
     OUT="$(PATH="$STUB_BIN:$PATH" TMPDIR="$CTX_TMP" \
         BUILD_RC="${BUILD_RC:-}" KILL_AT="${KILL_AT:-}" \
-        bash -c 'echo "$$" > "$PID_FILE"; exec bash "$@"' _ "$REPO/etc/test/run_container.sh" "$@" 2>&1)" || RC=$?
+        bash -c 'echo "$$" > "$PID_FILE"; exec "$@"' _ "$@" 2>&1)" || RC=$?
     STUB_BIN=""
 }
 # build_file: -f に渡されたもの。build_dir: 最後の引数。called NAME: podman NAME が呼ばれた
@@ -777,6 +784,58 @@ rc04() {
     check "git も mktemp も呼ばない" [ ! -s "$LOG" ]
 }
 
+# container_args: podman build に渡した OS と --init の指定
+container_args() { sed -n '/^== build$/,/^== run$/p' "$LOG" | grep -E '^(BASE_IMAGE|RUN_INIT|MOCK_OS)=' | tr '\n' ' '; }
+
+rc05() {
+    e_header "RC-05: run_container.sh の引数の読み方"
+    new_repo
+    local args want
+    while IFS='|' read -r args want; do
+        # shellcheck disable=SC2086
+        run_container $args
+        check "[$args] 成功する" [ "$RC" -eq 0 ]
+        check "[$args] $want" [ "$(container_args)" = "$want " ]
+    done <<'END'
+|BASE_IMAGE=ubuntu:24.04 RUN_INIT=false MOCK_OS=
+--init|BASE_IMAGE=ubuntu:24.04 RUN_INIT=true MOCK_OS=
+fedora|BASE_IMAGE=fedora:39 RUN_INIT=false MOCK_OS=
+fedora --init|BASE_IMAGE=fedora:39 RUN_INIT=true MOCK_OS=
+--init fedora|BASE_IMAGE=fedora:39 RUN_INIT=true MOCK_OS=
+macos --init|BASE_IMAGE=ubuntu:24.04 RUN_INIT=true MOCK_OS=macos
+END
+    run_container ""
+    check "空の引数は、指定が無いのと同じ" [ "$RC:$(container_args)" = "0:BASE_IMAGE=ubuntu:24.04 RUN_INIT=false MOCK_OS= " ]
+    while IFS='|' read -r args want; do
+        # shellcheck disable=SC2086
+        run_container $args
+        check "[$args] 失敗する" [ "$RC" -eq 1 ]
+        check "[$args] 理由が出る" contains "$OUT" "$want"
+        check "[$args] podman を呼ばない" [ ! -s "$LOG" ]
+        check "[$args] 一時ディレクトリが残らない" no_leftover
+    done <<'END'
+unknown|不明な OS 指定: 'unknown'
+--unknown|不明なオプション: '--unknown'
+ubuntu --full|不明なオプション: '--full'
+-i ubuntu|不明なオプション: '-i'
+ubuntu fedora|余分な引数: 'fedora'
+--init ubuntu ubuntu|余分な引数: 'ubuntu'
+END
+
+    e_header "RC-05: make から呼んだとき"
+    while IFS='|' read -r args want; do
+        # shellcheck disable=SC2086
+        run_container_make $args
+        check "make $args: 成功する" [ "$RC" -eq 0 ]
+        check "make $args: $want" [ "$(container_args)" = "$want " ]
+    done <<'END'
+test-container|BASE_IMAGE=ubuntu:24.04 RUN_INIT=false MOCK_OS=
+test-container OS=fedora|BASE_IMAGE=fedora:39 RUN_INIT=false MOCK_OS=
+test-container-full|BASE_IMAGE=ubuntu:24.04 RUN_INIT=true MOCK_OS=
+test-container-full OS=fedora|BASE_IMAGE=fedora:39 RUN_INIT=true MOCK_OS=
+END
+}
+
 main() {
     local tool name
     for tool in git tar make; do
@@ -791,7 +850,7 @@ main() {
 
     # 引数があれば、その名前の検査だけを実行する
     [ "$#" -gt 0 ] || set -- cc01 cc02 cc03 cc04 cc05 cc06 cc07 cc08 cc09 cc10 cc11 cc12 \
-        cc13 cc14 cc15 cc16 cc17 rc01 rc02 rc03 rc04
+        cc13 cc14 cc15 cc16 cc17 rc01 rc02 rc03 rc04 rc05
     for name in "$@"; do
         "$name"
     done
