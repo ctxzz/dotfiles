@@ -544,7 +544,7 @@ CI でも、上の安全条件は省略しない。
 |---|---|---|
 | X-01 | 目印のファイルとリンクを置いた一時ディレクトリを `HOME` にして `deploy_test.sh` を実行する | 終了コード 0。その `HOME` の `find` による一覧、目印のファイルの内容、リンクの `readlink` の値が、実行の前後で変わっていない |
 | X-02 | `run_make` を使わずに `make HOME=<別の一時ディレクトリ> test` に相当する条件（`MAKEFLAGS` に `HOME=` を入れた状態）で `deploy_test.sh` を実行する | `MAKEFLAGS` で指定した側のディレクトリに何も作られていない |
-| X-03 | 空白を含む `TMPDIR`（`<base>/tmp dir`）で `deploy_test.sh` を実行する。隣に、目印のファイルを入れた `<base>/tmp` `<base>/dir` `<base>/tmp dir.keep` を置く | 終了コード 0。指定した `TMPDIR` が使われている。隣のディレクトリの一覧と目印の内容が変わっていない。`<base>` の直下に `.bak.` を含む名前が無い。実リポジトリの `git status --porcelain` と直下の一覧が変わっていない |
+| X-03 | 空白を含む `TMPDIR`（`<base>/tmp dir`）で `deploy_test.sh` を実行する。隣に、目印のファイルを入れた `<base>/tmp` `<base>/dir` `<base>/tmp dir.keep` を置く | 終了コード 0。指定した `TMPDIR` が使われている。隣のディレクトリの一覧と目印の内容が変わっていない。`<base>` の直下に `.bak.` を含む名前が無い。実リポジトリが変わっていない（調べ方は `03b-test-runner.md` 4.3 節） |
 | X-04 | `path_is_supported` に、受け入れるパスと拒否するパスを表形式で渡す。さらに、`'` を含む `TMPDIR` で `deploy_test.sh` `claude_migration_test.sh` `doctor_test.sh` を実行する | 判定が期待どおりである。どのテストも、理由を表示して終了コード 1 で終わり、make を 1 度も呼ばず、`TMPDIR` に何も残さない |
 
 X-01 から X-04 は、入れ子の実行では行わない。
