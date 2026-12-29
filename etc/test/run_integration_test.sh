@@ -469,6 +469,14 @@ rs04() {
     check "段階 1 が失敗になる" [ "$(results)" = "ox----------" ]
     check "制限時間によると伝える" contains "$OUT" "制限時間（1 秒）を超えました"
     check "段階の番号を渡して、自分自身を呼ぶ" contains "$OUT" "--stage 0"
+    # 段階 6 の zsh が、端末で答えを待ったまま止まる
+    new_box
+    stub zsh 'trap "" TERM HUP; echo "Ignore insecure directories?" > /dev/tty; echo $$ > "$BOX/pids"; sleep 60'
+    printf '. %q\nINT_REPO=%q WORK=%q INT_USER=x\n[ "$2" != 6 ] || stage_6\n' "$RUN" "$FHOME/.dotfiles" "$WORKDIR" > "$BOX/self"
+    in_run merged eval 'SELF="$BOX/self"; stage_limit() { echo 2; }; run_all; summarize'
+    check "段階 6 だけが失敗になる" [ "$(results)" = "ooooooxoooo-" ]
+    check "疑似端末の中のプロセスが残らない" gone "$BOX/pids"
+    check "何を待っていたかが、要約に出る" contains "${OUT##*要約}" "Ignore insecure directories?"
 }
 
 rs05() {
@@ -509,6 +517,7 @@ stage0() {
 }
 rs06() {
     e_header "RS-06: 段階 0 が、前提の不足を見つける"
+    test_require python3 "RS-06: 段階 0" || return 0
     local EXTRA="" EXTRA_VALUE="dummy-value" name
     good_prerequisites
     in_run merged stage0
@@ -541,6 +550,11 @@ rs06() {
     good_prerequisites
     in_run merged eval 'HOME=/; stage0'
     fails "HOME が違えば失敗する"
+    good_prerequisites
+    stub python3 'exit 1'
+    in_run merged stage0
+    fails "疑似端末を使えなければ失敗する"
+    check "理由が出る" contains "$OUT" "疑似端末"
     good_prerequisites
     rmdir "$FHOME/.dotfiles"
     in_run merged stage0
@@ -656,6 +670,7 @@ sed -n "s/^zinit light \"\(.*\)\"/\1/p" "$HOME/.dotfiles/.zsh/60_zinit.zsh" | wh
 echo "cloning" >&2'
 rs10() {
     e_header "RS-10: 段階 6 は、zinit の取得が完全なことを確かめる"
+    test_require python3 "RS-10: 段階 6" || return 0
     new_box
     mkdir -p "$FHOME/.dotfiles/etc/doctor" "$FHOME/.dotfiles/.zsh"
     cp -R "$DOTPATH/etc/doctor/checks" "$FHOME/.dotfiles/etc/doctor/checks"
@@ -690,6 +705,7 @@ judge() {
 }
 rs11() {
     e_header "RS-11: 段階 7 は、終了コード、標準エラー、目印のすべてで判定する"
+    test_require python3 "RS-11、RS-12: 段階 7 と 8" || return 0
     new_box
     local mark
     mark="$(. "$RUN"; printf '%s' "$ZSH_MARK")"
@@ -701,6 +717,9 @@ rs11() {
     judge "標準エラーが改行だけでも失敗する" fail 7 "echo '$mark'; echo >&2"
     judge "目印が無ければ失敗する" fail 7 "echo other"
     judge "終了コードが 0 でなければ失敗する" fail 7 "echo '$mark'; exit 1"
+    judge "端末への出力は、判定に使わない" pass 7 "echo '$mark'; echo 'to the terminal' > /dev/tty"
+    check "端末への出力を、捨てずに示す" contains "$OUT" "to the terminal"
+    judge "目印を端末にだけ出しても、成功にしない" fail 7 "echo '$mark' > /dev/tty"
 
     e_header "RS-12: 段階 8 は、make doctor が最後まで実行されたことを確かめる"
     # zsh の代わりに bash で実行する。print は、同じ引数で動く関数にする
@@ -781,6 +800,31 @@ END
     fails "結果のファイルがあっても、終了コードが 0 でなければ失敗する"
 }
 
+rs16() {
+    e_header "RS-16: 段階 8 が失敗したら、make doctor の FAIL と WARN の行を要約に出す"
+    new_box
+    cat > "$BOX/doctor" <<'END'
+doctor-begin
+
+mise
+  ✓ mise: ok-line
+  ! ツールの更新: warn-line
+      → warn-hint
+  ✗ 導入: fail-line
+      → fail-hint
+END
+    in_run merged eval 'stage_process() { [ "$1" -eq 8 ] || return 0; cp "$BOX/doctor" "$WORK/doctor.out"
+        cat "$BOX/doctor"; awk "BEGIN { for (i = 0; i < 200; i++) print \"  ✓ filler\" i }"; return 1; }; run_all; summarize'
+    local summary="${OUT##*要約}" text
+    for text in warn-line warn-hint fail-line fail-hint; do
+        check "要約に出る: $text" contains "$summary" "$text"
+    done
+    check "成功した確認は出さない" not contains "$summary" "ok-line"
+    sed 's/  !/  [WARN]/; s/  ✗/  [FAIL]/; s/→/->/' "$BOX/doctor" > "$BOX/ascii"; mv "$BOX/ascii" "$BOX/doctor"
+    in_run merged eval 'stage_process() { [ "$1" -eq 8 ] || return 0; cp "$BOX/doctor" "$WORK/doctor.out"; return 1; }; run_all; summarize'
+    check "UTF-8 でない形の FAIL も出る" contains "${OUT##*要約}" "fail-hint"
+}
+
 rs15() {
     e_header "RS-15: コンテナの定義に、先に入れてはいけないものが無い"
     local file="$DOTPATH/etc/test/integration/Containerfile" text name
@@ -792,6 +836,61 @@ rs15() {
     check "Ubuntu 24.04 を使う" grep -qE '^FROM .*ubuntu:24\.04$' <<< "$text"
     check "一般ユーザーで実行する" [ "$(sed -n 's/^USER //p' <<< "$text")" = tester ]
     check "UID を固定しない" not grep -qE 'useradd.* (-u|--uid)' <<< "$text"
+}
+
+# --- 疑似端末（pty_run.py） ----------------------------------------------------------
+
+PTY="$DOTPATH/etc/test/integration/pty_run.py"
+# pty CMD...: 疑似端末の中で CMD を実行する。標準出力は $BOX/out、標準エラーは $BOX/err、端末は $BOX/tty
+pty() {
+    RC=0
+    python3 -I "$PTY" "$BOX/tty" "$@" > "$BOX/out" 2> "$BOX/err" < /dev/null || RC=$?
+    OUT="$(cat "$BOX/out" "$BOX/err" "$BOX/tty" 2>/dev/null)"
+}
+# gone FILE: FILE に書いた番号のプロセスが、少し待てば、すべて無くなる
+gone() {
+    local i pid alive
+    [ -s "$1" ] || return 1
+    for i in 1 2 3 4 5 6 7 8 9 10; do
+        alive=0
+        for pid in $(cat "$1"); do ! kill -0 "$pid" 2>/dev/null || alive=1; done
+        [ "$alive" -eq 1 ] || return 0
+        sleep 0.5
+    done
+    echo "残っているプロセスの確認: $i 回" >&2
+    return 1
+}
+pt01() {
+    e_header "PT-01: 疑似端末の中で実行し、標準出力と標準エラーを、端末と分けて受け取る"
+    test_require python3 "PT-01: 疑似端末" || return 0
+    local pid
+    new_box
+    pty bash -c 'echo out; echo err >&2; echo term > /dev/tty; [ -t 0 ] && [ ! -t 1 ] && [ ! -t 2 ] && exit 7'
+    check "コマンドの終了コードを返す（標準入力だけが端末）" [ "$RC" -eq 7 ]
+    check "標準出力に、復帰文字などを足さない" cmp -s "$BOX/out" <(echo out)
+    check "標準エラーに、復帰文字などを足さない" cmp -s "$BOX/err" <(echo err)
+    check "端末への出力は、別のファイルに残る" contains "$(cat "$BOX/tty")" "term"
+    pty bash -c 'kill -9 $$'
+    check "シグナルで終わったら、128 を足した値を返す" [ "$RC" -eq 137 ]
+    pty bash -c 'awk "BEGIN { while (1) print }" | head -n 1 > /dev/null; exit "${PIPESTATUS[0]}"'
+    check "SIGPIPE を無視させない" [ "$RC" -eq 141 ]
+    pty "$BOX/no-such-command"
+    check "コマンドが無ければ 127" [ "$RC" -eq 127 ]
+    check "理由が出る" contains "$(cat "$BOX/err")" "no-such-command"
+    pty bash -c '(trap "" HUP; sleep 3) & exit 0'
+    check "端末を開いたままのプロセスが残っても、コマンドが終われば終わる" [ "$RC" -eq 0 ]
+
+    e_header "PT-02: 止められたら、疑似端末の中のプロセスを残さない"
+    # 止まらない場合の歯止めとして、sleep は 60 秒で終わる
+    python3 -I "$PTY" "$BOX/tty" bash -c 'trap "" TERM HUP; echo asking > /dev/tty
+        (trap "" TERM HUP; exec sleep 60) & echo "$$ $!" > "$1.new"; mv "$1.new" "$1"; wait' - "$BOX/pids" &
+    pid=$!
+    while [ ! -s "$BOX/pids" ] && kill -0 "$pid" 2>/dev/null; do sleep 0.1; done
+    kill -TERM "$pid"
+    RC=0; wait "$pid" || RC=$?
+    check "143 で終わる" [ "$RC" -eq 143 ]
+    check "TERM と HUP を無視するプロセスも残らない" gone "$BOX/pids"
+    check "それまでの端末への出力が残る" contains "$(cat "$BOX/tty")" "asking"
 }
 
 # --- 起動の確認（check_zsh.zsh と check_nvim.lua） ----------------------------------
@@ -825,9 +924,10 @@ zsh_case() {
 zs01() {
     e_header "ZS-01: check_zsh.zsh が、設定を読み込んでいない zsh を見分ける"
     test_require zsh "ZS-01: check_zsh.zsh" || return 0
+    test_require python3 "ZS-01: check_zsh.zsh" || return 0
     local name
     new_zsh_home
-    zsh_case "必要なものがすべてあれば、端末が無くても成功する" pass
+    zsh_case "必要なものがすべてあれば成功する" pass
     check "check_zsh.zsh が、同じ目印を出す" contains "$OUT" "integration: check_zsh.zsh finished"
     : > "$FHOME/.zshrc"
     zsh_case "設定が空なら失敗する" fail "関数 zinit がありません"
@@ -851,6 +951,22 @@ zs01() {
     new_zsh_home
     echo 'exit 0' >> "$FHOME/.zshrc"
     zsh_case "設定の途中で zsh が終わったら失敗する" fail "最後まで実行されていません"
+
+    e_header "ZS-02: 端末が無いためのメッセージが、疑似端末の中では出ない"
+    # fzf の統合スクリプトが、最後にオプションを元に戻す書き方
+    local restore='zmodload zsh/parameter
+saved="options=(${(j: :)${(kv)options[@]}})"
+eval $saved'
+    new_zsh_home
+    printf '%s\n' "$restore" >> "$FHOME/.zshrc"
+    zsh_case "段階 7 は成功する" pass
+    # 端末の無い新しいセッションで、同じ設定の zsh を起動する
+    OUT="$(PATH="$BIN:/usr/bin:/bin" HOME="$FHOME" python3 -c 'import os, sys
+if os.fork():
+    sys.exit(os.wait()[1] >> 8)
+os.setsid()
+os.execvp("zsh", ["zsh", "-i", "-c", "exit"])' 2>&1 < /dev/null)"
+    check "端末が無ければ、メッセージが出る（この検査に意味があることの確認）" contains "$OUT" "can't change option: zle"
 }
 
 # 起動時に読み込まれるものだけを、空の Lua で置いた Neovim の設定
@@ -926,7 +1042,7 @@ main() {
     done
     # 引数があれば、その名前の検査だけを実行する
     [ "$#" -gt 0 ] || set -- in01 in02 in03 in04 in05 in06 in07 \
-        rs01 rs02 rs03 rs04 rs05 rs06 rs07 rs08 rs09 rs10 rs11 rs13 rs15 zs01 nv01
+        rs01 rs02 rs03 rs04 rs05 rs06 rs07 rs08 rs09 rs10 rs11 rs13 rs15 rs16 pt01 zs01 nv01
     for name in "$@"; do
         "$name"
     done

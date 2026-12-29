@@ -92,6 +92,8 @@ stage_0() {
     for name in $FORBIDDEN_ENV; do
         [ -z "${!name+set}" ] || problem "環境変数 $name が設定されています"
     done
+    # zsh は疑似端末の中で起動する
+    python3 -I "$HERE/pty_run.py" "$WORK/tty-0" sh -c ': < /dev/tty' || problem "疑似端末を使えません"
     [ "$bad" -eq 0 ] || return 1
     echo "前提はすべて満たされています"
 }
@@ -158,17 +160,30 @@ stage_5() {
     echo "設定にある $count 件のツールは、すべて導入されています"
 }
 
-# run_zsh ARGS...: 最小限の環境変数で zsh を起動する。mise のディレクトリを PATH に足さない。
-# zsh の設定が PATH を整えることが、確認の対象だからである
+# run_zsh N ARGS...: 段階 N の zsh を、疑似端末の中で、最小限の環境変数で起動する。
+# 端末が無いと、fzf の統合スクリプトが「can't change option: zle」を標準エラーに出す（設計 3.7 節）。
+# 標準出力と標準エラーは端末につながないので、これまでどおりに受け取れる。
+# mise のディレクトリを PATH に足さない。zsh の設定が PATH を整えることが、確認の対象だからである
 run_zsh() {
-    env -i HOME="$HOME" USER="$INT_USER" TERM=xterm-256color LANG=C.UTF-8 PATH="$PATH" \
-        zsh "$@" < /dev/null
+    local log="$WORK/tty-$1" rc=0; shift
+    python3 -I "$HERE/pty_run.py" "$log" \
+        env -i HOME="$HOME" USER="$INT_USER" TERM=xterm-256color LANG=C.UTF-8 PATH="$PATH" \
+        zsh "$@" || rc=$?
+    return "$rc"
+}
+
+# show_terminal N: 段階 N の zsh が、端末に直接書いたものを示す。判定には使わない
+show_terminal() {
+    [ -s "$WORK/tty-$1" ] || return 0
+    echo "zsh の端末に、次の出力があります（末尾だけ。判定には使いません）:"
+    excerpt "$SUMMARY_LINES" "$WORK/tty-$1" | LC_ALL=C tr -d '\000-\010\013-\037\177'
 }
 
 stage_6() {
     local rc=0 plugins bad=0
     cd "$HOME" || return 1
-    run_zsh -i -c exit || rc=$?
+    run_zsh 6 -i -c exit || rc=$?
+    show_terminal 6
     if [ "$rc" -ne 0 ]; then
         echo "zsh の終了コードが $rc です"
         return 1
@@ -191,8 +206,9 @@ stage_6() {
 stage_7() {
     local rc=0 bad=0
     cd "$HOME" || return 1
-    run_zsh -i -c "source '$HERE/check_zsh.zsh'" > "$WORK/zsh.out" 2> "$WORK/zsh.err" || rc=$?
+    run_zsh 7 -i -c "source '$HERE/check_zsh.zsh'" > "$WORK/zsh.out" 2> "$WORK/zsh.err" || rc=$?
     cat "$WORK/zsh.out"
+    show_terminal 7
     if [ "$rc" -ne 0 ]; then
         echo "zsh の終了コードが $rc です"
         bad=1
@@ -214,9 +230,10 @@ stage_8() {
     local rc=0
     cd "$HOME" || return 1
     # zsh が途中で終わっても成功にならないよう、前後に目印を出す
-    run_zsh -i -c "print -r -- 'doctor-begin'; command make -C '$INT_REPO' doctor; rc=\$?; print -r -- \"doctor-end \$rc\"; exit \$rc" \
+    run_zsh 8 -i -c "print -r -- 'doctor-begin'; command make -C '$INT_REPO' doctor; rc=\$?; print -r -- \"doctor-end \$rc\"; exit \$rc" \
         > "$WORK/doctor.out" || rc=$?
     cat "$WORK/doctor.out"
+    show_terminal 8
     if [ "$rc" -ne 0 ]; then
         echo "zsh の中の make doctor の終了コードが $rc です"
         return 1
@@ -348,7 +365,11 @@ run_stage() {
     fi
     echo fail > "$WORK/result-$n"
     case "$rc" in
-        124|137) echo "制限時間（$(stage_limit "$n") 秒）を超えました" > "$WORK/reason-$n" ;;
+        124|137)
+            echo "制限時間（$(stage_limit "$n") 秒）を超えました" > "$WORK/reason-$n"
+            # 途中で止められた段階は、端末への出力を示せていない。答えを待っていたかどうかが分かる
+            show_terminal "$n" | tee -a "$err"
+            ;;
         *) echo "終了コード $rc" > "$WORK/reason-$n" ;;
     esac
     echo "段階 $n は失敗しました: $(cat "$WORK/reason-$n")"
@@ -374,6 +395,16 @@ excerpt() {
         | tail -n "$1" | LC_ALL=C cut -c 1-300
 }
 
+# doctor_problems FILE: make doctor の出力から、FAIL と WARN の行と、その対処の行だけを出す。
+# 記号は etc/doctor/lib.sh の doc_render のもの
+doctor_problems() {
+    awk '
+        /^  (✗|!|\[FAIL\]|\[WARN\]) / { print; shown = 1; next }
+        shown && /^      / { print; next }
+        { shown = 0 }
+    ' "$1"
+}
+
 # summarize: 段階 12。すべての段階が成功したときだけ 0 を返す
 summarize() {
     local n label time passed=0 failed=0 skipped=0 total
@@ -397,6 +428,10 @@ summarize() {
             echo "回数の制限（rate limit）を示すメッセージが、段階 $n の出力にあります"
         fi
     done
+    if [ "$(result 8)" = fail ] && [ -s "$WORK/doctor.out" ]; then
+        printf '\n---------- make doctor の FAIL と WARN ----------\n'
+        doctor_problems "$WORK/doctor.out" | head -n "$SUMMARY_DIFFS" | LC_ALL=C cut -c 1-300
+    fi
     for n in $STAGES; do
         [ "$(result "$n")" = fail ] || continue
         if [ -s "$WORK/diff-$n" ]; then
