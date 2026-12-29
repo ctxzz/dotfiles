@@ -77,6 +77,16 @@ etc/test/
 ├── container_context.sh    # コンテナのイメージに写すファイルを、コミット済みの内容から用意して照合する（source して使う）
 ├── container_context_test.sh # 上記と run_container.sh のテスト（使い捨てのリポジトリと podman のスタブを使用）
 ├── run_container.sh        # Podman のコンテナで make test を実行（make test-container）
+├── run_integration.sh      # 冪等性と起動の統合テストの入口（make test-integration。Podman とネットワークを使用）
+├── run_integration_test.sh # 上記と integration/ の中のスクリプトのテスト（スタブを使用。コンテナは使わない）
+├── integration_snapshot_test.sh # integration/snapshot.py のテスト（一時ディレクトリと dpkg-query のスタブを使用）
+├── integration/            # 統合テストの本体（コンテナの中だけで実行する）
+│   ├── Containerfile       # Ubuntu 24.04、一般ユーザー、最小限のコマンド
+│   ├── run.sh              # 段階 0 〜 12（deploy と init を 2 回、状態の比較、zsh と Neovim の起動、集計）
+│   ├── snapshot.py         # 状態の一覧の作成と比較
+│   ├── exclude.txt         # 比較から除くもの（1 件ごとに、直前の行に # で理由を書く）
+│   ├── check_zsh.zsh       # zsh の設定が読み込まれたことの確認
+│   └── check_nvim.lua      # Neovim の設定が読み込まれ、エラーが無いことの確認
 ├── deploy_helpers.sh       # deploy / clean / uninstall のテストの補助関数（run_make、fixture、安全確認）
 ├── deploy_test.sh          # deploy / clean / uninstall のテスト（一時 HOME と fixture を使用）
 ├── doctor_test.sh          # make doctor / make list-links のテスト（一時 HOME とスタブを使用）

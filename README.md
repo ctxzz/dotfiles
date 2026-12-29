@@ -237,6 +237,20 @@ zsh -lc 'env | grep "^FPATH="'
     warning and a count if the working tree has such changes.
   - They need a Git checkout. The build stops if the exported files differ from the
     commit, for example because of `export-ignore` or a filter in `.git/info/attributes`.
+- `make test-integration` checks a real setup in a throwaway Ubuntu 24.04 container
+  (Podman), as a regular user: it runs `make deploy && make init` twice and compares
+  the resulting state, then starts zsh and Neovim and checks that they load this
+  configuration without errors.
+  - It tests the **committed** contents of `HEAD`, like `make test-container`.
+  - It needs Podman (on macOS, a running Podman machine) and the network. It takes no
+    arguments, and is not part of `make test`.
+  - It does not pass host environment variables to the container, including
+    `GITHUB_TOKEN` and proxy settings, so it does not work where a proxy is required.
+    Without a token, GitHub's rate limit can make it fail; it reports that and does not retry.
+  - Expect tens of minutes. Each step has a time limit (43 minutes in total, plus the image build).
+  - The full output is saved to a file on the host. On failure, a short summary to paste
+    into a report is printed at the end.
+  - CI runs it weekly and on demand (`.github/workflows/integration.yml`), not on pull requests.
 
 ### Doctor
 
