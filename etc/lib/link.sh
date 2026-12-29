@@ -109,7 +109,7 @@ can_confirm_absence() {
 #   1  確かめられない（原因を標準出力に返す）
 #   3  途中のディレクトリが本当に無いか、ディレクトリではない
 walk_parents() {
-    local rest="${1#/}" depth="$2" dir="/" target rc nl=$'\n'
+    local rest="${1#/}" depth="$2" dir="/" target rc
     while :; do
         if [ -d "$dir" ]; then
             is_searchable_dir "$dir" || { printf '%s\n' "$dir"; return 1; }
@@ -118,11 +118,11 @@ walk_parents() {
         else
             # たどれないリンク。その先が本当に無いのか、確かめられないだけなのかを調べる
             [ "$depth" -lt 40 ] || { printf '%s\n' "$dir"; return 1; }
-            # コマンド置換は末尾の改行をすべて取り除くので、目印を付けて読み取り、
-            # 目印と、readlink が加えた改行 1 つだけを取り除く
-            target="$(readlink "$dir" && printf x)" || { printf '%s\n' "$dir"; return 1; }
+            # コマンド置換は末尾の改行をすべて取り除くので、目印を付けて読み取る。
+            # readlink が改行を加えるかどうかは、リンク先が改行で終わるときに OS によって違うので、
+            # -n で加えさせない
+            target="$(readlink -n "$dir" && printf x)" || { printf '%s\n' "$dir"; return 1; }
             target="${target%x}"
-            target="${target%"$nl"}"
             case "$target" in
                 /*) ;;
                 *) target="${dir%/*}/$target" ;;
