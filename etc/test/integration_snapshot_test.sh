@@ -52,6 +52,9 @@ new_box() {
     new_tmp_dir; BOX="$NEW_DIR"; H="$BOX/ho me"
     mkdir -p "$H/.config/app" "$H/.cache/mise" "$H/.cache/mise-backup" "$H/.dotfiles/nvim" "$BOX/out" "$BOX/bin" "$BOX/etc"
     echo one > "$H/.config/app/conf"
+    # 権限の変化を確かめるので、利用者の umask に左右されないようにする
+    chmod 0644 "$H/.config/app/conf"
+    chmod 0755 "$H/.config/app"
     echo cache > "$H/.cache/mise/data"
     echo backup > "$H/.cache/mise-backup/data"
     echo lock > "$H/.dotfiles/nvim/lazy-lock.json"
