@@ -95,7 +95,8 @@ LINK = link() { \
 # unlink DST: remove DST only if it is a symlink pointing into this repo, so
 # clean never touches real files or links owned by something else. If the link
 # cannot be read, fail instead of taking it for someone else's.
-# DST までの途中に検索できないディレクトリがあると、リンクがあっても [ -L ] は偽になる。
+# DST までの途中に検索できないディレクトリや、たどれないリンクがあると、DST にリンクが
+# あっても [ -L ] は偽になる。
 # DST が見えないときは、本当に無いことを link.sh の関数で確かめ、確かめられなければ失敗する。
 UNLINK = unlink_own() { \
 	if [ -L "$$1" ]; then \
@@ -106,12 +107,9 @@ UNLINK = unlink_own() { \
 			*) echo "skip (not linked to $(DOTPATH)): $$1" ;; \
 		esac; \
 	elif [ ! -e "$$1" ]; then \
-		dir="$$(bash -c '. "$$1/etc/lib/link.sh" && unsearchable_dir "$$2"' _ '$(DOTPATH)' "$$1")" \
-			|| { echo "error: リンクの有無を確かめられません: $$1" >&2; return 1; }; \
-		if [ -n "$$dir" ]; then \
-			echo "error: 検索の権限（x）が無いため、リンクの有無を確かめられません: $$1（$${dir}）" >&2; \
-			return 1; \
-		fi; \
+		reason="$$(bash -c '. "$$1/etc/lib/link.sh" && can_confirm_absence "$$2"' _ '$(DOTPATH)' "$$1")" || { \
+			echo "error: 途中を検索できないか、たどれないため、リンクの有無を確かめられません: $$1（$${reason:-原因は不明}）" >&2; \
+			return 1; }; \
 	fi; \
 }
 

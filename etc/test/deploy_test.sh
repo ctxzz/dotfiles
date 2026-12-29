@@ -1738,7 +1738,7 @@ cleaned_outside() {
 
 unit38() {
     e_header "D-23: 検索できないディレクトリの中のリンクを、無いとみなさない"
-    local name mode probe dir dst missing flag outside
+    local name mode probe dir dst missing flag outside i
     while read -r mode name probe; do
         setup_fixture
         make_target deploy
@@ -1805,6 +1805,43 @@ EOF
             contains "$OUT" "リンクの有無を確かめられません: $FHOME/.config/nvim（$outside/locked）"
     fi
 
+    # ~/.config のリンクをたどれない理由が、権限の表示だけでは分からない場合。
+    # newline は、リンク先の名前が改行で終わる。long は、たどれる回数を超える。loop は、自分を指す
+    for name in newline long loop; do
+        setup_fixture
+        new_tmp_dir; outside="$NEW_DIR"
+        mkdir -p "$outside/locked/config"
+        ln -s "$FIXTURE/nvim" "$outside/locked/config/nvim"
+        case "$name" in
+            newline)
+                ln -s alias$'\n' "$FHOME/.config"
+                ln -s "$outside/locked/config" "$FHOME/alias"$'\n' ;;
+            long)
+                ln -s s1 "$FHOME/.config"
+                for ((i = 1; i < 60; i++)); do ln -s "s$((i + 1))" "$FHOME/s$i"; done
+                ln -s "$outside/locked/config" "$FHOME/s60" ;;
+            loop) ln -s .config "$FHOME/.config" ;;
+        esac
+        make_rm_stub
+        [ "$name" != newline ] || lock_dir 0600 "$outside/locked"
+        if [ -d "$FHOME/.config" ]; then
+            unlock_dir
+            test_skip "D-23 $name" "権限を外しても検索できる（root など）ため確認できない"
+            continue
+        fi
+        make_stubbed "$FIXTURE" "$FHOME" clean
+        check "~/.config をたどれない（${name}）: clean の終了コードが 0 でない" [ "$RC" -ne 0 ]
+        check "~/.config をたどれない（${name}）: 確かめられないリンクが出る" \
+            contains "$OUT" "リンクの有無を確かめられません: $FHOME/.config/nvim（"
+        make_stubbed "$FIXTURE" "$FHOME" uninstall
+        unlock_dir
+        check "~/.config をたどれない（${name}）: uninstall の終了コードが 0 でない" [ "$RC" -ne 0 ]
+        check "~/.config をたどれない（${name}）: uninstall を実行した" [ "$RC" -ne 99 ]
+        check "~/.config をたどれない（${name}）: uninstall は、リポジトリの削除に進まない" [ ! -s "$RM_LOG" ]
+        check "~/.config をたどれない（${name}）: 先にあるリンクが残る" \
+            links_to "$outside/locked/config/nvim" "$FIXTURE/nvim"
+    done
+
     # 本当に無い場合は、これまでどおり成功する
     for name in absent dangling file; do
         setup_fixture
@@ -1820,7 +1857,7 @@ EOF
         check "~/.config が無い（${name}）: uninstall は削除に進む" [ "$RC:$(cat "$RM_LOG")" = "0:-rf|--|$FIXTURE" ]
     done
     setup_fixture
-    printf '\nunsearchable_dir() { return 1; }\n' >> "$FIXTURE/etc/lib/link.sh"
+    printf '\ncan_confirm_absence() { return 1; }\n' >> "$FIXTURE/etc/lib/link.sh"
     make_target clean
     check "調べる処理そのものの失敗を、無いとみなさない" [ "$RC" -ne 0 ]
 }

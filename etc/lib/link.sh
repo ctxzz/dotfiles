@@ -87,32 +87,52 @@ is_searchable_dir() {
     [ -d "$1" ] && [ -x "$1" ]
 }
 
-# unsearchable_dir PATH
-# PATH（絶対パス）の親までのディレクトリを / から順に調べ、あるのに検索できないものがあれば、
-# 最初の 1 つを標準出力に返す。無ければ何も出力しない。ファイルシステムは変更しない。戻り値は常に 0。
-# 途中のディレクトリが本当に無ければ、PATH も無いと分かるので、何も出力しない。
-# 途中にたどれないリンクがあれば、その先が本当に無いのか、検索できないだけなのかを調べる。
-# 2 つ目の引数は、リンクをたどった回数（内部で使う）。輪になったリンクで止まるために数える。
-unsearchable_dir() {
-    local rest="${1#/}" depth="${2:-0}" dir="/" target
+# can_confirm_absence PATH
+# PATH（絶対パス）が見えないとき、本当に無いといえるなら 0 を返す。確かめられなければ、
+# 原因のディレクトリかリンクを標準出力に返し、1 を返す。ファイルシステムは変更しない。
+#   0  親までのディレクトリをすべて検索できる。または、途中のディレクトリが本当に無い
+#   1  途中のディレクトリを検索できない。または、途中のリンクをたどれず、その先が
+#      本当に無いことも確かめられない（輪になっている、たどる回数が多すぎるなど）
+can_confirm_absence() {
+    local rc=0
+    walk_parents "$1" 0 || rc=$?
+    case "$rc" in
+        0|3) return 0 ;;
+        *) return 1 ;;
+    esac
+}
+
+# walk_parents PATH DEPTH
+# can_confirm_absence の本体。PATH の親までのディレクトリを / から順に調べる。
+# DEPTH は、これまでにたどったリンクの数。輪になったリンクで止まるために数える。
+#   0  すべて検索できる
+#   1  確かめられない（原因を標準出力に返す）
+#   3  途中のディレクトリが本当に無いか、ディレクトリではない
+walk_parents() {
+    local rest="${1#/}" depth="$2" dir="/" target rc nl=$'\n'
     while :; do
         if [ -d "$dir" ]; then
-            if ! is_searchable_dir "$dir"; then
-                printf '%s\n' "$dir"
-                return 0
-            fi
-        elif [ -L "$dir" ] && [ "$depth" -lt 40 ]; then
-            # リンク先を読み取れなければ、確かめられないものとして扱う
-            target="$(readlink "$dir")" || { printf '%s\n' "$dir"; return 0; }
+            is_searchable_dir "$dir" || { printf '%s\n' "$dir"; return 1; }
+        elif [ -e "$dir" ] || [ ! -L "$dir" ]; then
+            return 3
+        else
+            # たどれないリンク。その先が本当に無いのか、確かめられないだけなのかを調べる
+            [ "$depth" -lt 40 ] || { printf '%s\n' "$dir"; return 1; }
+            # コマンド置換は末尾の改行をすべて取り除くので、目印を付けて読み取り、
+            # 目印と、readlink が加えた改行 1 つだけを取り除く
+            target="$(readlink "$dir" && printf x)" || { printf '%s\n' "$dir"; return 1; }
+            target="${target%x}"
+            target="${target%"$nl"}"
             case "$target" in
                 /*) ;;
                 *) target="${dir%/*}/$target" ;;
             esac
             # リンク先そのものも調べるよう、その中のものとして渡す
-            unsearchable_dir "$target/." "$((depth + 1))"
-            return 0
-        else
-            return 0
+            rc=0
+            walk_parents "$target/." "$((depth + 1))" || rc=$?
+            # 1 段ずつならたどれても、OS は dir をたどれなかったので、確かめられたとはみなさない
+            [ "$rc" -ne 0 ] || { printf '%s\n' "$dir"; return 1; }
+            return "$rc"
         fi
         # 最後の要素は PATH そのものなので、調べない
         case "$rest" in
