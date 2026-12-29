@@ -4,13 +4,15 @@
 設計: docs/design/03c-integration-tests.md 3.7 節
 
   pty_run.py LOG COMMAND [ARGS...]
+  pty_run.py --no-terminal COMMAND [ARGS...]
 
 コマンドの制御端末と標準入力を、新しい疑似端末にする。標準出力と標準エラーは、このスクリプトの
 ものをそのまま渡す。端末を通らないので、復帰文字などは足されず、2 つが混ざることもない。
 コマンドが端末に直接書いたものは、LOG に保存する。端末に入力は送らない。
+--no-terminal では、逆に、制御端末の無い新しいセッションで実行する。標準入力は /dev/null にする。
 
 終了コードは、コマンドのもの（シグナルで終わったときは 128 を足した番号）。
-TERM、INT、HUP を受けたら、疑似端末の中のプロセスをすべて終わらせてから、128 を足した番号で終わる。
+TERM、INT、HUP を受けたら、そのセッションのプロセスをすべて終わらせてから、128 を足した番号で終わる。
 """
 
 import fcntl
@@ -36,10 +38,10 @@ def stop(number, _frame):
     raise Stopped(number)
 
 
-def start(command):
-    """子プロセスを、新しいセッションと疑似端末の中で始める"""
+def start(command, terminal):
+    """子プロセスを、新しいセッションの中で始める。terminal なら、疑似端末を制御端末にする"""
     out, err = os.dup(1), os.dup(2)
-    pid, master = pty.fork()
+    pid, master = pty.fork() if terminal else (os.fork(), None)
     if pid:
         os.close(out)
         os.close(err)
@@ -49,7 +51,11 @@ def start(command):
         # INT と QUIT も無視されている
         for number in STOP_SIGNALS + (signal.SIGQUIT, signal.SIGPIPE, signal.SIGXFSZ):
             signal.signal(number, signal.SIG_DFL)
-        fcntl.ioctl(0, termios.TIOCSWINSZ, struct.pack("HHHH", 24, 80, 0, 0))
+        if terminal:
+            fcntl.ioctl(0, termios.TIOCSWINSZ, struct.pack("HHHH", 24, 80, 0, 0))
+        else:
+            os.setsid()
+            os.dup2(os.open(os.devnull, os.O_RDONLY), 0)
         os.dup2(out, 1)
         os.dup2(err, 2)
         os.execvp(command[0], command)
@@ -98,7 +104,7 @@ def reap(pid):
 
 
 def finish(pid):
-    """疑似端末の中のプロセスを、すべて終わらせる"""
+    """新しいセッションのプロセスを、すべて終わらせる"""
     for number in STOP_SIGNALS:
         signal.signal(number, signal.SIG_IGN)
     kill_all(pid, signal.SIGHUP)
@@ -129,14 +135,15 @@ def copy(master, log, wait):
 
 def main():
     if len(sys.argv) < 3:
-        print("usage: pty_run.py LOG COMMAND [ARGS...]", file=sys.stderr)
+        print("usage: pty_run.py LOG|--no-terminal COMMAND [ARGS...]", file=sys.stderr)
         return 2
-    with open(sys.argv[1], "wb", buffering=0) as log:
+    terminal = sys.argv[1] != "--no-terminal"
+    with open(sys.argv[1] if terminal else os.devnull, "wb", buffering=0) as log:
         for number in STOP_SIGNALS:
             signal.signal(number, stop)
-        pid, master = start(sys.argv[2:])
+        pid, master = start(sys.argv[2:], terminal)
         try:
-            opened = True
+            opened = terminal
             while True:
                 code = reap(pid)
                 # コマンドが終わったら、端末を開いたままのプロセスがあっても待たない
