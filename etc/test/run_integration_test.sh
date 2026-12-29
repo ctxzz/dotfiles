@@ -693,6 +693,7 @@ rs11() {
     local mark
     mark="$(. "$RUN"; printf '%s' "$ZSH_MARK")"
     check "目印が決まっている" [ -n "$mark" ]
+    check "check_zsh.zsh が、同じ目印を出す" grep -qF "$mark" "$DOTPATH/etc/test/integration/check_zsh.zsh"
     judge "すべて満たせば成功する" pass 7 "echo '$mark'"
     judge "標準エラーに 1 バイトでもあれば失敗する" fail 7 "echo '$mark'; printf x >&2"
     check "標準エラーの内容が出る" contains "$OUT" "x"
@@ -792,6 +793,128 @@ rs15() {
     check "UID を固定しない" not grep -qE 'useradd.* (-u|--uid)' <<< "$text"
 }
 
+# --- 起動の確認（check_zsh.zsh と check_nvim.lua） ----------------------------------
+#
+# 設定を読み込んでいない zsh と Neovim も、エラーを出さずに 0 で終わる。
+# 確認のスクリプトが、設定の足りない状態をそれぞれ見分けることを、本物の zsh と Neovim で確かめる。
+
+# zsh の設定を、項目ごとに書いた .zshrc。本物の設定が用意するものだけを、スタブで置く
+ZSHRC='function zinit() { : }
+export MISE_SHELL=zsh
+path=(~/tools $path)'
+new_zsh_home() {
+    local name
+    new_box
+    rm "$BIN/zsh"
+    ln -s "$(command -v zsh)" "$BIN/zsh"
+    mkdir "$FHOME/tools"
+    for name in mise nvim fzf zoxide; do stub "$name" 'exit 0'; mv "$BIN/$name" "$FHOME/tools/$name"; done
+    printf '%s\n' "$ZSHRC" > "$FHOME/.zshrc"
+}
+# zsh_case NAME pass|fail [EXPECTED]: 段階 7 を、本物の zsh で実行する
+zsh_case() {
+    # この環境にある別の nvim や fzf を拾わないよう、PATH を絞る
+    in_run merged eval 'PATH="$BIN:/usr/bin:/bin"; stage_7'
+    if [ "$2" = pass ]; then passes "$1"; else fails "$1"; fi
+    [ -z "${3:-}" ] || check "理由が出る（$3）" contains "$OUT" "$3"
+}
+zs01() {
+    e_header "ZS-01: check_zsh.zsh が、設定を読み込んでいない zsh を見分ける"
+    test_require zsh "ZS-01: check_zsh.zsh" || return 0
+    local name
+    new_zsh_home
+    zsh_case "必要なものがすべてあれば、端末が無くても成功する" pass
+    check "check_zsh.zsh が、同じ目印を出す" contains "$OUT" "integration: check_zsh.zsh finished"
+    : > "$FHOME/.zshrc"
+    zsh_case "設定が空なら失敗する" fail "関数 zinit がありません"
+    check "最初の不足で止まらず、最後まで確かめる" contains "$OUT" "MISE_SHELL"
+    grep -v zinit <<< "$ZSHRC" > "$FHOME/.zshrc"
+    zsh_case "zinit を読み込んでいなければ失敗する" fail "関数 zinit がありません"
+    grep -v MISE_SHELL <<< "$ZSHRC" > "$FHOME/.zshrc"
+    zsh_case "mise を有効にしていなければ、コマンドが見つかっても失敗する" fail "MISE_SHELL"
+    for name in mise nvim fzf zoxide; do
+        new_zsh_home
+        rm "$FHOME/tools/$name"
+        if [ -x "/usr/bin/$name" ] || [ -x "/bin/$name" ]; then
+            test_skip "ZS-01: $name が無い場合" "この環境には、別の $name があります"
+            continue
+        fi
+        zsh_case "$name が見つからなければ失敗する" fail "コマンド $name が見つかりません"
+    done
+    new_zsh_home
+    echo 'echo warning >&2' >> "$FHOME/.zshrc"
+    zsh_case "設定が標準エラーに出力したら失敗する" fail "warning"
+    new_zsh_home
+    echo 'exit 0' >> "$FHOME/.zshrc"
+    zsh_case "設定の途中で zsh が終わったら失敗する" fail "最後まで実行されていません"
+}
+
+# 起動時に読み込まれるものだけを、空の Lua で置いた Neovim の設定
+new_nvim_home() {
+    local name
+    new_box
+    rm "$BIN/nvim"
+    stub mise '[ "$1 $2 $3" = "exec -- nvim" ] || exit 98; shift 3; exec nvim "$@"'
+    mv "$BIN/mise" "$FHOME/.local/bin/mise"
+    mkdir -p "$FHOME/.config/nvim/lua/core"
+    for name in options keymaps autocmds lazy; do echo 'return {}' > "$FHOME/.config/nvim/lua/core/$name.lua"; done
+    echo 'return {}' > "$FHOME/.config/nvim/lua/lazy.lua"
+    cat > "$FHOME/.config/nvim/init.lua" <<'END'
+vim.g.mapleader = " "
+require("core.options")
+require("core.keymaps")
+require("core.autocmds")
+require("core.lazy")
+require("lazy")
+END
+}
+nvim_case() {
+    rm -f "$WORKDIR/nvim-result"
+    in_run merged stage_10
+    if [ "$2" = pass ]; then passes "$1"; else fails "$1"; fi
+    [ -z "${3:-}" ] || check "理由が出る（$3）" contains "$OUT" "$3"
+}
+nv01() {
+    e_header "NV-01: check_nvim.lua が、設定の読み込みの失敗と、遅れて届くエラーを見つける"
+    if ! has nvim; then
+        test_skip "NV-01: check_nvim.lua" "nvim がありません"
+        return 0
+    fi
+    local init core line
+    new_nvim_home
+    init="$FHOME/.config/nvim/init.lua"; core="$FHOME/.config/nvim/lua/core"
+    nvim_case "設定がすべて読み込まれていれば成功する" pass
+    for line in 'vim.notify("Error という文字列を含むだけの通知")' 'print("no Error here, 0 errors")' \
+        'vim.notify("warned", vim.log.levels.WARN)'; do
+        new_nvim_home
+        echo "$line" >> "$init"
+        nvim_case "エラーではない出力では失敗しない: $line" pass
+    done
+    new_nvim_home
+    : > "$init"
+    nvim_case "init.lua が空なら失敗する" fail "mapleader"
+    check "読み込まれていないモジュールの名前が出る" contains "$OUT" "core.lazy"
+    new_nvim_home
+    grep -v 'core.lazy' "$init" > "$BOX/init"; cat "$BOX/init" > "$init"
+    nvim_case "core.lazy を読み込まなければ失敗する" fail "core.lazy"
+    new_nvim_home
+    echo 'local = (' > "$init"
+    nvim_case "init.lua の構文の誤りで失敗する" fail "init.lua"
+    new_nvim_home
+    echo 'error("config error")' >> "$core/options.lua.tmp"; cat "$core/options.lua.tmp" > "$core/options.lua"
+    nvim_case "読み込みの途中のエラーで失敗する" fail "config error"
+    # lazy.nvim は、設定の関数のエラーを受け止めて、vim.schedule で後から通知する
+    for line in 'vim.schedule(function() vim.notify("Failed to run `config` for x", vim.log.levels.ERROR) end)' \
+        'vim.schedule(function() vim.schedule(function() vim.notify("late error", vim.log.levels.ERROR) end) end)' \
+        'vim.defer_fn(function() vim.api.nvim_echo({ { "Failed to run `config` for x" } }, true, {}) end, 500)' \
+        'vim.defer_fn(function() error("late error") end, 500)' \
+        'vim.api.nvim_create_autocmd("VimEnter", { callback = function() error("late error") end })'; do
+        new_nvim_home
+        echo "$line" >> "$init"
+        nvim_case "遅れて届くエラーで失敗する: $line" fail "エラー"
+    done
+}
+
 main() {
     local tool name
     for tool in git tar make; do
@@ -799,7 +922,7 @@ main() {
     done
     # 引数があれば、その名前の検査だけを実行する
     [ "$#" -gt 0 ] || set -- in01 in02 in03 in04 in05 in06 in07 \
-        rs01 rs02 rs03 rs04 rs05 rs06 rs07 rs08 rs09 rs10 rs11 rs13 rs15
+        rs01 rs02 rs03 rs04 rs05 rs06 rs07 rs08 rs09 rs10 rs11 rs13 rs15 zs01 nv01
     for name in "$@"; do
         "$name"
     done
