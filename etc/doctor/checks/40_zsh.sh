@@ -50,6 +50,22 @@ zsh_plugins() {
     fi
 }
 
+# ZSH-08: .zsh/10_functions.zsh が使う fzf-tmux は、zinit が取得したリポジトリの写しの中にある。
+# 以前の設定が取得したリリースのバイナリだけのディレクトリが残っていると、zinit は取得し直さず、その
+# ディレクトリを PATH の先頭に入れる（古い fzf が優先される）。別の fzf-tmux が PATH にあっても警告する
+zsh_fzf_tmux() {
+    local dir
+    dir="$(doc_data_home)/zinit/plugins/junegunn---fzf"
+    if [ -d "$dir" ] && [ ! -x "$dir/bin/fzf-tmux" ]; then
+        doc_warn "zinit の fzf のプラグインに fzf-tmux がありません" "$(doc_tilde "$dir")" \
+            "このディレクトリを削除して、対話シェルを開き直してください（README の「fzf-tmux が無いとき」）"
+    elif [ -d "$dir" ] || has fzf-tmux; then
+        doc_pass "fzf-tmux"
+    else
+        doc_skip "fzf-tmux" "zinit のプラグインが未導入のため"
+    fi
+}
+
 # ZSH-07: 引き継いだ FPATH に、更新で消えた Homebrew の zsh の場所があるか。
 # zsh は、組み込みの既定値として、存在しない場所（/usr/local/share/zsh/site-functions など）も
 # fpath に入れるため、Homebrew の版ごとの場所（Cellar/zsh）だけを対象にする。
@@ -100,6 +116,8 @@ check_zsh() {
             doc_warn "fzf が古いため fzf --zsh を使えません" "$ver" "fzf を 0.48 以上に更新してください"
         fi
     fi
+
+    zsh_fzf_tmux
 
     # ZSH-06
     if [ -e "$HOME/.zshrc.local" ]; then
