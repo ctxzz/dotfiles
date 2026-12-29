@@ -25,7 +25,8 @@ This directory contains the Zsh configuration files for the dotfiles setup.
 - zsh-syntax-highlighting: Command syntax highlighting
 - zsh-history-substring-search: Enhanced history search
 - zsh-autosuggestions: Command suggestions based on history
-- fzf: Fuzzy finder integration
+- fzf-tmux: Opens fzf in a tmux pane; used by the functions below. zinit clones the `junegunn/fzf` repository only for this script.
+  fzf itself comes from Homebrew (macOS) or mise (Linux), and its key bindings and completion are loaded in `.zshrc` when a terminal is available
 - zoxide: Smarter `cd` (`z` / `zi`), initialised in `.zshrc` (installed via Homebrew / mise)
 - pure: Minimal and fast prompt theme
 
@@ -65,7 +66,7 @@ This directory contains the Zsh configuration files for the dotfiles setup.
 
 - Zsh 5.9 or later
 - zinit plugin manager
-- fzf
+- fzf 0.48 or later (installed via Homebrew / mise)
 - ghq (for repository management)
 - Docker (for container-related functions)
 
@@ -91,4 +92,5 @@ If you encounter any issues:
 1. Check the loading order of configuration files
 2. Verify plugin dependencies
 3. Ensure all required tools are installed
-4. Check for conflicting key bindings 
+4. Check for conflicting key bindings
+5. If `fzf-tmux` is not found, see 「fzf-tmux が無いとき」 in the top-level `README.md` 

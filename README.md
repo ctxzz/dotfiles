@@ -326,6 +326,23 @@ Run the command yourself, with `!` in front in the Claude Code prompt or without
 regular terminal. With the sandbox enabled, `op` could not read its own config when Claude
 ran it, so it failed.
 
+## fzf-tmux が無いとき
+
+fzf の本体は、Linux では mise、macOS では Homebrew が入れる。
+zinit は、zsh の関数が使う `fzf-tmux` のために、fzf のリポジトリを取得する。
+
+以前の設定は、zinit からも fzf のバイナリを入れていた。
+そのバイナリだけを取得した機械では、設定を更新しても `fzf-tmux` は使えず、古い fzf が優先され続ける。
+`make doctor` が「zinit の fzf のプラグインに fzf-tmux がありません」と警告したら、次を 1 度だけ実行する。
+消すのは、zinit が取得した fzf のディレクトリだけである。
+
+```bash
+rm -rf "${XDG_DATA_HOME:-$HOME/.local/share}/zinit/plugins/junegunn---fzf"
+```
+
+そのあと、新しいターミナルを開く。zinit が fzf のリポジトリを取得する（ネットワークが必要）。
+`zinit update` では直らない。警告が出ない機械では、何もしなくてよい。
+
 ## `~/.claude` の移行
 
 古い `make deploy` は、リポジトリ直下に `.claude/` があると `~/.claude` をそこへのリンクにしていた。

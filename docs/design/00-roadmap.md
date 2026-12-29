@@ -174,7 +174,7 @@ PR-6 で、Edit と Write のツールによる編集に確認を求めるよう
 
 | ID | 重要度 | 課題 | 根拠 |
 |---|---|---|---|
-| R-1 | 中 | fzf が 3 経路で入る（Brewfile、zinit の `gh-r` が 2 回、Linux の mise）。zsh-completions も Brewfile と zinit の両方にある | `Brewfile`、`.zsh/60_zinit.zsh` 28–32 行目、`mise-tools.toml` |
+| R-1 | 中 | 【fzf は解消済み（Z-3）。zsh-completions は未対応】fzf が 3 経路で入る（Brewfile、zinit の `gh-r` が 2 回、Linux の mise）。zsh-completions も Brewfile と zinit の両方にある | `Brewfile`、`.zsh/60_zinit.zsh` 28–32 行目、`mise-tools.toml` |
 | R-2 | 低 | mise の shims を `.zshenv` で PATH に入れたうえで、`.zsh/00_base.zsh` で `mise activate` も実行する | `.zshenv` 4 行目、`.zsh/00_base.zsh` 15–17 行目 |
 | R-3 | 低 | `bin/path` が存在しない `etc/lib/standard.sh` を source しており、動作しない | `bin/path` 4 行目 |
 | R-4 | 低 | `etc/install` が `vital.sh` 相当の関数を別実装で持つ。`.zsh/Makefile` は使われていない | `etc/install`、`.zsh/Makefile` |
@@ -200,8 +200,8 @@ Phase 1 の設計に影響するため、mise 2026.12.15 で確認した結果�
 | ID | 重要度 | 課題 | 根拠 |
 |---|---|---|---|
 | Z-1 | 低 | 【解消済み：`05a-init-upgrade.md` 10.12 節】Claude Code の sandbox の中では、コマンドのたびに「`.zshenv:38: colors: function definition file not found`」が出る。原因は sandbox ではなく、zsh の更新（`make upgrade`）で消えた場所を指す `FPATH` を、更新の前から開いているシェルから引き継いだことである。`brew shellenv` が `FPATH` を export していた。export を外し、見つからないときにエラーを出さない書き方にし、`make upgrade` と `make doctor` で気付けるようにした | `.zshenv` 38 行目の `autoload -Uz colors && colors`。利用者の Mac での確認（2026-12-27、Claude Code v2.1.358） |
-| Z-2 | 低 | 【未対応】端末の無い環境で `zsh -i -c` を実行すると、fzf の統合スクリプトが「`can't change option: zle`」を 2 行、標準エラーに出す。統合テストでは、zsh を疑似端末の中で起動して避けた。設定は変えていない | `.zshrc` の `source <(fzf --zsh)`。理由は `03c-integration-tests.md` 11 章 |
-| Z-3 | 低 | 【未対応】Linux では、fzf が zinit と mise の両方から入り、zinit のものが優先される。`make doctor` が「fzf が mise の管理外です」と警告する（PR #83 の統合テストの段階 8 で見つかった）。今回は設定を変えない | `.zsh/60_zinit.zsh` の `from"gh-r"` の fzf と、mise の設定の fzf |
+| Z-2 | 低 | 【解消済み：`03c-integration-tests.md` 11.9 節】端末の無い環境で `zsh -i -c` を実行すると、fzf の統合スクリプトが「`can't change option: zle`」を 2 行、標準エラーに出す。`.zshrc` が、端末があるとき（`TTY` が空でないとき）だけ読み込むようにした | `.zshrc` の `source <(fzf --zsh)`。原因は `03c-integration-tests.md` 11.2 節 |
+| Z-3 | 低 | 【解消済み：`03c-integration-tests.md` 11.9 節】Linux では、fzf が zinit と mise の両方から入り、zinit のものが優先される。`make doctor` が「fzf が mise の管理外です」と警告する（PR #83 の統合テストの段階 8 で見つかった）。また、新しい機械では、fzf のリリースのバイナリだけが取得され、`fzf-tmux` が無かった。zinit からは `fzf-tmux` だけを使うようにした。以前の設定でバイナリだけを取得した機械では、手作業が要る（README の「fzf-tmux が無いとき」）。`make doctor` が気付けるようにした | `.zsh/60_zinit.zsh` の `from"gh-r"` の fzf と、mise の設定の fzf |
 
 ---
 
