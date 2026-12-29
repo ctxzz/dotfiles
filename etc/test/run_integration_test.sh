@@ -180,8 +180,8 @@ in02() {
     done
     check "podman run は、終わったコンテナを消す" has_arg run --rm
     for name in dummy-token-value dummy-proxy-value GITHUB_TOKEN; do
-        check "引数に、ホストの環境変数が無い（$name）" not grep -qF "$name" "$PODMAN_LOG"
-        check "出力に、ホストの環境変数が無い（$name）" not contains "$OUT" "$name"
+        check "引数に、ホストの環境変数が無い（${name}）" not grep -qF "$name" "$PODMAN_LOG"
+        check "出力に、ホストの環境変数が無い（${name}）" not contains "$OUT" "$name"
     done
     check "Podman machine を操作しない" not called machine
     check "ビルドのための一時ディレクトリが残らない" no_context
@@ -382,7 +382,7 @@ rs02() {
         new_box
         in_run merged run_with_fake_stages
         got="$(results)"
-        check "失敗する段階 [$FAIL] 一覧 B なし [$NO_B]: 結果が $expected（$got）" [ "$got" = "$expected" ]
+        check "失敗する段階 [$FAIL] 一覧 B なし [$NO_B]: 結果が ${expected}（${got}）" [ "$got" = "$expected" ]
         if [ -z "$FAIL$NO_B" ]; then
             passes "すべて成功なら、終了コード 0"
             check "成功の行が、最後に出る" [ "$(printf '%s\n' "$OUT" | tail -n 1)" = "$PASSED_LINE" ]

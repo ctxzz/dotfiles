@@ -386,10 +386,10 @@ summarize() {
             *) label="失敗  "; failed=$((failed + 1)) ;;
         esac
         [ ! -f "$WORK/seconds-$n" ] || time="$(cat "$WORK/seconds-$n") 秒"
-        [ ! -f "$WORK/reason-$n" ] || time="${time:+$time、}$(cat "$WORK/reason-$n")"
-        printf '%s 段階 %s: %s%s\n' "$label" "$n" "$(stage_title "$n")" "${time:+（$time）}"
+        [ ! -f "$WORK/reason-$n" ] || time="${time:+${time}、}$(cat "$WORK/reason-$n")"
+        printf '%s 段階 %s: %s%s\n' "$label" "$n" "$(stage_title "$n")" "${time:+（${time}）}"
     done
-    echo "成功 $passed、失敗 $failed、未実行 $skipped"
+    echo "成功 ${passed}、失敗 ${failed}、未実行 $skipped"
     for n in $STAGES; do
         [ "$(result "$n")" = fail ] || continue
         # HTTP 403 だけでは、回数の制限と判定しない

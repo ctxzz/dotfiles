@@ -86,7 +86,7 @@ detects() {
     check "$name: 2 つ目の一覧を作れる" [ "$RC" -eq 0 ]
     compare
     check "$name: 差があると判定する" [ "$RC" -eq 1 ]
-    check "$name: 差の内容が出る（$expected）" contains "$OUT" "$expected"
+    check "$name: 差の内容が出る（${expected}）" contains "$OUT" "$expected"
     check "$name: 差は 1 件だけ" contains "$OUT" "差: 1 件"
 }
 
