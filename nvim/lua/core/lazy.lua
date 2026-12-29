@@ -22,9 +22,31 @@ local function pinned_commit()
   return nil
 end
 
+-- Variables that point git at another repository or index. "git -C" does not
+-- override them, so git would modify that repository instead of lazy.nvim.
+local repository_env = {
+  "GIT_DIR",
+  "GIT_WORK_TREE",
+  "GIT_INDEX_FILE",
+  "GIT_COMMON_DIR",
+  "GIT_OBJECT_DIRECTORY",
+  "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+}
+
+-- Run git without the variables above, and put them back even if it fails.
+-- The rest of the user's git configuration stays in effect.
 local function git(...)
+  local saved = {}
+  for _, name in ipairs(repository_env) do
+    saved[name] = vim.env[name]
+    vim.env[name] = nil
+  end
   local ok, out = pcall(vim.fn.system, { "git", ... })
-  return ok and vim.v.shell_error == 0, out
+  ok = ok and vim.v.shell_error == 0
+  for name, value in pairs(saved) do
+    vim.env[name] = value
+  end
+  return ok, out
 end
 
 -- Fetch the pinned commit, or the stable release if nothing is pinned. lazy.nvim
@@ -35,7 +57,10 @@ end
 local function bootstrap()
   local repo = "https://github.com/folke/lazy.nvim.git"
   local parent = vim.fn.fnamemodify(lazypath, ":h")
-  vim.fn.mkdir(parent, "p")
+  local made, err = pcall(vim.fn.mkdir, parent, "p")
+  if not made then
+    return false, err
+  end
   local tmp, reason = uv.fs_mkdtemp(parent .. "/.bootstrap-XXXXXX")
   if not tmp then
     return false, reason
