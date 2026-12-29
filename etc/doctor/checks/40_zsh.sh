@@ -56,9 +56,10 @@ zsh_plugins() {
 zsh_fzf_tmux() {
     local dir
     dir="$(doc_data_home)/zinit/plugins/junegunn---fzf"
-    if [ -d "$dir" ] && [ ! -x "$dir/bin/fzf-tmux" ]; then
+    # -x はディレクトリでも真になるので、通常のファイルであることも調べる
+    if [ -d "$dir" ] && { [ ! -f "$dir/bin/fzf-tmux" ] || [ ! -x "$dir/bin/fzf-tmux" ]; }; then
         doc_warn "zinit の fzf のプラグインに fzf-tmux がありません" "$(doc_tilde "$dir")" \
-            "このディレクトリを削除して、対話シェルを開き直してください（README の「fzf-tmux が無いとき」）"
+            "README の「fzf-tmux が無いとき」の手順でこのディレクトリを退避して、対話シェルを開き直してください"
     elif [ -d "$dir" ] || has fzf-tmux; then
         doc_pass "fzf-tmux"
     else

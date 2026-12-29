@@ -1206,6 +1206,14 @@ unit47() {
     run_doctor -- --only zsh --verbose
     expect_out "✓ fzf-tmux" "リポジトリの写しがあれば PASS"
 
+    chmod -x "$plugin/bin/fzf-tmux"
+    run_doctor -- --only zsh
+    expect_out "! zinit の fzf のプラグインに fzf-tmux がありません" "実行権限の無いファイルなら WARN"
+    rm "$plugin/bin/fzf-tmux"
+    mkdir "$plugin/bin/fzf-tmux"
+    run_doctor -- --only zsh
+    expect_out "! zinit の fzf のプラグインに fzf-tmux がありません" "ディレクトリなら WARN"
+
     # 以前の設定が取得した、リリースのバイナリだけのディレクトリ
     rm -r "$plugin/bin"
     echo "#!/bin/bash" > "$plugin/fzf"
@@ -1213,7 +1221,7 @@ unit47() {
     run_doctor -- --only zsh
     expect_rc 0 "WARN だけでは失敗にならない"
     expect_out "! zinit の fzf のプラグインに fzf-tmux がありません: ~/.local/share/zinit/plugins/junegunn---fzf" "WARN に場所を示す"
-    expect_out "→ このディレクトリを削除して、対話シェルを開き直してください.*README" "対処を示す"
+    expect_out "→ README の「fzf-tmux が無いとき」の手順でこのディレクトリを退避して、対話シェルを開き直してください" "対処を示す"
     if [ -x "$plugin/fzf" ]; then
         ok "doctor は、プラグインのディレクトリを消さない"
     else

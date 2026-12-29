@@ -334,14 +334,17 @@ zinit は、zsh の関数が使う `fzf-tmux` のために、fzf のリポジト
 以前の設定は、zinit からも fzf のバイナリを入れていた。
 そのバイナリだけを取得した機械では、設定を更新しても `fzf-tmux` は使えず、古い fzf が優先され続ける。
 `make doctor` が「zinit の fzf のプラグインに fzf-tmux がありません」と警告したら、次を 1 度だけ実行する。
-消すのは、zinit が取得した fzf のディレクトリだけである。
+zinit が取得した fzf のディレクトリを、`~/zinit-fzf-backup.*` に移す。
 
 ```bash
-rm -rf "${XDG_DATA_HOME:-$HOME/.local/share}/zinit/plugins/junegunn---fzf"
+backup="$(mktemp -d "$HOME/zinit-fzf-backup.XXXXXX")" && mv "${XDG_DATA_HOME:-$HOME/.local/share}/zinit/plugins/junegunn---fzf" "$backup/"
 ```
 
 そのあと、新しいターミナルを開く。zinit が fzf のリポジトリを取得する（ネットワークが必要）。
 `zinit update` では直らない。警告が出ない機械では、何もしなくてよい。
+
+`make doctor` の警告が消えたら、退避したディレクトリは削除してよい。
+fzf のリポジトリに自分で変更を加えていた場合は、削除する前に中身を確かめる。
 
 ## `~/.claude` の移行
 
