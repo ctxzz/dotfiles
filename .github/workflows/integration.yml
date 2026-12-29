@@ -1,0 +1,38 @@
+name: integration
+
+# 冪等性と起動の統合テスト（docs/design/03c-integration-tests.md）。
+# 外部の状態（パッケージの配布元、GitHub の回数の制限など）で失敗しうるため、push と pull_request
+# では実行せず、マージの必須条件にも含めない。
+# リポジトリに 60 日間動きが無いと、GitHub が定期実行を止める。その場合は手動で有効に戻す。
+on:
+  schedule:
+    - cron: "17 18 * * 0" # 毎週月曜 3:17（日本時間）
+  workflow_dispatch:
+
+# 読み取り専用の最小権限で実行する
+permissions:
+  contents: read
+
+# 同じ参照の実行を 1 つにする。実行中のものは止めない
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  integration:
+    timeout-minutes: 45
+    runs-on: ubuntu-latest
+    steps:
+      # コミット SHA で固定する（タグは書き換え可能なため）。更新は Dependabot が行う
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Show Podman version
+        run: |
+          podman --version
+          podman info
+
+      - name: Run integration tests
+        # GITHUB_TOKEN は渡さない。コンテナの中では、第三者のコードが動くためである。
+        run: make test-integration

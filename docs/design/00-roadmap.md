@@ -135,6 +135,7 @@ Actions は SHA 固定、権限は `contents: read`、Dependabot が Actions と
 | I-8 | 高 | 【解消済み：`05a-init-upgrade.md`】`macos_defaults.sh` が `make init` のたびに実行され、手で変えた設定を戻し、Finder、Dock、メニューバーを再起動する | `etc/init/osx/macos_defaults.sh` |
 | I-9 | 中 | 【解消済み：`05a-init-upgrade.md`】`linux/10_install.sh` が毎回 `sudo` を使い、Arch では部分更新になる | `etc/init/linux/10_install.sh` |
 | I-10 | 中 | 【解消済み：`05a-init-upgrade.md`】`zsh.sh` と `linux/30_zsh.sh` が、環境変数 `SHELL` が zsh でないと毎回 `sudo` と `chsh` を実行する | `etc/init/osx/zsh.sh`（現在は `70_zsh.sh`）、`etc/init/linux/30_zsh.sh` |
+| I-11 | 中 | 【解消済み：`03c-integration-tests.md` 11.4 節、PR #84】新しい機械で初めて Neovim を起動すると、追跡している `nvim/lazy-lock.json` が書き換わり、未コミットの変更ができる。lazy.nvim だけが、固定した版にならない。PR #83 の統合テストの 1 回目の実行で段階 11 が検出し、2 回目の実行の差分で原因が確定した。修正は PR #84。3 回目の実行（PR #84 のレビュー対応の前のコード）で段階 11 が成功し、`lazy-lock.json` が変わらないことを確かめた。レビュー対応のあとのコードでは、もう一度実行して確かめる | `nvim/lua/core/lazy.lua` は、lazy.nvim が無いと `--branch=stable` の先頭を取得する。固定は `85c7ff3`、実行で入ったのは `bd97f99`（11.17.6）。lazy.nvim は、足りないプラグインを導入したあと、入っている版で lockfile を書き直す（`lua/lazy/manage/init.lua` の `install` と、`lock.lua` の `update`） |
 
 ### 2.3 デプロイ対象
 
@@ -199,6 +200,8 @@ Phase 1 の設計に影響するため、mise 2026.12.15 で確認した結果�
 | ID | 重要度 | 課題 | 根拠 |
 |---|---|---|---|
 | Z-1 | 低 | 【解消済み：`05a-init-upgrade.md` 10.12 節】Claude Code の sandbox の中では、コマンドのたびに「`.zshenv:38: colors: function definition file not found`」が出る。原因は sandbox ではなく、zsh の更新（`make upgrade`）で消えた場所を指す `FPATH` を、更新の前から開いているシェルから引き継いだことである。`brew shellenv` が `FPATH` を export していた。export を外し、見つからないときにエラーを出さない書き方にし、`make upgrade` と `make doctor` で気付けるようにした | `.zshenv` 38 行目の `autoload -Uz colors && colors`。利用者の Mac での確認（2026-12-27、Claude Code v2.1.358） |
+| Z-2 | 低 | 【未対応】端末の無い環境で `zsh -i -c` を実行すると、fzf の統合スクリプトが「`can't change option: zle`」を 2 行、標準エラーに出す。統合テストでは、zsh を疑似端末の中で起動して避けた。設定は変えていない | `.zshrc` の `source <(fzf --zsh)`。理由は `03c-integration-tests.md` 11 章 |
+| Z-3 | 低 | 【未対応】Linux では、fzf が zinit と mise の両方から入り、zinit のものが優先される。`make doctor` が「fzf が mise の管理外です」と警告する（PR #83 の統合テストの段階 8 で見つかった）。今回は設定を変えない | `.zsh/60_zinit.zsh` の `from"gh-r"` の fzf と、mise の設定の fzf |
 
 ---
 
@@ -452,7 +455,7 @@ flowchart TD
 
 ### Phase 3b 冪等性と起動の統合テスト
 
-状態：PR-9A（イメージに写すファイルを、コミット済みの内容に限る）を実装した。PR-9B（統合テスト）は未着手。設計は `03c-integration-tests.md` にあり、次の概要と違う点は、設計書を優先する。
+状態：PR-9A（イメージに写すファイルを、コミット済みの内容に限る）を実装した。PR-9B（統合テスト）は実装した。利用者の Mac での 3 回目の実行で、12 段階すべてが成功した（PR #84 のレビュー対応の前のコード。`03c-integration-tests.md` 11 章）。GitHub のランナーでの定期実行は、まだ確かめていない。設計は `03c-integration-tests.md` にあり、次の概要と違う点は、設計書を優先する。
 
 - コンテナで `make deploy && make init` を 2 回実行し、2 回目の前後で `$HOME` とリポジトリに差分がないことを確認する。
 - Neovim は `nvim --headless` で起動し、エラーメッセージの有無を `v:errmsg` と終了コードで判定する。

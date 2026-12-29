@@ -1,0 +1,2 @@
+# npm は、実行のたびにログを 1 つ書く。make init は、ni が導入済みかを npm ls で確かめる（20_mise.sh）
+.npm/_logs

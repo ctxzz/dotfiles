@@ -1069,7 +1069,7 @@ works_in() {
         printf 'printf "%%s|%%s|%%s\\n" "$0" "${DOTPATH:-}" "$*"\n' > "$FIXTURE/etc/test/$script"
         make_target "$target" OS=fedora
         case "$target" in
-            test-container*) check "$target" [ "$RC:$OUT" = "0:$FIXTURE/etc/test/$script||$args" ] ;;
+            test-container*|test-integration) check "$target" [ "$RC:$OUT" = "0:$FIXTURE/etc/test/$script||$args" ] ;;
             *) check "$target" [ "$RC:$OUT" = "0:$FIXTURE/etc/test/$script|$FIXTURE|$args" ] ;;
         esac
     done <<'EOF'
@@ -1077,6 +1077,7 @@ test|test.sh|
 lint-fix|shellcheck_fix.sh|
 test-container|run_container.sh|fedora
 test-container-full|run_container.sh|fedora --init
+test-integration|run_integration.sh|
 EOF
 
     make_target clean
