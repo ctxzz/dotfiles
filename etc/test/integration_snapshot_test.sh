@@ -418,6 +418,19 @@ bad_exclusion() {
     cp "$DOTPATH/etc/test/integration/exclude.txt" "$BOX/exclude"
     compare
     check "エラーにならない" [ "$RC" -eq 0 ]
+    mkdir -p "$H/.npm/_logs" "$H/.npm/_cacache"
+    echo log > "$H/.npm/_logs/1-debug-0.log"
+    echo cache > "$H/.npm/_cacache/index"
+    snap a
+    echo log > "$H/.npm/_logs/2-debug-0.log"
+    snap b
+    compare
+    check "npm のログが増えても、差にしない" [ "$RC" -eq 0 ]
+    check "除いたことが、件数で分かる" contains "$OUT" "除いた差: 1 件"
+    echo changed > "$H/.npm/_cacache/index"
+    snap b
+    compare
+    check "~/.npm のほかのものは除かない" contains "$OUT" "変更 ~/.npm/_cacache/index"
 }
 
 main() {
