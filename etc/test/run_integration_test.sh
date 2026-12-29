@@ -854,6 +854,8 @@ rs15() {
         check "$name を入れない" not grep -qw "$name" <<< "$text"
     done
     check "ビルドの中で make を実行しない" not grep -qE '(&&|RUN|;) *make ' <<< "$text"
+    check "ビルドの中の apt-get install は、対話しない" [ "$(grep -c 'DEBIAN_FRONTEND=noninteractive apt-get install' <<< "$text")" -eq "$(grep -c 'apt-get install' <<< "$text")" ]
+    check "実行のときの環境変数を変えない" not grep -qE '^(ENV|ARG) ' <<< "$text"
     check "Ubuntu 24.04 を使う" grep -qE '^FROM .*ubuntu:24\.04$' <<< "$text"
     check "一般ユーザーで実行する" [ "$(sed -n 's/^USER //p' <<< "$text")" = tester ]
     check "UID を固定しない" not grep -qE 'useradd.* (-u|--uid)' <<< "$text"

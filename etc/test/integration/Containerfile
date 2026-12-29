@@ -8,8 +8,9 @@ FROM docker.io/library/ubuntu:24.04
 
 # 入れるのは、README の導入手順の前提と、状態の一覧を作る python3 だけにする。
 # ほかのもの（zsh や jq など）を先に入れると、make init の不足を隠す。
+# DEBIAN_FRONTEND は、この RUN の中だけで指定する。ENV にすると、make init の環境が変わる。
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends sudo make git curl ca-certificates python3 \
+    && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends sudo make git curl ca-certificates python3 \
     && rm -rf /var/lib/apt/lists/*
 
 # 実際の利用と同じ形にするため、一般ユーザーで実行する。UID は固定しない（1000 は使用済み）。
