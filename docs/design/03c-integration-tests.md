@@ -92,7 +92,7 @@ zsh の履歴は、`.zshenv` が `~/.zsh_history` に指定している。
 `make deploy` は終了コード 0 で成功し、`~/.claude/ai.env` はリンク先の無いリンクになった。
 `.gitconfig` についても同じになることを、Codex が確かめた。
 
-`make deploy` は、リンク元が無くても成功する。
+`make deploy` は、リンク元が無くても成功する（その後、`00-roadmap.md` の D-11 で、失敗するようにした）。
 `make doctor` は、リンク元の無いリンクを失敗として数える（`etc/doctor/checks/20_dotfiles.sh`）。
 したがって、今のコンテナの中には壊れたリンクが 2 件でき、`make doctor` は失敗する。
 

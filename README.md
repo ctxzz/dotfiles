@@ -191,9 +191,13 @@ zsh -lc 'env | grep "^FPATH="'
   the Claude Code and Neovim config, into `$HOME`. Anything else in the repo root,
   such as an untracked `.env`, is never linked. If a real (non-symlink) file or
   directory already exists at a target path, it is moved to
-  `<path>.bak.<timestamp>` before linking — nothing is overwritten.
+  `<path>.bak.<timestamp>` before linking — nothing is overwritten. If a file to
+  link is missing from the repo, its target path is left alone, the rest are still
+  linked, and `make deploy` fails at the end.
 - `make clean` removes only symlinks that point into this repo; real files,
-  backups and links owned by anything else are left alone.
+  backups and links owned by anything else are left alone. If a directory on the way
+  to a link cannot be searched (no `x` permission), it reports the link, removes the
+  rest and fails, so `make uninstall` stops before deleting the repo.
 - `make uninstall` runs `make clean` and then deletes the repo itself. It refuses
   to start, changing nothing, if `~/.claude` points into the repo or is broken, if
   `$HOME` cannot be searched, or if the repo's `.claude/` is not empty. Exception: with `make -i` (ignore errors)
