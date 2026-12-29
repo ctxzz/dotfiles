@@ -45,7 +45,7 @@ finish_failed() {
 # lock_images: イメージのビルドから片付けの終わりまでを、同時に 1 つの実行だけにする。
 # 重なると、互いのイメージを消して 1 つも残らないことや、始める前のイメージが消えることがある。
 # macOS には flock コマンドが無いので、perl で 9 番にロックを掛ける。ロックは 9 番を開いている間だけ有効で、
-# 入口が終われば（強制終了でも）外れる
+# 入口が終われば（強制終了でも）外れる。片付けの途中なら、片付けが終わったときに外れる
 lock_images() {
     command -v perl > /dev/null 2>&1 || fail "perl がありません。同時の実行を排他にするために使います"
     mkdir -m 0700 "$LOCK_DIR" 2> /dev/null || :
@@ -68,10 +68,10 @@ lock_images() {
 
 # remove_old_images: 前の実行が残したイメージを消し、今回のものだけを残す。
 # 消すのは IMAGE_NAME のタグだけである。強制はしないので、コンテナが使っているものは残る。
-# 失敗しても、統合テストの結果は変えない
+# 失敗しても、統合テストの結果は変えない。9 番（排他）は、この関数だけが持ち、podman には渡さない
 remove_old_images() {
     local names name
-    if ! names="$(podman image ls --format '{{.Repository}}:{{.Tag}}' 2> /dev/null)"; then
+    if ! names="$(podman image ls --format '{{.Repository}}:{{.Tag}}' 2> /dev/null 9>&-)"; then
         echo "古いイメージを調べられませんでした（統合テストの結果には影響しません）"
         return 0
     fi
@@ -81,7 +81,7 @@ remove_old_images() {
             "$IMAGE_NAME":*) ;;
             *) continue ;;
         esac
-        if podman image rm "$name" > /dev/null 2>&1 < /dev/null; then
+        if podman image rm "$name" > /dev/null 2>&1 < /dev/null 9>&-; then
             echo "古いイメージを消しました: $name"
         else
             echo "古いイメージを消せませんでした（統合テストの結果には影響しません）: $name"
@@ -127,7 +127,8 @@ built="$(wc -c < "$LOG")" || exit 1
 run_logged podman run --rm --pull=never --http-proxy=false --name "dotfiles-integration-$$" "$IMAGE" || rc=$?
 last="$(tail -c "+$((built + 1))" "$LOG" | grep '^統合テストの結果: ' | tail -n 1)"
 echo ""
-run_logged remove_old_images || :
+# run_logged と違い、片付けには 9 番（排他）を渡す。入口だけが強制終了されても、片付けが終わるまで排他を保つ
+remove_old_images 2>&1 | tee -a "$LOG" 9>&- || :
 [ "$rc" -eq 0 ] || finish_failed "統合テストは失敗しました" "$rc"
 # コンテナが、確認を最後まで行わずに 0 で終わった場合を、成功にしない
 [ "$last" = "統合テストの結果: 成功" ] || finish_failed "統合テストは失敗しました。最後まで実行されていません" 1

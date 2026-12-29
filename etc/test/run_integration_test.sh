@@ -86,7 +86,8 @@ new_repo() {
 # KILL は途中で TERM を送る。IMAGES は残っているイメージの一覧（podman image ls の出力）、LS_RC は
 # その終了コード、IN_USE は使われていて消せないイメージの名前。
 # STORE があれば、イメージの一覧をそのディレクトリに持ち、build で足し、image rm で消す。
-# RUN_SLEEP は podman run にかける秒数
+# そのとき、build と image rm の順序を STORE.log に書く。RUN_SLEEP は podman run に、RM_SLEEP は
+# podman image rm にかける秒数
 export PODMAN_LOG="" PID_FILE="" RUN_FILE=""
 HOLD=""  # 入口と podman run の番号を書くファイルの、名前の初めの部分
 PASSED_LINE="統合テストの結果: 成功"
@@ -108,6 +109,7 @@ case "$1" in
         find "$dir" > "$PODMAN_LOG.tree"
         printf '%s\n' "${BUILD_OUT:-build output}"
         if [ -n "${STORE:-}" ]; then
+            echo build >> "$STORE.log"
             while [ "$1" != -t ]; do shift; done
             : > "$STORE/${2##*:}"
         fi
@@ -140,7 +142,12 @@ case "$1" in
             rm)
                 for name in "$@"; do :; done
                 if [ "$name" = "${IN_USE:-}" ]; then echo "podman rm error" >&2; exit 2; fi
-                if [ -n "${STORE:-}" ]; then rm "$STORE/${name##*:}" || exit 1; fi
+                if [ -n "${STORE:-}" ]; then
+                    echo "rm start" >> "$STORE.log"
+                    for ((i = 0; i < ${RM_SLEEP:-0}; i++)); do sleep 1; done
+                    rm "$STORE/${name##*:}" || exit 1
+                    echo "rm end" >> "$STORE.log"
+                fi
                 echo "podman rm output"
                 ;;
         esac
@@ -152,6 +159,7 @@ END
     OUT="$(PATH="$stub:$PATH" TMPDIR="$ENTRY_TMP" RUN_OUT="${RUN_OUT-$PASSED_LINE}" BUILD_OUT="${BUILD_OUT:-}" \
         INFO_RC="${INFO_RC:-}" BUILD_RC="${BUILD_RC:-}" RUN_RC="${RUN_RC:-}" KILL="${KILL:-}" \
         IMAGES="${IMAGES:-}" LS_RC="${LS_RC:-}" IN_USE="${IN_USE:-}" STORE="${STORE:-}" RUN_SLEEP="${RUN_SLEEP:-}" \
+        RM_SLEEP="${RM_SLEEP:-}" \
         bash -c 'echo "$$" > "$PID_FILE"; exec bash "$@"' _ "$REPO/etc/test/run_integration.sh" ${1+"$@"} 2>&1)" || RC=$?
 }
 # args_of NAME: podman NAME に渡された引数。called NAME: podman NAME が呼ばれた
@@ -457,6 +465,21 @@ in09() {
     check "待たずに始まる" not contains "$OUT" "待ちます"
     kill -KILL "$(cat "$BG/c.run")"
     wait "$job" || :
+
+    e_header "IN-09: 片付けの途中で強制終了しても、片付けが終わるまで次の実行を始めない"
+    STORE="$store"
+    rm "$store"/*; : > "$store/old"; : > "$STORE.log"
+    (RM_SLEEP=5; background_entry e) &
+    job=$!
+    check "先の実行が、片付けを始める" wait_for grep -qx 'rm start' "$STORE.log"
+    kill -KILL "$(cat "$BG/e.pid")"
+    background_entry f
+    wait "$job" || :
+    check "次の実行は、待ってから成功する" [ "$RC" -eq 0 ]
+    check "待っていることを伝える" contains "$OUT" "終わるのを待ちます"
+    OUT="$(cat "$STORE.log")"
+    check "先の片付けが終わってから、ビルドを始める" [ "$(head -n 4 "$STORE.log" | tr '\n' ',')" = "build,rm start,rm end,build," ]
+    STORE=""
 
     e_header "IN-09: 排他のためのディレクトリを、信用できなければ止まる"
     rm -r "$LOCK_DIR"
