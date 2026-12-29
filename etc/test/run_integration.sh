@@ -57,6 +57,8 @@ trap 'exit 143' TERM
 
 context_prepare "$DOTPATH" || exit 1
 context_check_file "$CONTEXT_DIR" "$DEFINITION" || exit 1
+# 同時に実行しても、別のコミットのイメージを使わない
+IMAGE="$IMAGE:$CONTEXT_COMMIT"
 
 log_dir="$(mktemp -d "${TMPDIR:-/tmp}/dotfiles-integration.XXXXXXXX")" || fail "一時ディレクトリを作れません"
 LOG="$log_dir/integration.log"

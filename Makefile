@@ -250,6 +250,7 @@ test-container-full:
 	@bash "$(DOTPATH)/etc/test/run_container.sh" $(OS) --init
 
 # 使い捨てのコンテナの中で deploy と init を 2 回実行し、冪等性と、zsh と Neovim の起動を確かめる。
+.PHONY: test-integration
 test-integration:
 	@bash "$(DOTPATH)/etc/test/run_integration.sh"
 

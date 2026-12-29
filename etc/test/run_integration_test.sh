@@ -180,6 +180,9 @@ in02() {
         check "podman $name に、禁止した引数が無い:$bad" [ -z "$bad" ]
     done
     check "podman run は、終わったコンテナを消す" has_arg run --rm
+    name="localhost/dotfiles-integration:$(g rev-parse HEAD)"
+    check "イメージの名前に、コミットのハッシュを含める" has_arg build "$name"
+    check "作ったイメージを実行する" [ "$(args_of run | tail -n 1)" = "$name" ]
     for name in dummy-token-value dummy-proxy-value GITHUB_TOKEN; do
         check "引数に、ホストの環境変数が無い（${name}）" not grep -qF "$name" "$PODMAN_LOG"
         check "出力に、ホストの環境変数が無い（${name}）" not contains "$OUT" "$name"
@@ -293,6 +296,9 @@ in07() {
     echo 'echo "entry:$#"' > "$REPO/etc/test/run_integration.sh"
     OUT="$(run_make "$REPO" "$HOME" test-integration 2>&1)"
     check "引数なしで呼ぶ" [ "$OUT" = "entry:0" ]
+    : > "$REPO/test-integration"
+    OUT="$(run_make "$REPO" "$HOME" test-integration 2>&1)"
+    check "同じ名前のファイルがあっても呼ぶ" [ "$OUT" = "entry:0" ]
     echo 'exit 3' > "$REPO/etc/test/run_integration.sh"
     RC=0
     OUT="$(run_make "$REPO" "$HOME" test-integration 2>&1)" || RC=$?
