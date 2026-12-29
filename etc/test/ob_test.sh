@@ -6,7 +6,7 @@ trap 'echo Error: $0: stopped; exit 1' ERR INT
 
 # DOTPATHが未設定の場合はスクリプトのパスから推測
 if [ -z "$DOTPATH" ]; then
-    DOTPATH=$(cd "$(dirname "$0")"/../.. && pwd)
+    DOTPATH=$(unset CDPATH; cd "$(dirname "$0")"/../.. && pwd)
     export DOTPATH
 fi
 
@@ -23,11 +23,14 @@ test_require zsh "ob テスト" || exit "$ERR"
 
 FUNCS="$DOTPATH/.zsh/10_functions.zsh"
 DATE="$(date +%Y%m%d)"
+OB_TMP=""    # Vault と、zsh に渡す HOME を置く
 VAULT=""
 
 # 偽の Vault を構築
 setup_vault() {
-    VAULT="$(mktemp -d)"
+    OB_TMP="$(mktemp -d "${TMPDIR:-/tmp}/ob-test.XXXXXX")" || exit 1
+    VAULT="$OB_TMP/vault"
+    mkdir "$VAULT" "$OB_TMP/home" || exit 1
     mkdir -p \
         "$VAULT/00_Inbox" \
         "$VAULT/10_Memo/11_Meetings" \
@@ -44,13 +47,20 @@ setup_vault() {
 }
 
 teardown_vault() {
-    [ -n "$VAULT" ] && [ -d "$VAULT" ] && rm -rf "$VAULT"
-    VAULT=""
+    [ -n "$OB_TMP" ] && [ -d "$OB_TMP" ] && rm -rf "$OB_TMP"
+    OB_TMP="" VAULT=""
+}
+
+# ob_zsh ARGS...: 一時 Vault を指定して zsh -c を実行する。
+# -f が無いと、利用者の .zshenv が OBSIDIAN_VAULT を変え、本物の Vault に書き込むことがある。
+# HOME も替える。OBSIDIAN_VAULT が無いときの既定の Vault は、HOME の下にあるためである
+ob_zsh() {
+    HOME="$OB_TMP/home" OBSIDIAN_VAULT="$VAULT" EDITOR=true zsh -f -c "$@"
 }
 
 # bash から zsh 関数 _ob_new を実行（エディタ起動・プロンプトは抑止）
 ob_new() {
-    OBSIDIAN_VAULT="$VAULT" EDITOR=true zsh -c '
+    ob_zsh '
         source "$1"
         _ob_new "$2" "$3"
     ' _ "$FUNCS" "$1" "$2"
@@ -58,12 +68,12 @@ ob_new() {
 
 # bash から _ob_notebooks を実行
 ob_notebooks() {
-    OBSIDIAN_VAULT="$VAULT" zsh -c 'source "$1"; _ob_notebooks' _ "$FUNCS"
+    ob_zsh 'source "$1"; _ob_notebooks' _ "$FUNCS"
 }
 
 # bash から _ob_dirs を実行
 ob_dirs() {
-    OBSIDIAN_VAULT="$VAULT" zsh -c 'source "$1"; _ob_dirs "$2"' _ "$FUNCS" "$1"
+    ob_zsh 'source "$1"; _ob_dirs "$2"' _ "$FUNCS" "$1"
 }
 
 assert_file() {
@@ -221,6 +231,36 @@ unit7() {
     teardown_vault
 }
 
+# 呼び出し元の .zshenv が OBSIDIAN_VAULT を変えても、一時 Vault だけを使う
+unit8() {
+    e_header "利用者の zsh の設定を読まない"
+    local base out before
+    setup_vault
+    # 失敗しても被害が無いよう、使い捨ての HOME と Vault を指す
+    base="$(mktemp -d "${TMPDIR:-/tmp}/ob-test.XXXXXX")" || exit 1
+    mkdir -p "$base/home" "$base/outer/00_Inbox" "$base/outer/outer_only"
+    printf 'export OBSIDIAN_VAULT=%q\n: > %q\n' "$base/outer" "$base/zshenv-was-read" > "$base/home/.zshenv"
+    before="$(find "$base" | LC_ALL=C sort)"
+    ZDOTDIR="$base/home" HOME="$base/home" ob_new inbox "隔離"
+    assert_file "$VAULT/00_Inbox/${DATE}_隔離.md" "ノートは一時 Vault に作成される"
+    out="$(ZDOTDIR="$base/home" HOME="$base/home" ob_notebooks)
+$(ZDOTDIR="$base/home" HOME="$base/home" ob_dirs)"
+    if contains "$out" "22_Research" && ! contains "$out" "outer_only"; then
+        e_success "一覧と検索は一時 Vault を調べる"
+    else
+        e_failure "一覧か検索が、外の Vault を調べている"
+        ERR=1
+    fi
+    if [ "$(find "$base" | LC_ALL=C sort)" = "$before" ]; then
+        e_success ".zshenv を読まず、外の Vault が変わらない"
+    else
+        e_failure ".zshenv を読んだか、外の Vault に書き込んだ"
+        ERR=1
+    fi
+    rm -rf "${base:?}"
+    teardown_vault
+}
+
 # メイン処理
 main() {
     unit1
@@ -230,6 +270,7 @@ main() {
     unit5
     unit6
     unit7
+    unit8
 
     if [ "$ERR" -eq 0 ]; then
         e_success "すべての ob テストが成功しました"

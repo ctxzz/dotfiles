@@ -5,7 +5,7 @@
 set -eu
 
 MOCK_OS="${1:-}"
-MOCK_DIR="$(cd "$(dirname "$0")" && pwd)"
+MOCK_DIR="$(unset CDPATH; cd "$(dirname "$0")" && pwd)"
 BIN=/usr/local/bin
 
 case "$MOCK_OS" in

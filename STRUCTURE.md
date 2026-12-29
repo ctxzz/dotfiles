@@ -110,6 +110,7 @@ etc/test/
 ├── shellcheck_fix.sh       # ShellCheck 自動修正（make lint-fix）
 ├── update_test.sh          # make update のテスト（使い捨てのリポジトリを使用）
 ├── zsh_fpath_test.sh       # zsh の更新で消えた FPATH を引き継がないことのテスト（一時 HOME と brew のスタブを使用）
+├── zsh_fzf_test.sh         # fzf の入れ方と、端末があるときだけ統合スクリプトを読み込むことのテスト（一時 HOME と fzf のスタブを使用）
 └── osx/                    # macOS固有のテスト
     └── init_workspace_test.sh  # ワークスペースセットアップテスト（一時 HOME を使用）
 ```

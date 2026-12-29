@@ -4,6 +4,9 @@
 # 使い方:
 #   run_container.sh [OS] [--init]
 #
+# OS は、- で始まらない最初の引数である。オプションとの順序は問わない。
+# 知らないオプションと、2 つ目の OS は、エラーにする。
+#
 # OS 引数:
 #   ubuntu   (default) Ubuntu 24.04
 #   fedora             Fedora 39
@@ -19,16 +22,32 @@
 
 set -eu
 
-DOTPATH="$(cd "$(dirname "$0")"/../.. && pwd)"
-OS="${1:-ubuntu}"
+DOTPATH="$(unset CDPATH; cd "$(dirname "$0")"/../.. && pwd)"
+OS=""
+OS_GIVEN="false"
 RUN_INIT="false"
 MOCK_OS=""
 DISTRO=""
 
-# フラグのパース
+# 引数のパース
 for arg in "$@"; do
-    case "$arg" in --init) RUN_INIT="true" ;; esac
+    case "$arg" in
+        --init) RUN_INIT="true" ;;
+        -*)
+            echo "Error: 不明なオプション: '$arg'" >&2
+            exit 1
+            ;;
+        *)
+            if [ "$OS_GIVEN" = "true" ]; then
+                echo "Error: 余分な引数: '$arg'" >&2
+                exit 1
+            fi
+            OS="$arg"
+            OS_GIVEN="true"
+            ;;
+    esac
 done
+OS="${OS:-ubuntu}"
 
 # OS → ベースイメージ / DISTRO / モック のマッピング
 case "$OS" in

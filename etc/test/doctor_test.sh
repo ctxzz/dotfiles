@@ -1184,6 +1184,57 @@ unit44() {
     teardown
 }
 
+unit47() {
+    e_header "T-42: zinit の fzf のプラグインに、fzf-tmux が無い（ZSH-08）"
+    local zinit plugin
+    setup
+    zinit="$T_HOME/.local/share/zinit"
+    plugin="$zinit/plugins/junegunn---fzf"
+
+    run_doctor -- --only zsh --verbose
+    expect_out "- fzf-tmux: zinit のプラグインが未導入のため" "プラグインが無ければ SKIP（取得の案内は ZSH-03 と ZSH-04 が出す）"
+
+    echo "exit 0" | make_stub fzf-tmux
+    run_doctor -- --only zsh --verbose
+    expect_out "✓ fzf-tmux" "プラグインが無くても、PATH にあれば PASS"
+    rm "$TMP/stub/fzf-tmux"
+
+    mkdir -p "$zinit/zinit.git" "$plugin/bin"
+    : > "$zinit/zinit.git/zinit.zsh"
+    echo "#!/bin/bash" > "$plugin/bin/fzf-tmux"
+    chmod +x "$plugin/bin/fzf-tmux"
+    run_doctor -- --only zsh --verbose
+    expect_out "✓ fzf-tmux" "リポジトリの写しがあれば PASS"
+
+    chmod -x "$plugin/bin/fzf-tmux"
+    run_doctor -- --only zsh
+    expect_out "! zinit の fzf のプラグインに fzf-tmux がありません" "実行権限の無いファイルなら WARN"
+    rm "$plugin/bin/fzf-tmux"
+    mkdir "$plugin/bin/fzf-tmux"
+    run_doctor -- --only zsh
+    expect_out "! zinit の fzf のプラグインに fzf-tmux がありません" "ディレクトリなら WARN"
+
+    # 以前の設定が取得した、リリースのバイナリだけのディレクトリ
+    rm -r "$plugin/bin"
+    echo "#!/bin/bash" > "$plugin/fzf"
+    chmod +x "$plugin/fzf"
+    run_doctor -- --only zsh
+    expect_rc 0 "WARN だけでは失敗にならない"
+    expect_out "! zinit の fzf のプラグインに fzf-tmux がありません: ~/.local/share/zinit/plugins/junegunn---fzf" "WARN に場所を示す"
+    expect_out "→ README の「fzf-tmux が無いとき」の手順でこのディレクトリを退避して、対話シェルを開き直してください" "対処を示す"
+    if [ -x "$plugin/fzf" ]; then
+        ok "doctor は、プラグインのディレクトリを消さない"
+    else
+        ng "doctor が、プラグインのディレクトリを変えた"
+    fi
+
+    # このディレクトリは PATH の先頭に入り、そのバイナリが優先されるので、ほかの fzf-tmux があっても警告する
+    echo "exit 0" | make_stub fzf-tmux
+    run_doctor -- --only zsh
+    expect_out "! zinit の fzf のプラグインに fzf-tmux がありません" "PATH に別の fzf-tmux があっても WARN"
+    teardown
+}
+
 # setup_nested: 使い捨てのリポジトリ $TMP/repo を作り、その doctor_test.sh を実行できるようにする。
 # $TMP/fake は PATH の先頭に置くスタブ、$TMP/work は実行時の TMPDIR
 setup_nested() {
@@ -1345,6 +1396,7 @@ main() {
     unit44
     unit45
     unit46
+    unit47
 
     if [ "$ERR" -eq 0 ]; then
         e_success "すべての doctor テストが成功しました"

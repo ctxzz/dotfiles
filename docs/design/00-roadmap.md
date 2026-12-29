@@ -118,8 +118,9 @@ Actions は SHA 固定、権限は `contents: read`、Dependabot が Actions と
 | T-9 | 低 | doctor の CLD-02 は、検証コマンド自体の失敗（実行できない python3、読み取り権限なし、settings.json がディレクトリ）を JSON の構文エラーとして報告する | `etc/doctor/checks/80_claude.sh`。Codex の再レビューで確認 |
 | T-10 | 中 | 【解消済み：`03b-test-runner.md`】`make HOME=<パス> test` のように起動すると、`doctor_test.sh` の中の make が、一時 `HOME` ではなく指定されたパスにリンクを作る | `etc/test/doctor_test.sh` の `make deploy` と `make list-links` が `MAKEFLAGS` を引き継ぐ。PR #66 のレビュー対応中に確認 |
 | T-11 | 中 | 【解消済み：`03b-test-runner.md`】`/tmp/ws_test_$$` のような決まった名前の一時ディレクトリを使い、終了時に `rm -rf` する。同じ名前のディレクトリが実行前からあると、それを使って削除してしまう | `etc/test/osx/init_workspace_test.sh` の `unit3` から `unit5` |
-| T-12 | 低 | 【未対応】`make test-container-full` を `OS=` なしで実行すると、`--init` が OS の名前として扱われ、「不明な OS 指定」で止まる（PR #81 の作業中に判明） | `Makefile` が `$(OS) --init` を渡し、`etc/test/run_container.sh` が 1 つ目の引数を OS とみなす |
-| T-13 | 低 | 【未対応】`deploy_test.sh` の「リポジトリが変わらない」という検査（X-05 など）が、変化を見逃しうる（PR #82 の作業とレビューで判明）。`.git` が無いと直下の一覧しか比べず、スキップにも数えない。`git status` が前後とも失敗すると、どちらも `git status failed` になって一致する | `etc/test/deploy_test.sh` の `repo_status`。`doctor_test.sh` の T-06 と同じように、Git での確認を分け、確認できなければスキップ、取得の失敗は失敗とする |
+| T-12 | 低 | 【解消済み：`03c-integration-tests.md` 2.1 節】`make test-container-full` を `OS=` なしで実行すると、`--init` が OS の名前として扱われ、「不明な OS 指定」で止まっていた（PR #81 の作業中に判明） | `Makefile` が `$(OS) --init` を渡し、`etc/test/run_container.sh` が 1 つ目の引数を OS とみなしていた。オプションでない最初の引数を OS とし、知らないオプションと余分な引数はエラーにした |
+| T-13 | 低 | 【解消済み：`03b-test-runner.md` 4.3 節】`deploy_test.sh` の「リポジトリが変わらない」という検査（X-05 など）が、変化を見逃しうる状態だった（PR #82 の作業とレビューで判明）。`.git` が無いと直下の一覧しか比べず、スキップにも数えていなかった。`git status` が前後とも失敗すると、どちらも `git status failed` になって一致していた | `etc/test/deploy_test.sh` の `repo_status`。Git で調べられなければ失敗とし、`.git` か `git` が無ければ、すべてのファイルの種類、モード、リンク先、内容を比べるようにした |
+| T-14 | 中 | 【解消済み：`03b-test-runner.md` 3.8 節】テストが、呼び出し元の環境変数の値を使うことがあった。`INIT_ARGS` に `--separate-git-dir=<パス>` があると、`container_context_test.sh` がテストの外にファイルを作る。`GIT_DIR` があると、`deploy_test.sh` などが別のリポジトリを調べる。`CDPATH` があると、相対パスで起動したテストが別の場所を `DOTPATH` にする | PR #85 で `run_integration_test.sh` の `STORE` が見つかったあと、`etc/test/` の全体を調べた。使う前に消すか初期化し、外から値を与える回帰テストを足した |
 
 ### 2.2 セットアップの冪等性と更新
 
@@ -174,7 +175,7 @@ PR-6 で、Edit と Write のツールによる編集に確認を求めるよう
 
 | ID | 重要度 | 課題 | 根拠 |
 |---|---|---|---|
-| R-1 | 中 | fzf が 3 経路で入る（Brewfile、zinit の `gh-r` が 2 回、Linux の mise）。zsh-completions も Brewfile と zinit の両方にある | `Brewfile`、`.zsh/60_zinit.zsh` 28–32 行目、`mise-tools.toml` |
+| R-1 | 中 | 【fzf は解消済み（Z-3）。zsh-completions は未対応】fzf が 3 経路で入る（Brewfile、zinit の `gh-r` が 2 回、Linux の mise）。zsh-completions も Brewfile と zinit の両方にある | `Brewfile`、`.zsh/60_zinit.zsh` 28–32 行目、`mise-tools.toml` |
 | R-2 | 低 | mise の shims を `.zshenv` で PATH に入れたうえで、`.zsh/00_base.zsh` で `mise activate` も実行する | `.zshenv` 4 行目、`.zsh/00_base.zsh` 15–17 行目 |
 | R-3 | 低 | `bin/path` が存在しない `etc/lib/standard.sh` を source しており、動作しない | `bin/path` 4 行目 |
 | R-4 | 低 | `etc/install` が `vital.sh` 相当の関数を別実装で持つ。`.zsh/Makefile` は使われていない | `etc/install`、`.zsh/Makefile` |
@@ -200,8 +201,8 @@ Phase 1 の設計に影響するため、mise 2026.12.15 で確認した結果�
 | ID | 重要度 | 課題 | 根拠 |
 |---|---|---|---|
 | Z-1 | 低 | 【解消済み：`05a-init-upgrade.md` 10.12 節】Claude Code の sandbox の中では、コマンドのたびに「`.zshenv:38: colors: function definition file not found`」が出る。原因は sandbox ではなく、zsh の更新（`make upgrade`）で消えた場所を指す `FPATH` を、更新の前から開いているシェルから引き継いだことである。`brew shellenv` が `FPATH` を export していた。export を外し、見つからないときにエラーを出さない書き方にし、`make upgrade` と `make doctor` で気付けるようにした | `.zshenv` 38 行目の `autoload -Uz colors && colors`。利用者の Mac での確認（2026-12-27、Claude Code v2.1.358） |
-| Z-2 | 低 | 【未対応】端末の無い環境で `zsh -i -c` を実行すると、fzf の統合スクリプトが「`can't change option: zle`」を 2 行、標準エラーに出す。統合テストでは、zsh を疑似端末の中で起動して避けた。設定は変えていない | `.zshrc` の `source <(fzf --zsh)`。理由は `03c-integration-tests.md` 11 章 |
-| Z-3 | 低 | 【未対応】Linux では、fzf が zinit と mise の両方から入り、zinit のものが優先される。`make doctor` が「fzf が mise の管理外です」と警告する（PR #83 の統合テストの段階 8 で見つかった）。今回は設定を変えない | `.zsh/60_zinit.zsh` の `from"gh-r"` の fzf と、mise の設定の fzf |
+| Z-2 | 低 | 【解消済み：`03c-integration-tests.md` 11.9 節】端末の無い環境で `zsh -i -c` を実行すると、fzf の統合スクリプトが「`can't change option: zle`」を 2 行、標準エラーに出す。`.zshrc` が、端末があるとき（`TTY` が空でないとき）だけ読み込むようにした | `.zshrc` の `source <(fzf --zsh)`。原因は `03c-integration-tests.md` 11.2 節 |
+| Z-3 | 低 | 【解消済み：`03c-integration-tests.md` 11.9 節】Linux では、fzf が zinit と mise の両方から入り、zinit のものが優先される。`make doctor` が「fzf が mise の管理外です」と警告する（PR #83 の統合テストの段階 8 で見つかった）。また、新しい機械では、fzf のリリースのバイナリだけが取得され、`fzf-tmux` が無かった。zinit からは `fzf-tmux` だけを使うようにした。以前の設定でバイナリだけを取得した機械では、手作業が要る（README の「fzf-tmux が無いとき」）。`make doctor` が気付けるようにした | `.zsh/60_zinit.zsh` の `from"gh-r"` の fzf と、mise の設定の fzf |
 
 ---
 
@@ -465,6 +466,7 @@ flowchart TD
 
 - 外部インストーラはコミットまたはバージョンを固定する。固定が難しいもの（Homebrew のインストーラ）は、その理由と残るリスクを文書に書く。
 - ツールごとに「どこから入るか、誰が管理するか、どう更新するか」の表を作り、重複を 1 経路に寄せる。
+- mise bootstrap と mise dot（どちらも 2026 年 7 月に experimental を外れた）で、make deploy と make clean のリンク処理、Linux の apt、macOS の Brewfile と defaults、ログインシェルの変更を置き換えられるかを評価する。置き換えるかどうかは、評価のあとに決める。評価では、~/.claude の状態の保護、グローバルの skill との共存、設定から行を消したときの動作、mise が無い時点での初回の手順を確かめる。track と自動同期は、公開のリポジトリなので使わない
 
 ### Phase 4 起動時間
 

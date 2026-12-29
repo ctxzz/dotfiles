@@ -235,7 +235,7 @@ zsh -lc 'env | grep "^FPATH="'
 - `make lint-fix` applies ShellCheck's auto-fixes (modifies files).
 - `make test-container` runs `make deploy` and `make test` in a Podman container
   (`OS=ubuntu`, `fedora`, `arch`, `macos` or `windows`; default `ubuntu`).
-  `make test-container-full OS=ubuntu` also runs `make init` while building the image.
+  `make test-container-full` (same `OS` values) also runs `make init` while building the image.
   Both use the network (base image and packages).
   - They test the **committed** contents of `HEAD`. Uncommitted changes and untracked
     files are not included; commit first to test them. The commit is printed, with a
@@ -329,6 +329,26 @@ op signin                       # once per session
 Run the command yourself, with `!` in front in the Claude Code prompt or without it in a
 regular terminal. With the sandbox enabled, `op` could not read its own config when Claude
 ran it, so it failed.
+
+## fzf-tmux が無いとき
+
+fzf の本体は、Linux では mise、macOS では Homebrew が入れる。
+zinit は、zsh の関数が使う `fzf-tmux` のために、fzf のリポジトリを取得する。
+
+以前の設定は、zinit からも fzf のバイナリを入れていた。
+そのバイナリだけを取得した機械では、設定を更新しても `fzf-tmux` は使えず、古い fzf が優先され続ける。
+`make doctor` が「zinit の fzf のプラグインに fzf-tmux がありません」と警告したら、次を 1 度だけ実行する。
+zinit が取得した fzf のディレクトリを、`~/zinit-fzf-backup.*` に移す。
+
+```bash
+backup="$(mktemp -d "$HOME/zinit-fzf-backup.XXXXXX")" && mv "${XDG_DATA_HOME:-$HOME/.local/share}/zinit/plugins/junegunn---fzf" "$backup/"
+```
+
+そのあと、新しいターミナルを開く。zinit が fzf のリポジトリを取得する（ネットワークが必要）。
+`zinit update` では直らない。警告が出ない機械では、何もしなくてよい。
+
+`make doctor` の警告が消えたら、退避したディレクトリは削除してよい。
+fzf のリポジトリに自分で変更を加えていた場合は、削除する前に中身を確かめる。
 
 ## `~/.claude` の移行
 
