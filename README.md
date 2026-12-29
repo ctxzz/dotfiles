@@ -196,8 +196,9 @@ zsh -lc 'env | grep "^FPATH="'
   linked, and `make deploy` fails at the end.
 - `make clean` removes only symlinks that point into this repo; real files,
   backups and links owned by anything else are left alone. If a directory on the way
-  to a link cannot be searched (no `x` permission), it reports the link, removes the
-  rest and fails, so `make uninstall` stops before deleting the repo.
+  to a link cannot be searched (no `x` permission), or a symlink on the way cannot be
+  followed (such as a loop), it reports the link, removes the rest and fails, so
+  `make uninstall` stops before deleting the repo.
 - `make uninstall` runs `make clean` and then deletes the repo itself. It refuses
   to start, changing nothing, if `~/.claude` points into the repo or is broken, if
   `$HOME` cannot be searched, or if the repo's `.claude/` is not empty. Exception: with `make -i` (ignore errors)
