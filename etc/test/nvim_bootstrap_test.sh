@@ -2,7 +2,8 @@
 
 # nvim/lua/core/lazy.lua が、lazy.nvim を lazy-lock.json の版で取得することのテスト。
 # ネットワークを使わない。取得元は、一時ディレクトリに作ったリポジトリに置き換える。
-# HOME と XDG の変数は、すべて一時ディレクトリに向ける。nvim が無ければスキップする。
+# HOME と XDG の変数は、すべて一時ディレクトリに向ける。
+# nvim が無ければ、テスト自身の隔離の確認（NB-05）のほかはスキップする。
 #
 # 関数の多くは、check の引数として呼ばれる。ShellCheck には呼び出しが見えない
 # shellcheck disable=SC2329
@@ -29,6 +30,16 @@ cleanup_bootstrap_test() {
 }
 trap cleanup_bootstrap_test EXIT
 
+# 利用者の HOME と Git の設定から切り離す。Git の環境変数は、名前を列挙せずにすべて消す。
+# 取得元の置き換えが効かなくても、ネットワークには接続させない
+unset "${!GIT_@}" XDG_CONFIG_HOME
+export HOME="$TEST_HOME/home"
+mkdir "$HOME"
+export GIT_CONFIG_NOSYSTEM=1 GIT_ALLOW_PROTOCOL=file
+
+# 参照先のリポジトリやインデックスを変える、Git の環境変数
+REPO_VARS="GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES"
+
 URL="https://github.com/folke/lazy.nvim.git"
 RC=0
 OUT=""
@@ -38,6 +49,36 @@ STABLE=""
 BOX=""          # 1 つの場面で使う HOME
 LAZY=""         # lazy.nvim が入る場所
 LOCK=""
+VICTIM=""       # 変えられてはならない、別のリポジトリ
+EXTRA=()        # start が Neovim に足す環境変数
+LUA_FILE="$DOTPATH/nvim/lua/core/lazy.lua"
+
+# lazy.lua を読み込む側。Lua のエラーは、続く qall! で終了コード 0 になるので、ここで失敗に変える。
+# 終わるときの環境変数を記録する。失敗のときのキー入力の待ちは省く
+DRIVER="$TEST_HOME/driver.lua"
+cat > "$DRIVER" <<'LUA'
+local exit = os.exit
+local function record()
+  local lines = {}
+  for name in vim.env.REPO_VARS:gmatch("%S+") do
+    lines[#lines + 1] = name .. "=" .. (vim.env[name] or "")
+  end
+  vim.fn.writefile(lines, vim.env.HOME .. "/env")
+end
+os.exit = function(code)
+  record()
+  exit(code)
+end
+vim.fn.getchar = function()
+  return 0
+end
+local ok, err = pcall(dofile, vim.env.LUA_FILE)
+record()
+if not ok then
+  io.stderr:write("Lua error: " .. tostring(err) .. "\n")
+  exit(3)
+end
+LUA
 
 ok() { e_success "$1"; }
 ng() { e_failure "$1"; ERR=1; }
@@ -81,20 +122,32 @@ new_box() {
 lock() { printf '{\n  "a.nvim": { "branch": "main", "commit": "1" },\n  "lazy.nvim": %s\n}\n' "$1" > "$LOCK"; }
 pin() { lock "{ \"branch\": \"main\", \"commit\": \"$1\" }"; }
 
-# start: lazy.lua だけを読み込んで、Neovim を起動する。失敗のときのキー入力の待ちは省く
+# start: lazy.lua だけを読み込んで、Neovim を起動する
 start() {
-    rm -f "$BOX/loaded" "$BOX/git.log"
+    rm -f "$BOX/loaded" "$BOX/git.log" "$BOX/env"
     RC=0
-    OUT="$(env -u GIT_DIR -u GIT_WORK_TREE -u GIT_INDEX_FILE -u NVIM_APPNAME HOME="$BOX" PATH="$BOX/bin:$PATH" \
+    OUT="$(env -u NVIM_APPNAME HOME="$BOX" PATH="$BOX/bin:$PATH" \
         XDG_CONFIG_HOME="$BOX/config" XDG_DATA_HOME="$BOX/data" XDG_STATE_HOME="$BOX/state" \
-        XDG_CACHE_HOME="$BOX/cache" GIT_CONFIG_NOSYSTEM=1 LAZY_LUA="$DOTPATH/nvim/lua/core/lazy.lua" \
-        nvim --headless -u NONE -i NONE --cmd 'lua vim.fn.getchar = function() return 0 end' \
-        -c 'lua dofile(vim.env.LAZY_LUA)' -c 'qall!' < /dev/null 2>&1)" || RC=$?
+        XDG_CACHE_HOME="$BOX/cache" DRIVER="$DRIVER" LUA_FILE="$LUA_FILE" REPO_VARS="$REPO_VARS" \
+        ${EXTRA[@]+"${EXTRA[@]}"} \
+        nvim --headless -u NONE -i NONE -c 'lua dofile(vim.env.DRIVER)' -c 'qall!' < /dev/null 2>&1)" || RC=$?
 }
 loaded() { [ "$(cat "$BOX/loaded" 2>/dev/null)" = "$1" ]; }
 head_is() { [ "$(git -C "$LAZY" rev-parse HEAD 2>/dev/null)" = "$1" ]; }
 # only NAMES: プラグインのディレクトリに、NAMES のほかに何も無い（隠しファイルを含む）
 only() { [ "$(ls -A "$BOX/data/nvim/lazy" 2>/dev/null)" = "$1" ]; }
+
+# new_victim: 取得元と同じコミットを持つ別のリポジトリを、ブランチ keep で作る
+new_victim() {
+    new_tmp_dir; VICTIM="$NEW_DIR/vic tim"
+    git clone -q "$UPSTREAM" "$VICTIM" 2>/dev/null
+    git -C "$VICTIM" checkout -q -b keep
+    git -C "$VICTIM" tag -d stable > /dev/null
+    echo keep > "$VICTIM/untracked"
+    cp -R "$VICTIM" "$NEW_DIR/before"
+}
+# victim_unchanged: HEAD、作業ツリー、タグ、設定、インデックスを含めて、1 バイトも変わっていない
+victim_unchanged() { diff -r "$VICTIM/../before" "$VICTIM" > /dev/null 2>&1; }
 
 nb01() {
     e_header "NB-01: lazy-lock.json の版を取得する"
@@ -182,15 +235,108 @@ nb04() {
     check "git を呼ばない" is_absent "$BOX/git.log"
 }
 
+nb05() {
+    local arg child
+    e_header "NB-05: このテストは、呼び出し元の Git の環境と設定に左右されない"
+    new_victim
+    set -- prepare
+    if has nvim; then set -- nb01 nb03 nb04; fi
+    child=0
+    # 失敗しても、記録はこの検査の結果にだけ残す
+    OUT="$(TEST_SKIP_LOG="" GIT_DIR="$VICTIM/.git" GIT_WORK_TREE="$VICTIM" GIT_INDEX_FILE="$VICTIM/.git/index" \
+        GIT_CONFIG_GLOBAL=/dev/null GIT_DEFAULT_HASH=sha256 bash "$DOTPATH/etc/test/nvim_bootstrap_test.sh" "$@" 2>&1)" || child=$?
+    for arg in "$@"; do
+        check "別のリポジトリを指す環境でも成功する: $arg" [ "$child" -eq 0 ]
+    done
+    check "別のリポジトリを変えない" victim_unchanged
+    # 効いていなくても外に出ないよう、つながらないプロキシを指定する
+    RC=0
+    OUT="$(https_proxy=http://127.0.0.1:9 git ls-remote "$URL" 2>&1)" || RC=$?
+    check "取得元を置き換えなければ、https の取得は失敗する" [ "$RC" -ne 0 ]
+    check "https を使わせない" contains "$OUT" "transport 'https' not allowed"
+}
+
+# hijacked NAME: 別のリポジトリなどを指す EXTRA で起動し、影響が無いことを確かめる
+hijacked() {
+    local name="$1" pair want=""
+    start
+    check "$name: 成功する" [ "$RC" -eq 0 ]
+    check "$name: 固定した版が読み込まれる" loaded pinned
+    check "$name: HEAD が、固定したコミットである" head_is "$PINNED"
+    check "$name: 作業ツリーに変更が無い" [ -z "$(git -C "$LAZY" status --porcelain 2>&1)" ]
+    check "$name: オブジェクトがそろっている" git -C "$LAZY" cat-file -e "$PINNED:lua/lazy/init.lua"
+    check "$name: 取得の途中のものが残らない" only lazy.nvim
+    check "$name: 別のリポジトリを変えない" victim_unchanged
+    check "$name: 外にファイルを作らない" is_absent "$BOX/outside"
+    for pair in "${EXTRA[@]}"; do
+        grep -qxF "$pair" "$BOX/env" 2>/dev/null || want="$pair"
+    done
+    check "$name: Neovim の環境変数を元に戻す" [ -z "$want" ]
+}
+
+nb06() {
+    e_header "NB-06: 別のリポジトリを指す環境変数があっても、lazy.nvim だけを取得する"
+    local name
+    for name in $REPO_VARS "GIT_DIR と GIT_WORK_TREE"; do
+        new_victim; new_box; pin "$PINNED"
+        case "$name" in
+            GIT_DIR | GIT_COMMON_DIR) EXTRA=("$name=$VICTIM/.git") ;;
+            GIT_WORK_TREE) EXTRA=("$name=$VICTIM") ;;
+            GIT_INDEX_FILE | GIT_OBJECT_DIRECTORY) EXTRA=("$name=$BOX/outside") ;;
+            GIT_ALTERNATE_OBJECT_DIRECTORIES) EXTRA=("$name=$VICTIM/.git/objects") ;;
+            *) EXTRA=("GIT_DIR=$VICTIM/.git" "GIT_WORK_TREE=$VICTIM") ;;
+        esac
+        hijacked "$name"
+    done
+
+    new_victim; new_box
+    EXTRA=("GIT_DIR=$VICTIM/.git" "GIT_WORK_TREE=$VICTIM")
+    start
+    check "固定が無いとき: stable が読み込まれる" loaded stable
+    check "固定が無いとき: 別のリポジトリを変えない" victim_unchanged
+    new_box; pin 0123456789012345678901234567890123456789
+    start
+    check "取り出しに失敗したとき: 終了コード 1 で終わる" [ "$RC" -eq 1 ]
+    check "取り出しに失敗したとき: 何も残さない" only ""
+    check "取り出しに失敗したとき: 別のリポジトリを変えない" victim_unchanged
+    check "取り出しに失敗したとき: 環境変数を元に戻す" grep -qxF "GIT_DIR=$VICTIM/.git" "$BOX/env"
+    EXTRA=()
+}
+
+nb07() {
+    e_header "NB-07: プラグインのディレクトリを作れなければ、取得の失敗として終わる"
+    new_box; pin "$PINNED"
+    mkdir -p "$BOX/data/nvim"
+    echo keep > "$BOX/data/nvim/lazy"
+    start
+    check "終了コード 1 で終わる" [ "$RC" -eq 1 ]
+    check "メッセージを出す" contains "$OUT" "Failed to clone lazy.nvim"
+    check "既にあるファイルを変えない" [ "$(cat "$BOX/data/nvim/lazy" 2>&1)" = keep ]
+}
+
+nb08() {
+    e_header "NB-08: 想定外の Lua のエラーを、成功と数えない"
+    new_box
+    echo 'error("unexpected")' > "$BOX/broken.lua"
+    LUA_FILE="$BOX/broken.lua"
+    start
+    LUA_FILE="$DOTPATH/nvim/lua/core/lazy.lua"
+    check "終了コード 3 で終わる" [ "$RC" -eq 3 ]
+    check "エラーを出す" contains "$OUT" "unexpected"
+}
+
 main() {
     local name
     test_require git "nvim_bootstrap_test.sh 全体" || return 0
+    make_upstream
+    # prepare: 準備だけをする（NB-05 が、別のリポジトリを変えないことの確認に使う）
+    [ "${1:-}" != prepare ] || return 0
     if ! has nvim; then
-        test_skip "nvim_bootstrap_test.sh 全体" "nvim がありません"
+        nb05
+        test_skip "NB-01 〜 04、NB-06 〜 08: lazy.lua の実行" "nvim がありません"
         return 0
     fi
-    make_upstream
-    [ "$#" -gt 0 ] || set -- nb01 nb02 nb03 nb04
+    [ "$#" -gt 0 ] || set -- nb01 nb02 nb03 nb04 nb05 nb06 nb07 nb08
     for name in "$@"; do
         "$name"
     done
