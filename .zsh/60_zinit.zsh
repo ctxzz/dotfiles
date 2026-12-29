@@ -25,9 +25,9 @@ zinit light "zsh-users/zsh-history-substring-search"
 # 自動提案
 zinit light "zsh-users/zsh-autosuggestions"
 
-# fzf（fzf-binはアーカイブ済み。本体のGitHub Releasesからバイナリを取得）
-zinit ice from"gh-r" as"program"
-zinit light "junegunn/fzf"
+# fzf-tmux（10_functions.zsh の関数が使う）。リポジトリを取得し、bin/ を PATH に足す。
+# fzf の本体は、ここでは入れない（Linux は mise、macOS は Homebrew が入れる）。リリースのバイナリには
+# fzf-tmux が無く、同じプラグインをバイナリとして先に取得すると、リポジトリは取得されない
 zinit ice as"program" pick"bin/fzf-tmux"
 zinit light "junegunn/fzf"
 
