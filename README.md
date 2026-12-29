@@ -254,8 +254,11 @@ zsh -lc 'env | grep "^FPATH="'
     this repository changes during the run, it prints only the path and what changed. For
     `nvim/lazy-lock.json` it also prints the names and commits of the changed plugins.
   - Each tested commit gets its own image, `localhost/dotfiles-integration:<commit>`, and
-    the images of earlier runs are removed after the test, so one image remains. To remove it
-    too, list it with `podman images localhost/dotfiles-integration` and run `podman rmi` on its name.
+    the images of earlier runs are removed after the test, so one image normally remains.
+    An image that is in use or cannot be removed stays; this is reported but does not change
+    the test result. Runs of the same user do not overlap: a later one waits for the earlier
+    one to finish. To remove the last image too, list it with
+    `podman images localhost/dotfiles-integration` and run `podman rmi` on its name.
   - The full output is saved to a file on the host. On failure, a short summary to paste
     into a report is printed at the end.
   - CI runs it weekly and on demand (`.github/workflows/integration.yml`), not on pull requests.
