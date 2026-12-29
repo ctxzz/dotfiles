@@ -1544,7 +1544,7 @@ unit37() {
     # DOTFILES の最初、途中、最後と、CLAUDE_FILES、nvim。リンク元は、無い場合（none）と、
     # 先の無いリンクの場合（dangling）。リンク先は、すべての種類を両方の場合で確かめる
     while read -r name src source target; do
-        label="$name（リンク元 ${source}、リンク先 ${target}）"
+        label="${name}（リンク元 ${source}、リンク先 ${target}）"
         setup_fixture
         rm -r "${FIXTURE:?}/$src"
         [ "$source" = none ] || ln -s "$FIXTURE/none" "$FIXTURE/$src"
@@ -1605,7 +1605,7 @@ cleaned_outside() {
             "$1"/*)
                 HIDDEN="$HIDDEN$dst"$'\n'
                 links_to "$dst" "$src" || { echo "残っていない: $dst"; bad=1; } ;;
-            *) is_absent "$dst" || { echo "消えていない（$kind）: $dst"; bad=1; } ;;
+            *) is_absent "$dst" || { echo "消えていない（${kind}）: $dst"; bad=1; } ;;
         esac
     done < <(run_make "$FIXTURE" "$FHOME" list-links)
     [ -n "$HIDDEN" ] || { echo "対象のリンクが無い: $1"; bad=1; }
@@ -1635,7 +1635,7 @@ unit38() {
         check "$mode $name: 検索できないところだけが残る" cleaned_outside "$dir"
         missing=""
         while IFS= read -r dst; do
-            contains "$OUT" "リンクの有無を確かめられません: $dst（${dir}）" || missing="$missing $dst"
+            contains "$OUT" "リンクの有無を確かめられません: ${dst}（${dir}）" || missing="$missing $dst"
         done < <(printf '%s' "$HIDDEN")
         check "$mode $name: 確かめられないリンクと、理由のディレクトリがすべて出る（出ないもの:${missing:- 無し}）" \
             [ -z "$missing" ]
