@@ -113,7 +113,8 @@ make_upstream() {
 new_box() {
     new_tmp_dir; BOX="$NEW_DIR"
     LAZY="$BOX/data/nvim/lazy/lazy.nvim"; LOCK="$BOX/config/nvim/lazy-lock.json"
-    mkdir -p "$BOX/config/nvim" "$BOX/bin"
+    mkdir -p "$BOX/config/nvim" "$BOX/bin" "$BOX/tmp"
+    mkdir -m 0700 "$BOX/run"
     printf '[url "file://%s"]\n\tinsteadOf = %s\n' "$UPSTREAM" "$URL" > "$BOX/.gitconfig"
     # 呼ばれたことを記録してから、本物の git を実行する
     printf '#!/bin/bash\necho "$*" >> %q\nexec %q "$@"\n' "$BOX/git.log" "$(command -v git)" > "$BOX/bin/git"
@@ -128,7 +129,8 @@ start() {
     RC=0
     OUT="$(env -u NVIM_APPNAME HOME="$BOX" PATH="$BOX/bin:$PATH" \
         XDG_CONFIG_HOME="$BOX/config" XDG_DATA_HOME="$BOX/data" XDG_STATE_HOME="$BOX/state" \
-        XDG_CACHE_HOME="$BOX/cache" DRIVER="$DRIVER" LUA_FILE="$LUA_FILE" REPO_VARS="$REPO_VARS" \
+        XDG_CACHE_HOME="$BOX/cache" XDG_RUNTIME_DIR="$BOX/run" TMPDIR="$BOX/tmp" \
+        DRIVER="$DRIVER" LUA_FILE="$LUA_FILE" REPO_VARS="$REPO_VARS" \
         ${EXTRA[@]+"${EXTRA[@]}"} \
         nvim --headless -u NONE -i NONE -c 'lua dofile(vim.env.DRIVER)' -c 'qall!' < /dev/null 2>&1)" || RC=$?
 }
@@ -325,6 +327,26 @@ nb08() {
     check "エラーを出す" contains "$OUT" "unexpected"
 }
 
+nb09() {
+    e_header "NB-09: Neovim の一時ファイルを、テスト用のディレクトリの下に作らせる"
+    local outer
+    new_box
+    # 渡された場所を記録するスタブ
+    printf '#!/bin/bash\nprintf "%%s\\n" "$TMPDIR" "$XDG_RUNTIME_DIR" > "$HOME/dirs"\n' > "$BOX/bin/nvim"
+    chmod 0755 "$BOX/bin/nvim"
+    start
+    check "TMPDIR と XDG_RUNTIME_DIR が、BOX の下を指す" [ "$(cat "$BOX/dirs" 2>&1)" = "$BOX/tmp
+$BOX/run" ]
+    check "TMPDIR がある" [ -d "$BOX/tmp" ]
+    check "XDG_RUNTIME_DIR は、本人だけが使える" [ -n "$(find "$BOX/run" -prune -type d -perm 0700 2>/dev/null)" ]
+    has nvim || return 0
+    # 本物の Neovim が、呼び出し元の一時ディレクトリに何も残さない
+    new_box; pin "$PINNED"
+    new_tmp_dir; outer="$NEW_DIR"
+    OUT="$(export TMPDIR="$outer"; unset XDG_RUNTIME_DIR; start; echo "$OUT"; exit "$RC")" || ng "Neovim の起動に失敗しました"
+    check "呼び出し元の TMPDIR に、何も残さない" [ -z "$(ls -A "$outer")" ]
+}
+
 main() {
     local name
     test_require git "nvim_bootstrap_test.sh 全体" || return 0
@@ -333,8 +355,7 @@ main() {
     [ "${1:-}" != prepare ] || return 0
     if ! has nvim; then
         nb05
-        test_skip "NB-01 〜 04、NB-06 〜 08: lazy.lua の実行" "nvim がありません"
-        return 0
+        nb09
     fi
     test_require nvim "NB-01 〜 04、NB-06 〜 08: lazy.lua の実行" || return 0
     [ "$#" -gt 0 ] || set -- nb01 nb02 nb03 nb04 nb05 nb06 nb07 nb08 nb09

@@ -386,7 +386,8 @@ FHOME=""
 new_box() {
     local name
     new_tmp_dir; BOX="$NEW_DIR"; BIN="$BOX/bin"; WORKDIR="$BOX/work"; FHOME="$BOX/ho me"
-    mkdir -p "$BIN" "$WORKDIR" "$FHOME/.dotfiles" "$FHOME/.local/bin" "$BOX/etc"
+    mkdir -p "$BIN" "$WORKDIR" "$FHOME/.dotfiles" "$FHOME/.local/bin" "$BOX/etc" "$BOX/tmp"
+    mkdir -m 0700 "$BOX/run"
     printf 'ID=ubuntu\nVERSION_ID="24.04"\n' > "$BOX/etc/os-release"
     for name in make sudo apt-get mise zsh nvim npm curl; do stub "$name" 'echo "unexpected: ${0##*/} $*" >&2; exit 99'; done
     printf 'zsh:amd64\t5.9\tinstall ok installed\n' > "$BOX/packages"
@@ -406,7 +407,8 @@ in_run() {
         INT_USER="$(id -un)" INT_HOME="$FHOME" INT_REPO="$FHOME/.dotfiles" WORK="$WORKDIR"
         MARKER="$BOX/marker" OS_RELEASE="$BOX/etc/os-release" SYSTEM_FILES=("$BOX/etc/os-release")
         POLL=0.05
-        export HOME="$FHOME" PATH="$BIN:$PATH"
+        # Neovim は、ソケットや一時ファイルをこの 2 つの下に作り、終わっても残すことがある
+        export HOME="$FHOME" PATH="$BIN:$PATH" TMPDIR="$BOX/tmp" XDG_RUNTIME_DIR="$BOX/run"
         "$@"
     )" 2>&1 || RC=$?
 }
@@ -972,6 +974,16 @@ rs15() {
     check "Ubuntu 24.04 を使う" grep -qE '^FROM .*ubuntu:24\.04$' <<< "$text"
     check "一般ユーザーで実行する" [ "$(sed -n 's/^USER //p' <<< "$text")" = tester ]
     check "UID を固定しない" not grep -qE 'useradd.* (-u|--uid)' <<< "$text"
+}
+
+rs17() {
+    e_header "RS-17: 起動するプログラムの一時ファイルを、テスト用のディレクトリの下に作らせる"
+    new_box
+    in_run eval 'printf "%s\n" "$TMPDIR" "$XDG_RUNTIME_DIR"; [ -d "$TMPDIR" ] && [ -w "$TMPDIR" ]'
+    passes "TMPDIR がある"
+    check "TMPDIR と XDG_RUNTIME_DIR が、BOX の下を指す" [ "$OUT" = "$BOX/tmp
+$BOX/run" ]
+    check "XDG_RUNTIME_DIR は、本人だけが使える" [ -n "$(find "$BOX/run" -prune -type d -perm 0700 2>/dev/null)" ]
 }
 
 # --- 疑似端末（pty_run.py） ----------------------------------------------------------
