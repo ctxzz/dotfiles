@@ -512,6 +512,7 @@ stage0() {
     # テストを動かす環境の値に左右されないよう消してから、EXTRA だけを設定する
     for name in $TOKENS; do unset "$name"; done
     INT_USER=tester
+    rm -rf "$BOX/work/original"
     [ -z "${EXTRA:-}" ] || export "$EXTRA=${EXTRA_VALUE-dummy-value}"
     stage_0
 }
@@ -559,6 +560,14 @@ rs06() {
     rmdir "$FHOME/.dotfiles"
     in_run merged stage0
     fails "リポジトリが無ければ失敗する"
+    good_prerequisites
+    echo committed > "$FHOME/.dotfiles/.zshrc"
+    in_run merged stage0
+    check "変わる前のリポジトリの写しを取る" has_content "$WORKDIR/original/.zshrc" committed
+    stub cp 'exit 1'
+    in_run merged stage0
+    fails "写しを作れなければ失敗する"
+    check "理由が出る" contains "$OUT" "写し"
     if [ "$(id -u)" -eq 0 ]; then
         good_prerequisites
         : > "$FHOME/.dotfiles/file"
@@ -599,6 +608,7 @@ rs08() {
     test_require python3 "RS-08: 状態の一覧の段階" || return 0
     new_box
     echo lock > "$FHOME/.dotfiles/lazy-lock.json"
+    cp -R "$FHOME/.dotfiles" "$WORKDIR/original"
     echo x > "$FHOME/conf"
     in_run merged stage_2
     passes "段階 2 が成功する"
@@ -613,12 +623,23 @@ rs08() {
     fails "HOME のファイルに 1 行増えたら、段階 4 が失敗する"
     check "差の内容が出る" contains "$OUT" "変更 ~/conf"
     check "差が、要約のために保存される" grep -qF "変更 ~/conf" "$WORKDIR/diff-4"
+    check "HOME のファイルの差分は出さない" is_absent "$WORKDIR/repo-diff-4"
     in_run merged stage_11
     passes "リポジトリが B と同じなら、段階 11 が成功する"
     echo changed > "$FHOME/.dotfiles/lazy-lock.json"
     in_run merged stage_11
     fails "リポジトリが変わったら、段階 11 が失敗する"
     check "差の内容が出る" contains "$OUT" "リポジトリ/lazy-lock.json"
+    check "変わる前との差分が出る" contains "$OUT" $'\n-lock\n+changed'
+    in_run merged eval 'for n in $STAGES; do echo ok > "$WORK/result-$n"; done; echo fail > "$WORK/result-11"; : > "$WORK/stage-11.out"; : > "$WORK/stage-11.err"; summarize'
+    check "差分が、要約に出る" contains "${OUT##*要約}" "+changed"
+    in_run merged eval 'for n in $STAGES; do echo ok > "$WORK/result-$n"; done; echo fail > "$WORK/result-11"; awk "BEGIN { for (i = 0; i < 500; i++) print \"+row\" i }" > "$WORK/repo-diff-11"; summarize'
+    check "要約の差分に、上限がある" not contains "${OUT##*要約}" "+row400"
+    check "省いたことを伝える" contains "${OUT##*要約}" "省略"
+    rm -r "$WORKDIR/original"
+    in_run merged stage_11
+    fails "差分を作れなくても、段階 11 の失敗は変わらない"
+    check "差分を作れないと伝える" contains "$OUT" "差分を作れません"
     rm "$WORKDIR/A.json" "$WORKDIR/B.json"
     in_run merged stage_4
     fails "一覧 A が無ければ、段階 4 が失敗する"

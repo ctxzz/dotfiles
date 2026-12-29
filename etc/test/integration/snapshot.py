@@ -5,14 +5,18 @@
 
   snapshot.py create --home DIR --repo DIR --file PATH... --output FILE
   snapshot.py compare [--exclude FILE] [--only repo] A B
+  snapshot.py repo-diff --original DIR --current DIR [--limit N] A B
 
 終了コード: 0 = 成功、差が無い / 1 = 差がある / 2 = 作れない、比べられない
 
 一覧を最後まで作れなかったときは、ファイルを残さない。
-差の表示には、パスと変わった項目だけを出し、ファイルの内容は出さない。
+compare は、パスと変わった項目だけを出し、ファイルの内容は出さない。
+repo-diff は、A と B で内容が変わったリポジトリのファイルに限り、実行の前の写し（--original）と
+いまの内容（--current）の差分を出す。HOME のファイルの内容は出さない。
 """
 
 import argparse
+import difflib
 import hashlib
 import json
 import os
@@ -32,6 +36,11 @@ PROTECTED = (
     ".dotfiles",
     ".claude",
 )
+
+# 内容を出さないリポジトリのファイル。HOME からリンクされ、利用者が秘密情報や名前を書く場所である
+PRIVATE = (".gitconfig", "claude/ai.env")
+DIFF_BYTES = 256 * 1024  # 差分を出すファイルの大きさの上限
+DIFF_WIDTH = 300  # 差分の 1 行の長さの上限（文字）
 
 TYPES = (
     (stat.S_ISDIR, "dir"),
@@ -389,6 +398,60 @@ def compare(options):
     return 1 if lines else 0
 
 
+def read_text(path):
+    """(行の一覧, 読めない理由) を返す。リンクはたどらない"""
+    try:
+        with os.fdopen(os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK), "rb") as handle:
+            if not stat.S_ISREG(os.fstat(handle.fileno()).st_mode):
+                return None, "通常のファイルではないため、差分を出しません"
+            data = handle.read(DIFF_BYTES + 1)
+    except OSError as error:
+        return None, "読めないため、差分を出せません（%s）" % error.strerror
+    if len(data) > DIFF_BYTES:
+        return None, "大きいため、差分を出しません"
+    try:
+        text = data.decode("utf-8")
+    except UnicodeDecodeError:
+        text = "\0"
+    if "\0" in text:
+        return None, "テキストではないため、差分を出しません"
+    return text.split("\n"), None
+
+
+def file_diff(path, original, current):
+    if path in PRIVATE:
+        return ["%s: 秘密情報や名前を書く場所のため、差分を出しません" % path]
+    shown = printable(path)
+    if not os.path.lexists(os.path.join(original, path)):
+        return ["%s: 実行の前には無かったファイルのため、差分を出しません" % shown]
+    sides = []
+    for top in (original, current):
+        lines, reason = read_text(os.path.join(top, path))
+        if reason:
+            return ["%s: %s" % (shown, reason)]
+        sides.append(lines)
+    return [
+        printable(line)[:DIFF_WIDTH]
+        for line in difflib.unified_diff(
+            sides[0], sides[1], "実行の前/" + path, "いま/" + path, lineterm=""
+        )
+    ]
+
+
+def repo_diff(options):
+    real_directory(options.original)
+    old, new = load(options.old)["repo"], load(options.new)["repo"]
+    lines = []
+    for path in sorted(set(old) & set(new), key=os.fsencode):
+        if old[path]["type"] == new[path]["type"] == "file" and old[path]["sha256"] != new[path]["sha256"]:
+            lines += file_diff(path, options.original, options.current)
+    for line in lines[: options.limit]:
+        print(line)
+    if len(lines) > options.limit:
+        print("（残りの %d 行は省略）" % (len(lines) - options.limit))
+    return 0
+
+
 def main():
     for stream in (sys.stdout, sys.stderr):
         stream.reconfigure(encoding="utf-8", errors="backslashreplace")
@@ -406,6 +469,13 @@ def main():
     command.add_argument("old")
     command.add_argument("new")
     command.set_defaults(run=compare)
+    command = commands.add_parser("repo-diff")
+    command.add_argument("--original", required=True)
+    command.add_argument("--current", required=True)
+    command.add_argument("--limit", type=int, default=200)
+    command.add_argument("old")
+    command.add_argument("new")
+    command.set_defaults(run=repo_diff)
     options = parser.parse_args()
     try:
         return options.run(options)

@@ -95,6 +95,11 @@ stage_0() {
     # zsh は疑似端末の中で起動する
     python3 -I "$HERE/pty_run.py" "$WORK/tty-0" sh -c ': < /dev/tty' || problem "疑似端末を使えません"
     [ "$bad" -eq 0 ] || return 1
+    # リポジトリのファイルが変わったときに、差分を出すための写し。HOME とリポジトリの外に置く
+    if ! mkdir "$WORK/original" || ! cp -a "$INT_REPO/." "$WORK/original/"; then
+        echo "リポジトリの写しを作れません"
+        return 1
+    fi
     echo "前提はすべて満たされています"
 }
 
@@ -108,12 +113,22 @@ snapshot() {
         --output "$WORK/$1.json"
 }
 
-# compare N ARGS...: 比べた結果を、段階 N の差として保存し、表示する
+# compare N ARGS... A B: 比べた結果を、段階 N の差として保存し、表示する。
+# リポジトリのファイルの内容が変わっていれば、実行の前の写しとの差分も出す
 compare() {
-    local file="$WORK/diff-$1" rc=0; shift
+    local file="$WORK/diff-$1" changes="$WORK/repo-diff-$1" rc=0; shift
     python3 -I "$HERE/snapshot.py" compare "$@" > "$file" || rc=$?
     cat "$file"
-    return "$rc"
+    [ "$rc" -eq 1 ] || return "$rc"
+    python3 -I "$HERE/snapshot.py" repo-diff --original "$WORK/original" --current "$INT_REPO" \
+        "${@:$#-1}" > "$changes" || echo "リポジトリの差分を作れません"
+    if [ -s "$changes" ]; then
+        printf '\nリポジトリのファイルの、実行の前との差分:\n'
+        cat "$changes"
+    else
+        rm -f "$changes"
+    fi
+    return 1
 }
 
 stage_1() { setup; }
@@ -439,6 +454,12 @@ summarize() {
             head -n "$SUMMARY_DIFFS" "$WORK/diff-$n" | LC_ALL=C cut -c 1-300
             total="$(grep -c '' "$WORK/diff-$n")"
             [ "$total" -le "$SUMMARY_DIFFS" ] || echo "（残りの $((total - SUMMARY_DIFFS)) 行は省略。全体は、段階 $n の出力にあります）"
+        fi
+        if [ -s "$WORK/repo-diff-$n" ]; then
+            printf '\n---------- 段階 %s のリポジトリの差分（実行の前から） ----------\n' "$n"
+            head -n "$SUMMARY_DIFFS" "$WORK/repo-diff-$n" | LC_ALL=C cut -c 1-300
+            total="$(grep -c '' "$WORK/repo-diff-$n")"
+            [ "$total" -le "$SUMMARY_DIFFS" ] || echo "（残りの $((total - SUMMARY_DIFFS)) 行は省略。続きは、段階 $n の出力にあります）"
         fi
         if [ -s "$WORK/stage-$n.err" ]; then
             printf '\n---------- 段階 %s の標準エラーの末尾 ----------\n' "$n"

@@ -433,11 +433,84 @@ bad_exclusion() {
     check "~/.npm のほかのものは除かない" contains "$OUT" "変更 ~/.npm/_cacache/index"
 }
 
+# repo_diff [ARGS...]: a と b で内容が変わったリポジトリのファイルの、original からの差分を出す
+repo_diff() {
+    RC=0
+    OUT="$(python3 -I "$SNAPSHOT" repo-diff --original "$BOX/original" --current "$H/.dotfiles" \
+        ${1+"$@"} "$BOX/out/a" "$BOX/out/b" 2>&1)" || RC=$?
+}
+
+repository_diff() {
+    e_header "リポジトリのファイルの内容が変わったら、差分を出す"
+    local repo name
+    new_box
+    repo="$H/.dotfiles"
+    mkdir "$repo/claude" "$repo/bin dir"
+    printf 'one\ntwo\nthree\n' > "$repo/nvim/lazy-lock.json"
+    for name in .gitconfig claude/ai.env binary "bin dir/日本 語" removed mode; do echo "old-$name" > "$repo/$name"; done
+    cp -R "$repo" "$BOX/original"
+    snap a; snap b
+    repo_diff
+    check "同じなら何も出さず、成功する" [ "$RC:$OUT" = "0:" ]
+    printf 'one\nTWO\nthree\n' > "$repo/nvim/lazy-lock.json"
+    echo "new-value" > "$repo/bin dir/日本 語"
+    for name in .gitconfig claude/ai.env; do echo "private-value" > "$repo/$name"; done
+    printf 'new\000binary' > "$repo/binary"
+    rm "$repo/removed"
+    echo "added-value" > "$repo/added"
+    chmod 0600 "$repo/mode"
+    echo "home-value" > "$H/.config/app/conf"
+    snap b
+    repo_diff
+    check "成功する" [ "$RC" -eq 0 ]
+    check "変わる前の行が出る" contains "$OUT" "$NL-two$NL"
+    check "変わったあとの行が出る" contains "$OUT" "$NL+TWO$NL"
+    check "ファイルの名前が出る" contains "$OUT" "nvim/lazy-lock.json"
+    check "空白と日本語を含む名前でも出る" contains "$OUT" "+new-value"
+    check "HOME のファイルの内容は出ない" not contains "$OUT" "home-value"
+    check "テキストでないファイルは、差分を出さない" contains "$OUT" "binary: テキストではないため"
+    for name in .gitconfig claude/ai.env; do
+        check "$name は、差分を出さないと伝える" contains "$OUT" "$name: "
+        check "$name の、変わる前の値が出ない" not contains "$OUT" "old-$name"
+    done
+    check "秘密情報を書く場所の、変わったあとの値が出ない" not contains "$OUT" "private-value"
+    check "コミットに無いファイルの内容は出ない" not contains "$OUT" "added-value"
+    check "消えたファイルでは、差分を出さない" not contains "$OUT" "old-removed"
+    check "権限だけの変化では、差分を出さない" not contains "$OUT" "old-mode"
+
+    e_header "差分の量に上限を設ける"
+    awk 'BEGIN { for (i = 1; i <= 1000; i++) print "line " i }' > "$repo/nvim/lazy-lock.json"
+    snap b
+    repo_diff --limit 20
+    check "行の数が上限に収まる" [ "$(printf '%s\n' "$OUT" | grep -c .)" -le 21 ]
+    check "省いたことを伝える" contains "$OUT" "省略"
+    awk 'BEGIN { for (i = 1; i <= 100000; i++) printf "x"; print "" }' > "$repo/nvim/lazy-lock.json"
+    snap b
+    repo_diff
+    check "長い行を切る" [ "${#OUT}" -lt 5000 ]
+    awk 'BEGIN { for (i = 1; i <= 300000; i++) print "y" }' > "$repo/nvim/lazy-lock.json"
+    snap b
+    repo_diff
+    check "大きなファイルは、差分を出さない" contains "$OUT" "lazy-lock.json: 大きいため"
+    printf 'a\033[31mb\rc\n' > "$repo/nvim/lazy-lock.json"
+    snap b
+    repo_diff
+    check "制御文字をそのまま出さない" not contains "$OUT" $'\033'
+
+    e_header "比べられないときは、理由を出す"
+    rm "$BOX/original/nvim/lazy-lock.json"
+    repo_diff
+    check "実行の前に無かったファイル" contains "$OUT" "lazy-lock.json: 実行の前には無かった"
+    rm -r "$BOX/original"
+    repo_diff
+    check "写しが無ければエラー" [ "$RC" -eq 2 ]
+}
+
 main() {
     test_require python3 "integration_snapshot_test.sh 全体" || return 0
     local name
     [ "$#" -gt 0 ] || set -- same changes system_files owner repository nested names special \
-        failures incomplete exclusion bad_exclusion
+        failures incomplete exclusion bad_exclusion repository_diff
     for name in "$@"; do
         "$name"
     done
