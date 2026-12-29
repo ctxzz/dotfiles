@@ -982,9 +982,11 @@ rs11() {
     judge "標準エラーが改行だけでも失敗する" fail 7 "echo '$mark'; echo >&2"
     judge "目印が無ければ失敗する" fail 7 "echo other"
     judge "終了コードが 0 でなければ失敗する" fail 7 "echo '$mark'; exit 1"
-    judge "端末への出力は、判定に使わない" pass 7 "echo '$mark'; echo 'to the terminal' > /dev/tty"
+    # 段階 7 は zsh を 2 回起動する。端末の無い起動では、/dev/tty を開けない
+    judge "端末への出力は、判定に使わない" pass 7 "echo '$mark'; { echo 'to the terminal' > /dev/tty; } 2>/dev/null || :"
     check "端末への出力を、捨てずに示す" contains "$OUT" "to the terminal"
-    judge "目印を端末にだけ出しても、成功にしない" fail 7 "echo '$mark' > /dev/tty"
+    judge "目印を端末にだけ出しても、成功にしない" fail 7 "{ echo '$mark' > /dev/tty; } 2>/dev/null || :"
+    check "端末のある起動と無い起動の、両方の失敗を示す" [ "$(grep -c "最後まで実行されていません" <<< "$OUT")" -eq 2 ]
 
     e_header "RS-12: 段階 8 は、make doctor が最後まで実行されたことを確かめる"
     # zsh の代わりに bash で実行する。print は、同じ引数で動く関数にする
