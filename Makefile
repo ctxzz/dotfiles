@@ -146,6 +146,7 @@ help:
 	@echo "make test-container              #=> Test in Podman container (default: OS=ubuntu)"
 	@echo "make test-container OS=ubuntu   #=> ubuntu / fedora / arch / macos / windows"
 	@echo "make test-container-full OS=... #=> Same + make init (package install)"
+	@echo "make test-integration           #=> deploy + init twice, then start zsh and nvim, in a Podman container"
 	@echo "make update			#=> Fast-forward the current branch and sync submodules to the recorded commits"
 	@echo "make install			#=> Run make update, deploy, init"
 	@echo "make lint-fix			#=> Apply shellcheck auto-fixes to scripts (modifies files)"
@@ -247,6 +248,10 @@ test-container:
 
 test-container-full:
 	@bash "$(DOTPATH)/etc/test/run_container.sh" $(OS) --init
+
+# 使い捨てのコンテナの中で deploy と init を 2 回実行し、冪等性と、zsh と Neovim の起動を確かめる。
+test-integration:
+	@bash "$(DOTPATH)/etc/test/run_integration.sh"
 
 update:
 	git pull --ff-only
