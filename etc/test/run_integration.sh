@@ -12,7 +12,7 @@
 
 set -u
 
-DOTPATH="$(cd "$(dirname "$0")"/../.. && pwd)" || exit 1
+DOTPATH="$(unset CDPATH; cd "$(dirname "$0")"/../.. && pwd)" || exit 1
 IMAGE_NAME="localhost/dotfiles-integration"
 DEFINITION="etc/test/integration/Containerfile"
 # 同じ利用者の実行どうしで共有するので、TMPDIR には置かない

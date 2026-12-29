@@ -29,7 +29,7 @@ Phase 3b では、使い捨てのコンテナの中で実際にセットアッ�
 |---|---|
 | `Containerfile` | ベースイメージに `sudo make git curl wget bash` を入れ、リポジトリを `/root/.dotfiles` に写し、ビルドの中で `make deploy` を実行する。`RUN_INIT=true` なら `make init` もビルドの中で実行する。起動時のコマンドは `make test` |
 | `etc/test/run_container.sh` | Podman でイメージを作って実行する。リポジトリの作業ディレクトリを、そのままビルドの対象にする。OS は `ubuntu`、`fedora`、`arch` と、擬似の `macos`、`windows` |
-| `Makefile` の `test-container`、`test-container-full` | 上のスクリプトを呼ぶ。後者は `--init` を付ける |
+| `Makefile` の `test-container`、`test-container-full` | 上のスクリプトを呼ぶ。後者は `--init` を付ける。スクリプトは、オプションでない最初の引数を OS とし、無ければ `ubuntu` にする。知らないオプションと余分な引数は、エラーにする（T-12） |
 | `.dockerignore` | `.git`、`.gitmodules`、`.env`、`.env.*`、`*.env`、`.gitconfig`、`.netrc`、`.tmux/plugins/` などを除く |
 
 この仕組みは root で動き、`make init` を 1 回だけ、イメージのビルドの中で実行する。

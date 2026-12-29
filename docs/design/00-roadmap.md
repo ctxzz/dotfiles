@@ -118,8 +118,9 @@ Actions は SHA 固定、権限は `contents: read`、Dependabot が Actions と
 | T-9 | 低 | doctor の CLD-02 は、検証コマンド自体の失敗（実行できない python3、読み取り権限なし、settings.json がディレクトリ）を JSON の構文エラーとして報告する | `etc/doctor/checks/80_claude.sh`。Codex の再レビューで確認 |
 | T-10 | 中 | 【解消済み：`03b-test-runner.md`】`make HOME=<パス> test` のように起動すると、`doctor_test.sh` の中の make が、一時 `HOME` ではなく指定されたパスにリンクを作る | `etc/test/doctor_test.sh` の `make deploy` と `make list-links` が `MAKEFLAGS` を引き継ぐ。PR #66 のレビュー対応中に確認 |
 | T-11 | 中 | 【解消済み：`03b-test-runner.md`】`/tmp/ws_test_$$` のような決まった名前の一時ディレクトリを使い、終了時に `rm -rf` する。同じ名前のディレクトリが実行前からあると、それを使って削除してしまう | `etc/test/osx/init_workspace_test.sh` の `unit3` から `unit5` |
-| T-12 | 低 | 【未対応】`make test-container-full` を `OS=` なしで実行すると、`--init` が OS の名前として扱われ、「不明な OS 指定」で止まる（PR #81 の作業中に判明） | `Makefile` が `$(OS) --init` を渡し、`etc/test/run_container.sh` が 1 つ目の引数を OS とみなす |
-| T-13 | 低 | 【未対応】`deploy_test.sh` の「リポジトリが変わらない」という検査（X-05 など）が、変化を見逃しうる（PR #82 の作業とレビューで判明）。`.git` が無いと直下の一覧しか比べず、スキップにも数えない。`git status` が前後とも失敗すると、どちらも `git status failed` になって一致する | `etc/test/deploy_test.sh` の `repo_status`。`doctor_test.sh` の T-06 と同じように、Git での確認を分け、確認できなければスキップ、取得の失敗は失敗とする |
+| T-12 | 低 | 【解消済み：`03c-integration-tests.md` 2.1 節】`make test-container-full` を `OS=` なしで実行すると、`--init` が OS の名前として扱われ、「不明な OS 指定」で止まっていた（PR #81 の作業中に判明） | `Makefile` が `$(OS) --init` を渡し、`etc/test/run_container.sh` が 1 つ目の引数を OS とみなしていた。オプションでない最初の引数を OS とし、知らないオプションと余分な引数はエラーにした |
+| T-13 | 低 | 【解消済み：`03b-test-runner.md` 4.3 節】`deploy_test.sh` の「リポジトリが変わらない」という検査（X-05 など）が、変化を見逃しうる状態だった（PR #82 の作業とレビューで判明）。`.git` が無いと直下の一覧しか比べず、スキップにも数えていなかった。`git status` が前後とも失敗すると、どちらも `git status failed` になって一致していた | `etc/test/deploy_test.sh` の `repo_status`。Git で調べられなければ失敗とし、`.git` か `git` が無ければ、すべてのファイルの種類、モード、リンク先、内容を比べるようにした |
+| T-14 | 中 | 【解消済み：`03b-test-runner.md` 3.8 節】テストが、呼び出し元の環境変数の値を使うことがあった。`INIT_ARGS` に `--separate-git-dir=<パス>` があると、`container_context_test.sh` がテストの外にファイルを作る。`GIT_DIR` があると、`deploy_test.sh` などが別のリポジトリを調べる。`CDPATH` があると、相対パスで起動したテストが別の場所を `DOTPATH` にする | PR #85 で `run_integration_test.sh` の `STORE` が見つかったあと、`etc/test/` の全体を調べた。使う前に消すか初期化し、外から値を与える回帰テストを足した |
 
 ### 2.2 セットアップの冪等性と更新
 
@@ -465,6 +466,7 @@ flowchart TD
 
 - 外部インストーラはコミットまたはバージョンを固定する。固定が難しいもの（Homebrew のインストーラ）は、その理由と残るリスクを文書に書く。
 - ツールごとに「どこから入るか、誰が管理するか、どう更新するか」の表を作り、重複を 1 経路に寄せる。
+- mise bootstrap と mise dot（どちらも 2026 年 7 月に experimental を外れた）で、make deploy と make clean のリンク処理、Linux の apt、macOS の Brewfile と defaults、ログインシェルの変更を置き換えられるかを評価する。置き換えるかどうかは、評価のあとに決める。評価では、~/.claude の状態の保護、グローバルの skill との共存、設定から行を消したときの動作、mise が無い時点での初回の手順を確かめる。track と自動同期は、公開のリポジトリなので使わない
 
 ### Phase 4 起動時間
 

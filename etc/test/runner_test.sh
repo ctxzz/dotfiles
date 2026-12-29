@@ -343,6 +343,37 @@ BODY
     check "ランナーの終了コードも 1" [ "$RC" -eq 1 ]
 }
 
+unit13() {
+    e_header "N-16: 呼び出し元の Git の変数、CDPATH、ZDOTDIR を、テストで使わない"
+    local outer file line found=0
+    setup_dirs
+    put a_test.sh <<'BODY'
+echo "GIT=[${!GIT_@}] CDPATH=[${CDPATH-なし}] ZDOTDIR=[${ZDOTDIR-なし}]"
+BODY
+    run_runner GIT_DIR=/nonexistent GIT_WORK_TREE=/nonexistent GIT_INDEX_FILE=/nonexistent CDPATH=/nonexistent ZDOTDIR=/nonexistent
+    check "ランナーから: 終了コード 0" [ "$RC" -eq 0 ]
+    check "ランナーから: 渡らない" contains "$OUT" "GIT=[] CDPATH=[なし] ZDOTDIR=[なし]"
+    OUT="$(GIT_DIR=/nonexistent GIT_CONFIG_COUNT=0 CDPATH=/nonexistent ZDOTDIR=/nonexistent bash "$DIR/a_test.sh" 2>&1)" || :
+    check "直接実行: 渡らない" contains "$OUT" "GIT=[] CDPATH=[なし] ZDOTDIR=[なし]"
+
+    # DOTPATH が無いときは、相対パスの $0 から求める。CDPATH の先にも同じ名前の場所を置く
+    new_tmp_dir; outer="$NEW_DIR"
+    mkdir -p "$outer/etc/test"
+    RC=0
+    OUT="$(unset CDPATH; cd "$DOTPATH" && env -u DOTPATH -u TEST_SKIP_LOG CDPATH="$outer" TMPDIR="$LOG_DIR" \
+        DOTFILES_TEST_DEPTH="${DOTFILES_TEST_DEPTH:-1}" DOTFILES_TEST_DIR="$DIR" bash etc/test/test.sh 2>&1)" || RC=$?
+    check "CDPATH があっても、ランナーを相対パスで起動できる" [ "$RC" -eq 0 ]
+
+    # 同じ書き方をするほかのファイル。podman や zsh が要るものもあるので、書き方を調べる
+    while IFS= read -r file; do
+        while IFS= read -r line; do
+            found=$((found + 1))
+            check "${file#"$DOTPATH"/}: 自分の場所を求めるときに CDPATH を使わない" contains "$line" "(unset CDPATH; cd "
+        done < <(grep -F '$(dirname ' "$file" | grep -E '(^|[^[:alnum:]_])cd ' | grep -v "grep -F")
+    done < <(find "$DOTPATH/etc/test" -type f -name '*.sh' | LC_ALL=C sort)
+    check "調べる行がある" [ "$found" -gt 0 ]
+}
+
 # テストの実行
 main() {
     unit1
@@ -357,6 +388,7 @@ main() {
     unit10
     unit11
     unit12
+    unit13
 
     if [ "$ERR" -eq 0 ]; then
         e_success "すべてのランナーのテストが成功しました"

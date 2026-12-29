@@ -35,7 +35,7 @@ FORBIDDEN_ENV="GITHUB_TOKEN GH_TOKEN GITHUB_API_TOKEN MISE_GITHUB_TOKEN
 # check_zsh.zsh が最後に出す目印
 ZSH_MARK="integration: check_zsh.zsh finished"
 
-HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)" || exit 1
+HERE="$(unset CDPATH; cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)" || exit 1
 SELF="$HERE/run.sh"
 STAGES="0 1 2 3 4 5 6 7 8 9 10 11"
 POLL=1              # 段階の出力を画面に流す間隔（秒）

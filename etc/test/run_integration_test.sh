@@ -40,6 +40,8 @@ export HOME="$TEST_HOME/home"
 mkdir "$HOME"
 # run_entry のスタブを変える変数も、外から引き継がない。STORE は、スタブが中のファイルを消す
 unset INFO_RC BUILD_RC RUN_RC KILL RUN_OUT BUILD_OUT IMAGES LS_RC IN_USE STORE RUN_SLEEP RM_SLEEP
+# 環境に残ると、大きな出力を代入したあとに、ほかのコマンドを起動できなくなる
+unset OUT
 export GIT_CONFIG_GLOBAL="$HOME/gitconfig" GIT_CONFIG_SYSTEM=/dev/null GIT_CONFIG_NOSYSTEM=1
 : > "$GIT_CONFIG_GLOBAL"
 
@@ -519,6 +521,10 @@ in10() {
     OUT="$(INFO_RC=9 BUILD_RC=9 RUN_RC=9 KILL=1 RUN_OUT=x BUILD_OUT=x IMAGES=x LS_RC=9 IN_USE=x RUN_SLEEP=9 RM_SLEEP=9 \
         bash "$DOTPATH/etc/test/run_integration_test.sh" in02 2>&1)" || RC=$?
     check "スタブを変えるほかの変数が渡されても、成功する" [ "$RC" -eq 0 ]
+    # 環境にあった変数は、代入しても環境に残る。RS-05 の大きな出力が残ると、次のコマンドを起動できない
+    RC=0
+    OUT="$(OUT=x bash "$DOTPATH/etc/test/run_integration_test.sh" rs05 in02 2>&1)" || RC=$?
+    check "OUT が渡されても、成功する" [ "$RC" -eq 0 ]
 
     new_repo
     RC=0

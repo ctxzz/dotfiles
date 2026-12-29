@@ -658,7 +658,7 @@ unit22() {
 
 unit23() {
     e_header "X-03: 空白を含む TMPDIR で、隣のディレクトリに触れない"
-    local base name rc=0 before after repo_before repo_after
+    local base name rc=0 before after outer outer_before
     new_tmp_dir; base="$NEW_DIR"
     # tmp と dir は、「tmp dir」が空白で分割されたときに操作されうる名前
     for name in tmp dir "tmp dir.keep"; do
@@ -667,11 +667,19 @@ unit23() {
     done
     mkdir "$base/tmp dir"
     before="$(list_tree "$base")"
-    repo_before="$(repo_status)"
-    run_self TMPDIR="$base/tmp dir" || rc=$?
+    # あわせて、呼び出し元の Git の変数が別のリポジトリを指していても、使わないことを確かめる
+    new_tmp_dir; outer="$NEW_DIR"
+    echo keep > "$outer/mark"
+    if test_require git "X-03: 別のリポジトリを指す Git の変数"; then
+        fixture_git_in "$outer" init -q
+    fi
+    outer_before="$(list_tree "$outer")"
+    remember_repo
+    run_self TMPDIR="$base/tmp dir" GIT_DIR="$outer/.git" GIT_WORK_TREE="$outer" CDPATH="$outer" || rc=$?
     after="$(list_tree "$base")"
-    repo_after="$(repo_status)"
     check "終了コード 0" [ "$rc" -eq 0 ]
+    check "Git の変数が指す場所の一覧が変わらない" [ "$(list_tree "$outer")" = "$outer_before" ]
+    check "Git の変数が指す場所の目印が変わらない" has_content "$outer/mark" keep
     check "指定した TMPDIR が使われている" contains "$OUT" "一時 HOME: $base/tmp dir/"
     check "一覧が変わらない" [ "$before" = "$after" ]
     for name in tmp dir "tmp dir.keep"; do
@@ -679,15 +687,132 @@ unit23() {
         check "$name の目印が変わらない" has_content "$base/$name/mark" "keep $name"
     done
     check "直下に .bak. が無い" no_backup "$base" -maxdepth 1
-    check "リポジトリが変わらない" [ "$repo_before" = "$repo_after" ]
+    check "リポジトリが変わらない" repo_is_unchanged
 }
 
-# repo_status: 実リポジトリの直下の一覧と、git status の結果
+# remember_repo [DIR]: リポジトリ（既定は実リポジトリ）の状態を覚える。
+# repo_is_unchanged: 覚えたときから変わっていなければ 0。どちらかで状態を調べられなければ 1
+REPO_DIR=""
+REPO_BEFORE=""
+remember_repo() {
+    REPO_DIR="${1:-$DOTPATH}"
+    REPO_BEFORE="$(repo_status "$REPO_DIR")" || REPO_BEFORE=""
+}
+repo_is_unchanged() {
+    local after
+    [ -n "$REPO_BEFORE" ] && after="$(repo_status "$REPO_DIR")" && [ "$after" = "$REPO_BEFORE" ]
+}
+# repo_status DIR: DIR の状態を出力する。調べられなければ、理由を出して 1 を返す。
+# git で調べられるときは、直下の一覧と git status。呼び出し元の Git の変数（GIT_DIR など）は使わない。
+# .git か git が無いとき（make test-container の中など）は、すべてのファイルの一覧
 repo_status() {
-    (unset CDPATH; cd "$DOTPATH" && find . -maxdepth 1 | LC_ALL=C sort)
-    if [ -e "$DOTPATH/.git" ] && has git; then
-        GIT_OPTIONAL_LOCKS=0 git -C "$DOTPATH" status --porcelain || echo "git status failed"
+    if [ -e "$1/.git" ] && has git; then
+        (unset CDPATH; cd "$1" && find . -maxdepth 1 | LC_ALL=C sort) || return 1
+        if ! (unset "${!GIT_@}"; GIT_OPTIONAL_LOCKS=0 git -C "$1" status --porcelain); then
+            echo "リポジトリの状態を調べられません（git status が失敗しました）: $1" >&2
+            return 1
+        fi
+    elif ! tree_state "$1"; then
+        echo "リポジトリの状態を調べられません: $1" >&2
+        return 1
     fi
+}
+# tree_state DIR: DIR の中のすべてのものを、1 行に 1 件、モード、リンク先か内容の cksum、名前の
+# 順に出力する。時刻は含めない。jq や python3 が無い環境でも動くよう、基本のコマンドだけを使う
+tree_state() {
+    local list out path mode value
+    new_tmp_dir; list="$NEW_DIR/list"
+    (unset CDPATH; cd "$1" && find . -print0) > "$list" || return 1
+    out="$(cd "$1" || exit 1
+        while IFS= read -r -d '' path; do
+            mode="$(LC_ALL=C ls -ld "$path")" || exit 1
+            value=-
+            if [ -L "$path" ]; then
+                # コマンド置換で末尾の改行が消えないよう、x を付けてから外す（container_context.sh と同じ）
+                value="$(readlink -n "$path" && printf x)" || exit 1
+                value="${value%x}"
+            elif [ -f "$path" ]; then
+                value="$(cksum < "$path")" || exit 1
+            fi
+            printf '%s %q %q\n' "${mode%% *}" "$value" "$path"
+        done < "$list")" || return 1
+    printf '%s\n' "$out" | LC_ALL=C sort
+}
+
+not() { ! "$@"; }
+# repo_change LABEL COMMAND: FIXTURE の中で COMMAND を実行すると、変化に気付くこと
+repo_change() {
+    remember_repo "$FIXTURE"
+    check "$1: 前提として、変えなければ一致する" repo_is_unchanged
+    (unset CDPATH; cd "$FIXTURE" && eval "$2") || ng "$1: 変えられない"
+    if repo_is_unchanged; then ng "$1: 気付かない"; else ok "$1: 気付く"; fi
+}
+
+unit37() {
+    e_header "T-13: 「リポジトリが変わらない」の検査が、変化と調べられないことを見落とさない"
+    local label command outer
+    # .git が無いときは、ファイルごとに調べる。何度も調べるので、小さなディレクトリで確かめる
+    new_tmp_dir; FIXTURE="$NEW_DIR"
+    mkdir -p "$FIXTURE/dir/deep"
+    echo one > "$FIXTURE/dir/deep/file"
+    # 権限を変える検査が umask に左右されないよう、変える前の権限を決めておく
+    chmod 0644 "$FIXTURE/dir/deep/file"
+    ln -s file "$FIXTURE/dir/deep/link"
+    echo x > "$FIXTURE/dir/deep/"$'new\nline'
+    # 行の順に、前の変更が残った状態で試す
+    while IFS='|' read -r label command; do
+        repo_change ".git が無い、$label" "$command"
+    done <<'END'
+下の階層のファイルの追加|echo x > dir/deep/added
+下の階層のファイルの削除|rm dir/deep/added
+大きさが同じ内容の変化|echo two > dir/deep/file
+モードの変化|chmod 0700 dir/deep/file
+リンク先の変化|rm dir/deep/link; ln -s other dir/deep/link
+リンク先の末尾の改行だけの変化|rm dir/deep/link; ln -s $'other\n' dir/deep/link
+リンクから、同じ場所のファイルへの変化|rm dir/deep/link; echo x > dir/deep/link
+空のディレクトリの追加|mkdir -m 0755 dir/deep/empty
+ディレクトリのモードの変化|chmod 0700 dir/deep/empty
+END
+    repo_change ".git が無い、改行を含む名前の内容の変化" 'echo y > dir/deep/$'"'new\\nline'"
+
+    remember_repo "$FIXTURE"
+    touch "$FIXTURE/dir/deep/file"
+    check ".git が無い: 時刻だけの変化は、変化としない" repo_is_unchanged
+
+    if [ "$(id -u)" -ne 0 ]; then
+        chmod 0000 "$FIXTURE/dir/deep/file"
+        remember_repo "$FIXTURE" 2>/dev/null
+        check ".git が無い: 読めないファイルがあれば、前後が同じでも一致としない" not repo_is_unchanged
+        chmod 0600 "$FIXTURE/dir/deep/file"
+    else
+        test_skip "T-13: 読めないファイル" "root のため、読めないファイルを作れない"
+    fi
+    remember_repo "$FIXTURE/no-such-dir" 2>/dev/null
+    check "リポジトリに入れなければ、前後が同じでも一致としない" not repo_is_unchanged
+
+    test_require git "T-13: .git があるとき" || return 0
+    setup_fixture
+    commit_fixture
+    repo_change ".git がある、下の階層の変化" 'echo changed >> etc/lib/vital.sh'
+    # git が無いマシンでは、.git があっても、すべてを比べる
+    # shellcheck disable=SC2329
+    (has() { return 1; }; repo_change "git が無い、下の階層の変化" 'echo changed >> etc/lib/link.sh'; exit "$ERR") || ERR=1
+
+    commit_fixture
+    new_tmp_dir; outer="$NEW_DIR"
+    fixture_git_in "$outer" init -q
+    # 呼び出し元の Git の変数で、別のリポジトリを調べない
+    export GIT_DIR="$outer/.git" GIT_WORK_TREE="$outer"
+    repo_change "GIT_DIR が別のリポジトリを指す" 'echo changed >> etc/lib/vital.sh'
+    unset GIT_DIR GIT_WORK_TREE
+
+    remember_repo "$FIXTURE"
+    echo broken > "$FIXTURE/.git/HEAD"
+    check "git status が途中から失敗したら、一致としない" not repo_is_unchanged
+    remember_repo "$FIXTURE" 2>/dev/null
+    check "git status が前後とも失敗したら、一致としない" not repo_is_unchanged
+    OUT="$(remember_repo "$FIXTURE" 2>&1)"
+    check "理由が出る" contains "$OUT" "git status"
 }
 
 unit24() {
@@ -728,23 +853,22 @@ unit24() {
 
 unit25() {
     e_header "X-05: doctor_test.sh が MAKEFLAGS で指定された HOME に触れない"
-    local other rc=0 before after repo_before repo_after
+    local other rc=0 before after
     new_tmp_dir; other="$NEW_DIR"
     echo "keep" > "$other/.zshrc"
     mkdir "$other/bin"
     echo "keep" > "$other/bin/mark"
     makeflags_for_home "$other" || return 0
     before="$(list_tree "$other")"
-    repo_before="$(repo_status)"
+    remember_repo
     OUT="$(env -u TEST_SKIP_LOG MAKEFLAGS="$MAKEFLAGS_HOME" \
         bash "$DOTPATH/etc/test/doctor_test.sh" 2>&1)" || rc=$?
     after="$(list_tree "$other")"
-    repo_after="$(repo_status)"
     check "終了コード 0" [ "$rc" -eq 0 ]
     check "指定したディレクトリの一覧が変わらない" [ "$before" = "$after" ]
     check "~/.zshrc の目印が変わらない" has_content "$other/.zshrc" "keep"
     check "~/bin の目印が変わらない" has_content "$other/bin/mark" "keep"
-    check "リポジトリが変わらない" [ "$repo_before" = "$repo_after" ]
+    check "リポジトリが変わらない" repo_is_unchanged
 }
 
 # tracked_problems REPO DIR: 追跡している skill（DIR が claude/skills）か hook のスクリプト
@@ -1667,8 +1791,10 @@ main() {
     dh10
     dh11
 
-    # 自分自身を実行するテストは、入れ子の実行では行わない
+    # 自分自身を実行するテストと、1 度で足りるテストは、入れ子の実行では行わない
     if [ -z "${DEPLOY_TEST_NESTED:-}" ]; then
+        # 検査の部品のテスト。繰り返しても確かめることは増えず、時間がかかる
+        unit37
         unit11
         unit12
         unit23
