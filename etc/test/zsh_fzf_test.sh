@@ -8,7 +8,7 @@ trap 'echo Error: $0: stopped; exit 1' ERR INT
 
 # DOTPATHが未設定の場合はスクリプトのパスから推測
 if [ -z "$DOTPATH" ]; then
-    DOTPATH=$(cd "$(dirname "$0")"/../.. && pwd)
+    DOTPATH=$(unset CDPATH; cd "$(dirname "$0")"/../.. && pwd)
     export DOTPATH
 fi
 
@@ -31,7 +31,8 @@ PTY="$DOTPATH/etc/test/integration/pty_run.py"
 CONDITION='[[ -n $TTY ]]'
 MESSAGE="can't change option: zle"
 
-TMP="$(mktemp -d "${TMPDIR:-/tmp}/zsh_fzf_test.XXXXXX")"
+# 名前に空白と $data を含め、パスがシェルに再解釈されないことも、すべての検査で確かめる
+TMP="$(mktemp -d "${TMPDIR:-/tmp}/zsh_fzf_test \$data.XXXXXX")"
 trap 'rm -rf "${TMP:?}"' EXIT
 RC=0
 
@@ -96,7 +97,8 @@ __fzf_options="options=(${(j: :)${(kv)options[@]}})"
 }
 END
     case "$1" in
-        new) printf '#!/bin/sh\n[ "$1" = --zsh ] && exec /bin/cat "%s"\nexit 1\n' "$TMP/integration.zsh" > "$TMP/bin/fzf" ;;
+        # 一時ディレクトリのパスは書き込まず、スクリプト自身の場所から求める
+        new) printf '#!/bin/sh\n[ "$1" = --zsh ] && exec /bin/cat "${0%%/*}/../integration.zsh"\nexit 1\n' > "$TMP/bin/fzf" ;;
         old) printf '#!/bin/sh\necho "unknown option: $1" >&2\nexit 2\n' > "$TMP/bin/fzf" ;;
         none) return 0 ;;
     esac
