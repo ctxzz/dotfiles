@@ -469,6 +469,7 @@ rs04() {
     check "段階 1 が失敗になる" [ "$(results)" = "ox----------" ]
     check "制限時間によると伝える" contains "$OUT" "制限時間（1 秒）を超えました"
     check "段階の番号を渡して、自分自身を呼ぶ" contains "$OUT" "--stage 0"
+    test_require python3 "RS-04: 疑似端末の時間切れ" || return 0
     # 段階 6 の zsh が、端末で答えを待ったまま止まる
     new_box
     stub zsh 'trap "" TERM HUP; echo "Ignore insecure directories?" > /dev/tty; echo $$ > "$BOX/pids"; sleep 60'
