@@ -78,7 +78,8 @@ new_repo() {
 
 # run_entry [ARGS...]: podman をスタブに替えて、REPO の入口を実行する。
 # スタブは、引数を 1 行 1 件で PODMAN_LOG に、build の対象の一覧を PODMAN_LOG.tree に書く。
-# INFO_RC、BUILD_RC、RUN_RC は終了コード、RUN_OUT は podman run の出力、KILL は途中で TERM を送る
+# INFO_RC、BUILD_RC、RUN_RC は終了コード、BUILD_OUT と RUN_OUT は podman build と run の出力、
+# KILL は途中で TERM を送る
 export PODMAN_LOG="" PID_FILE=""
 PASSED_LINE="統合テストの結果: 成功"
 run_entry() {
@@ -95,7 +96,7 @@ case "$1" in
     build)
         for dir in "$@"; do :; done
         find "$dir" > "$PODMAN_LOG.tree"
-        echo "build output"
+        printf '%s\n' "${BUILD_OUT:-build output}"
         if [ -n "${KILL:-}" ]; then
             kill -TERM "$(cat "$PID_FILE")"
             sleep 1
@@ -112,7 +113,7 @@ esac
 END
     chmod 0755 "$stub/podman"
     RC=0
-    OUT="$(PATH="$stub:$PATH" TMPDIR="$ENTRY_TMP" RUN_OUT="${RUN_OUT-$PASSED_LINE}" \
+    OUT="$(PATH="$stub:$PATH" TMPDIR="$ENTRY_TMP" RUN_OUT="${RUN_OUT-$PASSED_LINE}" BUILD_OUT="${BUILD_OUT:-}" \
         INFO_RC="${INFO_RC:-}" BUILD_RC="${BUILD_RC:-}" RUN_RC="${RUN_RC:-}" KILL="${KILL:-}" \
         bash -c 'echo "$$" > "$PID_FILE"; exec bash "$@"' _ "$REPO/etc/test/run_integration.sh" ${1+"$@"} 2>&1)" || RC=$?
 }
@@ -222,6 +223,12 @@ in04() {
 
     RUN_OUT="nothing was checked" run_entry
     check "成功の行が無ければ、終了コードが 0 でも失敗にする" [ "$RC" -eq 1 ]
+    BUILD_OUT="$PASSED_LINE" RUN_OUT="early exit" run_entry
+    check "ビルドの出力にある成功の行を、結果と取り違えない" [ "$RC" -eq 1 ]
+    check "成功したと伝えない" not contains "$OUT" "統合テストは成功しました"
+    RUN_OUT="$PASSED_LINE
+統合テストの結果: 失敗" run_entry
+    check "最後の結果の行で判定する" [ "$RC" -eq 1 ]
 
     e_header "IN-04: 準備が失敗したらビルドしない"
     echo '.zshrc export-ignore' > "$REPO/.git/info/attributes"

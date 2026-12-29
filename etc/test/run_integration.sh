@@ -67,9 +67,12 @@ run_logged podman build --http-proxy=false -t "$IMAGE" -f "$CONTEXT_DIR/$DEFINIT
 [ "$rc" -eq 0 ] || finish_failed "イメージを作れませんでした" "$rc"
 
 run_logged printf '\n==> 統合テストを実行中...\n' || exit 1
+# ビルドの出力を結果と取り違えないよう、ここから後だけを判定に使う
+built="$(wc -c < "$LOG")" || exit 1
 run_logged podman run --rm --http-proxy=false --name "dotfiles-integration-$$" "$IMAGE" || rc=$?
 [ "$rc" -eq 0 ] || finish_failed "統合テストは失敗しました" "$rc"
 # コンテナが、確認を最後まで行わずに 0 で終わった場合を、成功にしない
-grep -qxF "統合テストの結果: 成功" "$LOG" || finish_failed "統合テストは失敗しました。最後まで実行されていません" 1
+last="$(tail -c "+$((built + 1))" "$LOG" | grep '^統合テストの結果: ' | tail -n 1)"
+[ "$last" = "統合テストの結果: 成功" ] || finish_failed "統合テストは失敗しました。最後まで実行されていません" 1
 
 printf '\n統合テストは成功しました\n出力の全体: %s\n' "$LOG"
