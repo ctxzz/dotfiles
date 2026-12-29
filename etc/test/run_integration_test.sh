@@ -1198,10 +1198,7 @@ nvim_case() {
 }
 nv01() {
     e_header "NV-01: check_nvim.lua が、設定の読み込みの失敗と、遅れて届くエラーを見つける"
-    if ! has nvim; then
-        test_skip "NV-01: check_nvim.lua" "nvim がありません"
-        return 0
-    fi
+    test_require nvim "NV-01、NV-02: check_nvim.lua と restore_nvim.lua" || return 0
     local line
     new_nvim_home
     nvim_case "設定がすべて読み込まれていれば成功する" pass

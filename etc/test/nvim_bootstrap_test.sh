@@ -3,7 +3,7 @@
 # nvim/lua/core/lazy.lua が、lazy.nvim を lazy-lock.json の版で取得することのテスト。
 # ネットワークを使わない。取得元は、一時ディレクトリに作ったリポジトリに置き換える。
 # HOME と XDG の変数は、すべて一時ディレクトリに向ける。
-# nvim が無ければ、テスト自身の隔離の確認（NB-05）のほかはスキップする。
+# nvim が無ければ、テスト自身の隔離の確認（NB-05、NB-09）のほかはスキップし、CI では失敗にする。
 #
 # 関数の多くは、check の引数として呼ばれる。ShellCheck には呼び出しが見えない
 # shellcheck disable=SC2329
@@ -336,7 +336,8 @@ main() {
         test_skip "NB-01 〜 04、NB-06 〜 08: lazy.lua の実行" "nvim がありません"
         return 0
     fi
-    [ "$#" -gt 0 ] || set -- nb01 nb02 nb03 nb04 nb05 nb06 nb07 nb08
+    test_require nvim "NB-01 〜 04、NB-06 〜 08: lazy.lua の実行" || return 0
+    [ "$#" -gt 0 ] || set -- nb01 nb02 nb03 nb04 nb05 nb06 nb07 nb08 nb09
     for name in "$@"; do
         "$name"
     done
