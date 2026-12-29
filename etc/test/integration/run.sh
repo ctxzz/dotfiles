@@ -59,12 +59,13 @@ stage_title() {
     esac
 }
 
-# stage_limit N: 制限時間（秒）。合計は、イメージのビルドを含めて CI の 45 分に収まるようにする
+# stage_limit N: 制限時間（秒）。変えたら、合計とイメージのビルドの時間が、ワークフロー（integration.yml）の
+# timeout-minutes に収まるかを確かめる。計算は、設計書の 11 章にある
 stage_limit() {
     case "$1" in
-        1) echo 1080 ;;
+        1) echo 1500 ;;
         3|9) echo 300 ;;
-        6) echo 180 ;;
+        6) echo 600 ;;
         2|4|8|11) echo 120 ;;
         *) echo 60 ;;
     esac

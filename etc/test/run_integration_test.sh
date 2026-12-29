@@ -470,7 +470,12 @@ rs04() {
     in_run eval 'for n in 0 1 2 3 4 5 6 7 8 9 10 11; do stage_limit "$n"; done'
     for n in $OUT; do total=$((total + n)); done
     check "12 段階のすべてに制限時間がある" [ "$(printf '%s\n' "$OUT" | grep -c '^[1-9][0-9]*$')" -eq 12 ]
-    check "合計が、CI の制限時間（45 分）に収まる（$total 秒）" [ "$total" -le 2580 ]
+    check "段階 1 と 6 は、遅い回線に備えて長くする" [ "$(printf '%s\n' "$OUT" | sed -n '2p;7p' | tr '\n' ' ')" = "1500 600 " ]
+    # ワークフローの制限時間で止められると、要約が出ない。段階ごとの KILL までの 10 秒と、ビルドの
+    # 見込みの 10 分を足しても、収まるようにする
+    n="$(sed -n 's/^ *timeout-minutes: *//p' "$DOTPATH/.github/workflows/integration.yml")"
+    total=$((total + 12 * 10 + 600))
+    check "合計とビルドの見込み（$total 秒）が、CI の制限時間（$n 分）に収まる" [ "$total" -le "$((n * 60))" ]
     if ! has timeout; then
         test_skip "RS-04: 制限時間" "timeout がありません"
         return 0
