@@ -135,7 +135,7 @@ Actions は SHA 固定、権限は `contents: read`、Dependabot が Actions と
 | I-8 | 高 | 【解消済み：`05a-init-upgrade.md`】`macos_defaults.sh` が `make init` のたびに実行され、手で変えた設定を戻し、Finder、Dock、メニューバーを再起動する | `etc/init/osx/macos_defaults.sh` |
 | I-9 | 中 | 【解消済み：`05a-init-upgrade.md`】`linux/10_install.sh` が毎回 `sudo` を使い、Arch では部分更新になる | `etc/init/linux/10_install.sh` |
 | I-10 | 中 | 【解消済み：`05a-init-upgrade.md`】`zsh.sh` と `linux/30_zsh.sh` が、環境変数 `SHELL` が zsh でないと毎回 `sudo` と `chsh` を実行する | `etc/init/osx/zsh.sh`（現在は `70_zsh.sh`）、`etc/init/linux/30_zsh.sh` |
-| I-11 | 中 | 【未対応】新しい機械で初めて Neovim を起動すると、追跡している `nvim/lazy-lock.json` が書き換わり、未コミットの変更ができる。lazy.nvim だけが、固定した版にならない。PR #83 の統合テストの 1 回目の実行で段階 11 が検出し、2 回目の実行の差分で原因が確定した。修正は PR #84。3 回目の実行で段階 11 が成功したら、解消済みにする | `nvim/lua/core/lazy.lua` は、lazy.nvim が無いと `--branch=stable` の先頭を取得する。固定は `85c7ff3`、実行で入ったのは `bd97f99`（11.17.6）。lazy.nvim は、足りないプラグインを導入したあと、入っている版で lockfile を書き直す（`lua/lazy/manage/init.lua` の `install` と、`lock.lua` の `update`） |
+| I-11 | 中 | 【解消済み：`03c-integration-tests.md` 11.4 節、PR #84】新しい機械で初めて Neovim を起動すると、追跡している `nvim/lazy-lock.json` が書き換わり、未コミットの変更ができる。lazy.nvim だけが、固定した版にならない。PR #83 の統合テストの 1 回目の実行で段階 11 が検出し、2 回目の実行の差分で原因が確定した。修正は PR #84。3 回目の実行で段階 11 が成功し、`lazy-lock.json` が変わらないことを確かめた | `nvim/lua/core/lazy.lua` は、lazy.nvim が無いと `--branch=stable` の先頭を取得する。固定は `85c7ff3`、実行で入ったのは `bd97f99`（11.17.6）。lazy.nvim は、足りないプラグインを導入したあと、入っている版で lockfile を書き直す（`lua/lazy/manage/init.lua` の `install` と、`lock.lua` の `update`） |
 
 ### 2.3 デプロイ対象
 
@@ -455,7 +455,7 @@ flowchart TD
 
 ### Phase 3b 冪等性と起動の統合テスト
 
-状態：PR-9A（イメージに写すファイルを、コミット済みの内容に限る）を実装した。PR-9B（統合テスト）は実装した。利用者の Mac での 2 回目の実行で、段階 0 から 10 が成功した。残った段階 11 の失敗（I-11）は、修正（PR #84）を取り込んだ。3 回目の実行で確かめる（`03c-integration-tests.md` 11 章）。設計は `03c-integration-tests.md` にあり、次の概要と違う点は、設計書を優先する。
+状態：PR-9A（イメージに写すファイルを、コミット済みの内容に限る）を実装した。PR-9B（統合テスト）は実装した。利用者の Mac での 3 回目の実行で、12 段階すべてが成功した（`03c-integration-tests.md` 11 章）。GitHub のランナーでの定期実行は、まだ確かめていない。設計は `03c-integration-tests.md` にあり、次の概要と違う点は、設計書を優先する。
 
 - コンテナで `make deploy && make init` を 2 回実行し、2 回目の前後で `$HOME` とリポジトリに差分がないことを確認する。
 - Neovim は `nvim --headless` で起動し、エラーメッセージの有無を `v:errmsg` と終了コードで判定する。
