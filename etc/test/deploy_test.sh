@@ -1662,7 +1662,7 @@ dst_state() {
     fi
 }
 
-unit37() {
+unit38() {
     e_header "D-22: リンク元が無いときは、リンク先に触れず、失敗として返す"
     local name src source target label before
     # DOTFILES の最初、途中、最後と、CLAUDE_FILES、nvim。リンク元は、無い場合（none）と、
@@ -1736,7 +1736,7 @@ cleaned_outside() {
     return "$bad"
 }
 
-unit38() {
+unit39() {
     e_header "D-23: 検索できないディレクトリの中のリンクを、無いとみなさない"
     local name mode probe dir dst missing flag outside i
     while read -r mode name probe; do
@@ -1989,8 +1989,6 @@ main() {
     unit34
     unit35
     unit36
-    unit37
-    unit38
     dh01
     dh02
     dh03
@@ -2006,6 +2004,9 @@ main() {
     if [ -z "${DEPLOY_TEST_NESTED:-}" ]; then
         # 検査の部品のテスト。繰り返しても確かめることは増えず、時間がかかる
         unit37
+        # D-22 と D-23 は、場面が多く時間がかかる
+        unit38
+        unit39
         unit11
         unit12
         unit23
