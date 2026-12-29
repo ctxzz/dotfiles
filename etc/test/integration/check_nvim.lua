@@ -25,12 +25,13 @@ local PATTERNS = {
 -- ERROR の水準の通知を、設定を読み込む前から記録する
 local notified = {}
 local original_notify = vim.notify
-vim.notify = function(message, level, options)
+local function monitor(message, level, options)
   if type(level) == "number" and level >= vim.log.levels.ERROR then
     notified[#notified + 1] = tostring(message)
   end
   return original_notify(message, level, options)
 end
+vim.notify = monitor
 
 local function is_error(line)
   for _, pattern in ipairs(PATTERNS) do
@@ -57,6 +58,10 @@ local function find_problems()
   end
   if vim.v.errmsg ~= "" then
     add("エラーが起きています（v:errmsg）: " .. vim.v.errmsg)
+  end
+  -- 置き換えられたあとの通知は記録できない。見逃したまま成功にしない
+  if vim.notify ~= monitor then
+    add("vim.notify が置き換えられたため、エラーの通知を監視できません")
   end
   for _, message in ipairs(notified) do
     add("エラーの通知があります: " .. message)
