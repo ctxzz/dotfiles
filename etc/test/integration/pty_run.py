@@ -25,6 +25,7 @@ import time
 
 STOP_SIGNALS = (signal.SIGTERM, signal.SIGINT, signal.SIGHUP)
 GRACE = 1.0  # HUP を送ってから、KILL を送るまでの時間（秒）
+REAP = 2.0  # KILL を送ってから、直接の子の終了を待つ時間の上限（秒）
 
 
 class Stopped(Exception):
@@ -105,6 +106,10 @@ def finish(pid):
     # 調べたあとに増えたものも残さないよう、繰り返す
     for _ in range(5):
         kill_all(pid, signal.SIGKILL)
+        time.sleep(0.05)
+    # 直接の子を、ゾンビとして残さない。回収するとセッションの番号が使い回されうるので、最後に行う
+    deadline = time.monotonic() + REAP
+    while reap(pid) is None and time.monotonic() < deadline:
         time.sleep(0.05)
 
 

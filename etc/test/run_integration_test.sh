@@ -884,14 +884,26 @@ pty() {
     python3 -I "$PTY" "$BOX/tty" "$@" > "$BOX/out" 2> "$BOX/err" < /dev/null || RC=$?
     OUT="$(cat "$BOX/out" "$BOX/err" "$BOX/tty" 2>/dev/null)"
 }
-# gone FILE: FILE に書いた番号のプロセスが、少し待てば、すべて無くなる
+# is_running PID: 実行中のプロセスなら 0。終了して回収を待つだけのもの（ゾンビ）は、実行中とみなさない
+is_running() {
+    local state
+    kill -0 "$1" 2>/dev/null || return 1
+    if [ -r "/proc/$1/status" ]; then
+        state="$(sed -n 's/^State:[[:space:]]*//p' "/proc/$1/status" 2>/dev/null)"
+    else
+        state="$(ps -o stat= -p "$1" 2>/dev/null)"
+    fi
+    case "$state" in Z*) return 1 ;; esac
+    return 0
+}
+# gone FILE: FILE に書いた番号のプロセスが、少し待てば、すべて終わる
 gone() {
     local i pid pids alive
     [ -s "$1" ] || return 1
     read -r pids < "$1"
     for i in 1 2 3 4 5 6 7 8 9 10; do
         alive=0
-        for pid in $pids; do ! kill -0 "$pid" 2>/dev/null || alive=1; done
+        for pid in $pids; do ! is_running "$pid" || alive=1; done
         [ "$alive" -eq 1 ] || return 0
         sleep 0.5
     done
@@ -929,6 +941,56 @@ pt01() {
     check "143 で終わる" [ "$RC" -eq 143 ]
     check "TERM と HUP を無視するプロセスも残らない" gone "$BOX/pids"
     check "それまでの端末への出力が残る" contains "$(cat "$BOX/tty")" "asking"
+
+    e_header "PT-03: 終了したプロセスを見分け、直接の子を回収する"
+    # 回収しない親の下に、終了した子を作る
+    python3 -c 'import os, sys, time
+alive, held = os.pipe()
+pid = os.fork()
+if not pid:
+    os._exit(0)
+# 子が終わると、パイプの書き込み側がすべて閉じる
+os.close(held)
+os.read(alive, 1)
+time.sleep(0.5)
+open(sys.argv[1], "w").write("%d\n" % pid)
+time.sleep(20)' "$BOX/zombie" &
+    pid=$!
+    while [ ! -s "$BOX/zombie" ] && kill -0 "$pid" 2>/dev/null; do sleep 0.1; done
+    check "動いているプロセスは、実行中とみなす" is_running "$pid"
+    check "回収を待つだけのプロセスは、実行中とみなさない" not is_running "$(cat "$BOX/zombie")"
+    kill "$pid"; wait "$pid" 2>/dev/null || :
+    if [ "$(uname)" != Linux ]; then
+        test_skip "PT-03: 直接の子の回収" "孤児のプロセスを受け取る仕組み（PR_SET_CHILD_SUBREAPER）が Linux にしかありません"
+        return 0
+    fi
+    # 疑似端末のスクリプトが回収しなかった子は、孤児になり、この Python が受け取る
+    cat > "$BOX/adopt.py" <<'END'
+import ctypes, os, signal, subprocess, sys, time
+if ctypes.CDLL(None).prctl(36, 1, 0, 0, 0) != 0:
+    sys.exit("prctl が失敗しました")
+script, box = sys.argv[1:]
+pids = box + "/direct"
+runner = subprocess.Popen([sys.executable, "-I", script, box + "/tty", "bash", "-c",
+    'trap "" TERM HUP; echo $$ > "$1.new"; mv "$1.new" "$1"; while :; do sleep 1; done', "-", pids])
+while not os.path.exists(pids):
+    time.sleep(0.05)
+direct = int(open(pids).read())
+runner.send_signal(signal.SIGTERM)
+code = runner.wait()
+adopted = []
+end = time.time() + 1
+while time.time() < end:
+    try:
+        pid = os.waitpid(-1, os.WNOHANG)[0]
+    except ChildProcessError:
+        break
+    adopted.append(pid)
+    time.sleep(0 if pid else 0.05)
+print("code %d, %s" % (code, "left" if direct in adopted else "reaped"))
+END
+    OUT="$(python3 -I "$BOX/adopt.py" "$PTY" "$BOX" 2>&1)"
+    check "停止のシグナルを受けたときも、直接の子を回収する" [ "$OUT" = "code 143, reaped" ]
 }
 
 # --- 起動の確認（check_zsh.zsh と check_nvim.lua） ----------------------------------
