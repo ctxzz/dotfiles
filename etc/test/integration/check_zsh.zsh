@@ -12,13 +12,18 @@
         print -r -- "関数 zinit がありません"
         bad=1
     fi
-    # .zshenv が PATH を整え、mise の導入物が使える
-    for name in mise nvim fzf zoxide; do
+    # .zshenv が PATH を整え、mise の導入物が使える。fzf-tmux は、zinit が使えるようにする
+    for name in mise nvim fzf zoxide fzf-tmux; do
         if (( ! $+commands[$name] )); then
             print -r -- "コマンド $name が見つかりません"
             bad=1
         fi
     done
+    # fzf の本体は、zinit のものではない（zinit から使うのは fzf-tmux だけ）
+    if [[ ${commands[fzf]-} == ${XDG_DATA_HOME:-$HOME/.local/share}/zinit/* ]]; then
+        print -r -- "fzf が zinit のディレクトリのものです: $commands[fzf]"
+        bad=1
+    fi
     # .zsh/00_base.zsh が mise activate zsh を評価した。評価しなくても、.zshenv が足す shims に
     # よってコマンドは見つかるので、別に確かめる
     if [[ ${MISE_SHELL-} != zsh ]]; then

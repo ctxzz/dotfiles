@@ -53,9 +53,15 @@ fi
 # fzf のキーバインド（Ctrl-R / Ctrl-T / Alt-C）と補完。
 # fzf 0.48+ は `fzf --zsh` で統合スクリプトを出力する。古い fzf では
 # インストーラが生成した ~/.fzf.zsh にフォールバックする。
-if (( $+commands[fzf] )); then
-    source <(fzf --zsh 2>/dev/null)
-fi
-if (( ! $+functions[fzf-history-widget] )) && [[ -f ~/.fzf.zsh ]]; then
-    source ~/.fzf.zsh
+# どちらも行の編集（zle）が無いと使えず、端末の無いシェルでは、統合スクリプトが最後に zle を on に
+# 戻せずにメッセージを出すため、端末があるときだけ読み込む。TTY は、zsh が zle に使う端末の名前で、
+# 端末を開けなかったときに空になる。[[ -t 0 ]] は標準入力しか見ず、[[ -o zle ]] は端末が無くても
+# 真になるので、使わない。
+if [[ -n $TTY ]]; then
+    if (( $+commands[fzf] )); then
+        source <(fzf --zsh 2>/dev/null)
+    fi
+    if (( ! $+functions[fzf-history-widget] )) && [[ -f ~/.fzf.zsh ]]; then
+        source ~/.fzf.zsh
+    fi
 fi
