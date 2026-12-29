@@ -287,7 +287,12 @@ plugin_problem() {
 }
 
 stage_9() {
-    local names name rc=0 bad=0 lazy="$HOME/.local/share/nvim/lazy"
+    local names commits name commit problem rc=0 bad=0
+    local lazy="$HOME/.local/share/nvim/lazy" file="$WORK/nvim-restored"
+    if [ -e "$file" ]; then
+        echo "取得の結果のファイルが、起動の前からあります"
+        return 1
+    fi
     . "$INT_REPO/etc/lib/vital.sh"
     . "$INT_REPO/etc/doctor/checks/70_nvim.sh"
     # lazy.nvim は、導入の結果に応じて lazy-lock.json を書き直すことがあるので、起動の前に読む
@@ -296,28 +301,40 @@ stage_9() {
         echo "lazy-lock.json のプラグインの一覧を読めません"
         return 1
     fi
-    run_nvim --headless "+Lazy! restore" +qa || rc=$?
+    commits="$(lock_commits "$INT_REPO/nvim/lazy-lock.json")"
+    if [ "$(cut -d ' ' -f 1 <<< "$commits" | LC_ALL=C sort)" != "$(LC_ALL=C sort <<< "$names")" ]; then
+        echo "lazy-lock.json の commit を読めないプラグインがあります"
+        return 1
+    fi
+    # 最後の cquit は、スクリプトを読み込めなかったときに、終わらずに残ることを防ぐ
+    run_nvim --headless --cmd "let g:integration_result = \"$file\"" \
+        -c "lua dofile(\"$HERE/restore_nvim.lua\")" -c "cquit 1" || rc=$?
     echo ""
     if [ "$rc" -ne 0 ]; then
         echo "Neovim の終了コードが $rc です"
+        bad=1
+    fi
+    if [ ! -f "$file" ]; then
+        echo "Lazy! restore が、最後まで実行されていません"
         bad=1
     fi
     if [ ! -f "$lazy/lazy.nvim/lua/lazy/init.lua" ]; then
         echo "lazy.nvim の本体がありません"
         bad=1
     fi
-    while IFS= read -r name; do
-        if [ ! -d "$lazy/$name" ]; then
-            echo "プラグインがありません: $name"
+    while read -r name commit; do
+        problem="$(plugin_problem "$lazy/$name" "$commit")"
+        if [ -n "$problem" ]; then
+            echo "$name: $problem"
             bad=1
         fi
         if [ -e "$lazy/$name.cloning" ]; then
             echo "プラグインの取得が終わっていません: $name"
             bad=1
         fi
-    done <<< "$names"
+    done <<< "$commits"
     [ "$bad" -eq 0 ] || return 1
-    echo "lazy-lock.json にある $(grep -c . <<< "$names") 件のプラグインは、すべて取得されています"
+    echo "lazy-lock.json にある $(grep -c . <<< "$names") 件のプラグインは、すべて、固定された版で取得されています"
 }
 
 stage_10() {
@@ -386,6 +403,9 @@ run_stage() {
     local n="$1" out="$WORK/stage-$1.out" err="$WORK/stage-$1.err" pid rc=0 pos_out=0 pos_err=0
     local begin="$SECONDS" running=1
     printf '\n==> 段階 %s: %s\n' "$n" "$(stage_title "$n")"
+    # 表示の処理が先に動いても読めるよう、段階を始める前に作る
+    : > "$out"
+    : > "$err"
     stage_process "$n" > "$out" 2> "$err" < /dev/null &
     pid=$!
     while [ "$running" -eq 1 ]; do

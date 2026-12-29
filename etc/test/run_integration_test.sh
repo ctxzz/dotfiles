@@ -826,33 +826,31 @@ rs13() {
     restore_case "すべてあれば成功する" pass ""
     check "restore_nvim.lua を実行する" grep -q 'restore_nvim.lua' "$BOX/nvim.args"
     in_run merged stage_9
-    passes "すべてあれば成功する"
-    check "lazy-lock.json の版に合わせる" has_content "$BOX/nvim.args" "--headless
-+Lazy! restore
-+qa"
-    stub nvim "$FIRST_NVIM; rmdir \"\$lazy/two\"; echo '{}' > \"\$HOME/.dotfiles/nvim/lazy-lock.json\""
-    in_run merged eval 'rm -r "$HOME/.local/share/nvim"; stage_9'
-    fails "足りないプラグインが、起動のあとに一覧から消えても失敗する"
-    check "足りないものの名前が出る" contains "$OUT" "two"
-    cp "$BOX/lock" "$lock"
-    stub nvim "$FIRST_NVIM; : > \"\$lazy/one.nvim.cloning\""
-    in_run merged stage_9
-    fails ".cloning が残っていれば失敗する"
-    stub nvim "$FIRST_NVIM; rm -f \"\$lazy/one.nvim.cloning\" \"\$lazy/lazy.nvim/lua/lazy/init.lua\""
-    in_run merged stage_9
-    fails "lazy.nvim の本体が無ければ失敗する"
-    stub nvim "$FIRST_NVIM; exit 1"
-    in_run merged stage_9
-    fails "終了コードが 0 でなければ失敗する"
-    stub nvim "$FIRST_NVIM"
-    echo '{}' > "$lock"
+    fails "結果のファイルが、起動の前からあれば失敗する"
+    restore_case "restore が最後まで実行されなければ、0 で終わっても失敗する" fail 'rm "$r"' "restore"
+    restore_case "足りないプラグインが、起動のあとに一覧から消えても失敗する" fail \
+        'rm -r "$lazy/two"; echo "{}" > "$HOME/.dotfiles/nvim/lazy-lock.json"' "two"
+    restore_case ".cloning が残っていれば失敗する" fail ': > "$lazy/one.nvim.cloning"' "one.nvim"
+    restore_case "lazy.nvim の本体が無ければ失敗する" fail 'rm "$lazy/lazy.nvim/lua/lazy/init.lua"' "本体"
+    restore_case "終了コードが 0 でなければ失敗する" fail 'exit 1' "終了コードが 1"
+    restore_case "ディレクトリだけなら失敗する" fail 'rm -r "$lazy/two"; mkdir "$lazy/two"' "two"
+    restore_case "別の版なら失敗する" fail \
+        'git -C "$lazy/two" -c user.name=t -c user.email=t@example.invalid commit -q --allow-empty -m other' "two"
+    restore_case "取り出されていないファイルがあれば失敗する" fail 'rm "$lazy/two/lua/lazy/init.lua"' "two"
+    restore_case "一度も取り出されていなければ失敗する" fail 'rm -r "$lazy/two/lua" "$lazy/two/.git/index"' "two"
+    restore_case "取得のあとに増えたファイルでは失敗しない" pass ': > "$lazy/two/tags"'
+    rm -f "$WORKDIR/nvim-restored"
+    echo '{}' > "$LOCK"
     in_run merged stage_9
     fails "一覧が空なら失敗する"
+    sed '/"two"/s/"commit": "[0-9a-f]*"/"commit": "x"/' "$BOX/lock" > "$LOCK"
+    in_run merged stage_9
+    fails "commit を読めないプラグインが 1 件でもあれば失敗する"
+    check "理由が出る" contains "$OUT" "commit を読めない"
 
     e_header "RS-14: 段階 10 は、確認が最後まで実行されたことを確かめる"
     new_box
-    # 引数から、結果のファイルの場所を取り出す
-    local result='for a in "$@"; do case "$a" in *integration_result*) r="${a#*\"}"; r="${r%\"*}" ;; esac; done'
+    local result="$RESULT_ARG"
     stub_nvim "$result; echo ok > \"\$r\""
     in_run merged stage_10
     passes "結果のファイルができれば成功する"
@@ -1101,17 +1099,20 @@ os.execvp("zsh", ["zsh", "-i", "-c", "exit"])' 2>&1 < /dev/null)"
     check "端末が無ければ、メッセージが出る（この検査に意味があることの確認）" contains "$OUT" "can't change option: zle"
 }
 
-# 起動時に読み込まれるものだけを、空の Lua で置いた Neovim の設定
+# 起動時に読み込まれるものだけを、空の Lua で置いた Neovim の設定。
+# INIT と CORE は、いまの FHOME の中の場所である。呼ぶたびに変わる
+INIT="" CORE=""
 new_nvim_home() {
     local name
     new_box
     rm "$BIN/nvim"
     stub mise '[ "$1 $2 $3" = "exec -- nvim" ] || exit 98; shift 3; exec nvim "$@"'
     mv "$BIN/mise" "$FHOME/.local/bin/mise"
-    mkdir -p "$FHOME/.config/nvim/lua/core"
-    for name in options keymaps autocmds lazy; do echo 'return {}' > "$FHOME/.config/nvim/lua/core/$name.lua"; done
+    INIT="$FHOME/.config/nvim/init.lua"; CORE="$FHOME/.config/nvim/lua/core"
+    mkdir -p "$CORE" "$FHOME/.config/nvim/lua/lazy/core"
+    for name in options keymaps autocmds lazy; do echo 'return {}' > "$CORE/$name.lua"; done
     echo 'return {}' > "$FHOME/.config/nvim/lua/lazy.lua"
-    cat > "$FHOME/.config/nvim/init.lua" <<'END'
+    cat > "$INIT" <<'END'
 vim.g.mapleader = " "
 require("core.options")
 require("core.keymaps")
@@ -1132,28 +1133,28 @@ nv01() {
         test_skip "NV-01: check_nvim.lua" "nvim がありません"
         return 0
     fi
-    local init core line
+    local line
     new_nvim_home
-    init="$FHOME/.config/nvim/init.lua"; core="$FHOME/.config/nvim/lua/core"
     nvim_case "設定がすべて読み込まれていれば成功する" pass
-    for line in 'vim.notify("Error という文字列を含むだけの通知")' 'print("no Error here, 0 errors")' \
-        'vim.notify("warned", vim.log.levels.WARN)'; do
+    for line in 'vim.notify("harmless: Error という文字列を含むだけの通知")' 'print("harmless: no Error here, 0 errors")' \
+        'vim.notify("harmless: warned", vim.log.levels.WARN)'; do
         new_nvim_home
-        echo "$line" >> "$init"
+        echo "$line" >> "$INIT"
         nvim_case "エラーではない出力では失敗しない: $line" pass
+        check "いまの設定に書いた行が、実行されている" contains "$OUT" "harmless: "
     done
     new_nvim_home
-    : > "$init"
+    : > "$INIT"
     nvim_case "init.lua が空なら失敗する" fail "mapleader"
     check "読み込まれていないモジュールの名前が出る" contains "$OUT" "core.lazy"
     new_nvim_home
-    grep -v 'core.lazy' "$init" > "$BOX/init"; cat "$BOX/init" > "$init"
+    grep -v 'core.lazy' "$INIT" > "$BOX/init"; cat "$BOX/init" > "$INIT"
     nvim_case "core.lazy を読み込まなければ失敗する" fail "core.lazy"
     new_nvim_home
-    echo 'local = (' > "$init"
+    echo 'local = (' > "$INIT"
     nvim_case "init.lua の構文の誤りで失敗する" fail "init.lua"
     new_nvim_home
-    echo 'error("config error")' >> "$core/options.lua.tmp"; cat "$core/options.lua.tmp" > "$core/options.lua"
+    echo 'error("config error")' >> "$CORE/options.lua.tmp"; cat "$CORE/options.lua.tmp" > "$CORE/options.lua"
     nvim_case "読み込みの途中のエラーで失敗する" fail "config error"
     # lazy.nvim は、設定の関数のエラーを受け止めて、vim.schedule で後から通知する
     for line in 'vim.schedule(function() vim.notify("Failed to run `config` for x", vim.log.levels.ERROR) end)' \
@@ -1162,9 +1163,36 @@ nv01() {
         'vim.defer_fn(function() error("late error") end, 500)' \
         'vim.api.nvim_create_autocmd("VimEnter", { callback = function() error("late error") end })'; do
         new_nvim_home
-        echo "$line" >> "$init"
+        echo "$line" >> "$INIT"
         nvim_case "遅れて届くエラーで失敗する: $line" fail "エラー"
     done
+    new_nvim_home
+    echo 'vim.notify = function() end; vim.notify("hidden", vim.log.levels.ERROR)' >> "$INIT"
+    nvim_case "vim.notify を置き換えられたら、監視できないので失敗する" fail "vim.notify"
+    new_nvim_home
+    echo 'vim.defer_fn(function() vim.notify = function() end end, 500)' >> "$INIT"
+    nvim_case "vim.notify を後から置き換えられても失敗する" fail "vim.notify"
+
+    e_header "NV-02: restore_nvim.lua が、Lazy! restore の失敗を見つける"
+    local command='vim.api.nvim_create_user_command("Lazy", function(o) print("lazy:" .. tostring(o.bang) .. ":" .. o.args) BODY end, { bang = true, nargs = "*" })'
+    # lazy_case NAME pass|fail INIT_LINE [EXPECTED]: プラグインがすべてある HOME で、段階 9 を実行する
+    lazy_case() {
+        new_nvim_home
+        new_lazy_home
+        mkdir -p "$FHOME/.local/share/nvim/lazy"
+        cp -R "$BOX/plugins/." "$FHOME/.local/share/nvim/lazy/"
+        echo 'return { plugins = { one = { name = "one", failed = vim.g.test_failed } } }' > "$FHOME/.config/nvim/lua/lazy/core/config.lua"
+        echo 'return { has_errors = function(plugin) return plugin.failed == true end }' > "$FHOME/.config/nvim/lua/lazy/core/plugin.lua"
+        printf '%s\n' "$3" >> "$INIT"
+        in_run merged stage_9
+        if [ "$2" = pass ]; then passes "$1"; else fails "$1"; fi
+        [ -z "${4:-}" ] || check "理由が出る（$4）" contains "$OUT" "$4"
+    }
+    lazy_case "restore が成功すれば成功する" pass "${command/BODY/}" "lazy:true:restore"
+    lazy_case "Lazy コマンドが無ければ、プラグインがあっても失敗する" fail "" "E492"
+    lazy_case "restore がエラーを出したら失敗する" fail "${command/BODY/error([[restore failed]])}" "restore failed"
+    lazy_case "取得の処理が失敗したプラグインがあれば失敗する" fail "vim.g.test_failed = true; ${command/BODY/}" "one"
+    lazy_case "restore の途中で Neovim が終わったら失敗する" fail "${command/BODY/vim.cmd([[qall!]])}" "最後まで"
 }
 
 main() {
