@@ -1529,6 +1529,70 @@ unit36() {
     check "0700 で、保護する対象が無ければ、削除に進む" [ "$RC:$(cat "$RM_LOG")" = "0:-rf|--|$FIXTURE" ]
 }
 
+# dst_state PATH: PATH の種類、リンク先、ファイルの内容、ディレクトリの中身を出力する
+dst_state() {
+    if [ -L "$1" ]; then echo "link $(readlink "$1")"
+    elif [ -d "$1" ]; then echo "dir"; snapshot "$1"
+    elif [ -e "$1" ]; then echo "file"; cat "$1"
+    else echo "absent"
+    fi
+}
+
+unit37() {
+    e_header "D-22: リンク元が無いときは、リンク先に触れず、失敗として返す"
+    local name src source target label before
+    # DOTFILES の最初、途中、最後と、CLAUDE_FILES、nvim。リンク元は、無い場合（none）と、
+    # 先の無いリンクの場合（dangling）。リンク先は、すべての種類を両方の場合で確かめる
+    while read -r name src source target; do
+        label="$name（リンク元 ${source}、リンク先 ${target}）"
+        setup_fixture
+        rm -r "${FIXTURE:?}/$src"
+        [ "$source" = none ] || ln -s "$FIXTURE/none" "$FIXTURE/$src"
+        mkdir -p "$(dirname "$FHOME/$name")"
+        case "$target" in
+            file) echo "mine" > "$FHOME/$name" ;;
+            dir) mkdir "$FHOME/$name"; echo "mine" > "$FHOME/$name/mark" ;;
+            own) ln -s "$FIXTURE/$src" "$FHOME/$name" ;;
+            other) ln -s /dev/null "$FHOME/$name" ;;
+            broken) ln -s "$FHOME/none" "$FHOME/$name" ;;
+        esac
+        before="$(dst_state "$FHOME/$name")"
+        make_target deploy
+        check "$label: 終了コードが 0 でない" [ "$RC" -ne 0 ]
+        check "$label: 無いリンク元が出る" contains "$OUT" "error: リンク元がありません: $FIXTURE/$src"
+        check "$label: 最後にまとめて知らせる" contains "$OUT" "error: リンクの一部を張れませんでした。"
+        check "$label: リンク先が変わらない" [ "$before" = "$(dst_state "$FHOME/$name")" ]
+        check "$label: .bak. を作らない" no_backup "$FHOME"
+        check "$label: 残りはすべて張る" deployed_except "$name"
+    done <<'EOF'
+.bash_profile .bash_profile none absent
+.zsh .zsh none dir
+bin bin none other
+.claude/settings.json claude/settings.json none file
+.claude/ai.env claude/ai.env none own
+.config/nvim nvim none broken
+.bash_profile .bash_profile dangling file
+.zsh .zsh dangling own
+bin bin dangling dir
+.claude/settings.json claude/settings.json dangling other
+.claude/ai.env claude/ai.env dangling broken
+.config/nvim nvim dangling absent
+EOF
+
+    # doctor も、同じリンク元を「ありません」と報告する（最後の場面は nvim）
+    add_doctor || { ng "doctor を写せない"; return; }
+    make_target doctor DOCTOR_ARGS="--only dotfiles"
+    check "doctor の表示と食い違わない" contains "$OUT" "リンク元がありません: "
+
+    # リンク元がリンクでも、その先があれば、これまでどおり張る
+    setup_fixture
+    mv "$FIXTURE/.bashrc" "$FIXTURE/real-bashrc"
+    ln -s real-bashrc "$FIXTURE/.bashrc"
+    make_target deploy
+    check "リンク元が、先のあるリンクなら、終了コード 0" [ "$RC" -eq 0 ]
+    check "リンク元が、先のあるリンクなら、すべて張る" deployed_except ""
+}
+
 # make_failing CMD TARGET: 引数に TARGET があるときだけ失敗し、ほかは本物を実行する CMD を
 # 新しいディレクトリ FAIL_BIN に置く
 FAIL_BIN=""
@@ -1656,6 +1720,7 @@ main() {
     unit34
     unit35
     unit36
+    unit37
     dh01
     dh02
     dh03

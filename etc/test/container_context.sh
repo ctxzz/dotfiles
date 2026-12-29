@@ -342,8 +342,8 @@ context_list_links() {
 }
 
 # context_check_links DIR WORK: context_list_links が保存した一覧を使って、make deploy の
-# リンク元が、DIR の中にすべてあることを確かめる。make deploy は、リンク元が無くても成功する
-# ためである。写すものを変えないよう、make は実行しない
+# リンク元が、DIR の中にすべてあることを確かめる。コンテナの中の make deploy も、リンク元が
+# 無ければ失敗するが、イメージを作る前に知らせるためである。写すものを変えないよう、make は実行しない
 context_check_links() {
     local dir="$1" work="$2" tab=$'\t' line kind src rest real bad=0
     dir="$(context_physical_dir "$dir")" || return 1
