@@ -1210,6 +1210,22 @@ pt01() {
     check "TERM と HUP を無視するプロセスも残らない" gone "$BOX/pids"
     check "それまでの端末への出力が残る" contains "$(cat "$BOX/tty")" "asking"
 
+    e_header "PT-04: --no-terminal では、制御端末の無いセッションで実行する"
+    # 端末の中から呼んでも、端末を引き継がないことを確かめる
+    pty python3 -I "$PTY" --no-terminal bash -c 'echo out; echo err >&2
+        { : < /dev/tty; } 2>/dev/null && exit 8; [ -t 0 ] && exit 9; cat; exit 7'
+    check "端末を開けず、標準入力は空で、コマンドの終了コードを返す" [ "$RC" -eq 7 ]
+    check "標準出力と標準エラーは、そのまま渡す" [ "$(cat "$BOX/out") $(cat "$BOX/err")" = "out err" ]
+    new_box
+    python3 -I "$PTY" --no-terminal bash -c 'trap "" TERM HUP
+        (trap "" TERM HUP; exec sleep 60) & echo "$$ $!" > "$1.new"; mv "$1.new" "$1"; wait' - "$BOX/pids" &
+    pid=$!
+    while [ ! -s "$BOX/pids" ] && kill -0 "$pid" 2>/dev/null; do sleep 0.1; done
+    kill -TERM "$pid"
+    RC=0; wait "$pid" || RC=$?
+    check "止められたら 143 で終わる" [ "$RC" -eq 143 ]
+    check "止められたら、プロセスを残さない" gone "$BOX/pids"
+
     e_header "PT-03: 終了したプロセスを見分け、直接の子を回収する"
     # 回収しない親の下に、終了した子を作る
     python3 -c 'import os, sys, time
@@ -1276,7 +1292,7 @@ new_zsh_home() {
     rm "$BIN/zsh"
     ln -s "$(command -v zsh)" "$BIN/zsh"
     mkdir "$FHOME/tools"
-    for name in mise nvim fzf zoxide; do stub "$name" 'exit 0'; mv "$BIN/$name" "$FHOME/tools/$name"; done
+    for name in mise nvim fzf zoxide fzf-tmux; do stub "$name" 'exit 0'; mv "$BIN/$name" "$FHOME/tools/$name"; done
     printf '%s\n' "$ZSHRC" > "$FHOME/.zshrc"
     # この環境の /etc/zsh/zshrc を読ませない。Ubuntu のものは compinit を実行し、GitHub のランナーの
     # ように権限の緩いディレクトリがあると、標準エラーに出力する
@@ -1304,7 +1320,7 @@ zs01() {
     zsh_case "zinit を読み込んでいなければ失敗する" fail "関数 zinit がありません"
     grep -v MISE_SHELL <<< "$ZSHRC" > "$FHOME/.zshrc"
     zsh_case "mise を有効にしていなければ、コマンドが見つかっても失敗する" fail "MISE_SHELL"
-    for name in mise nvim fzf zoxide; do
+    for name in mise nvim fzf zoxide fzf-tmux; do
         new_zsh_home
         rm "$FHOME/tools/$name"
         if [ -x "/usr/bin/$name" ] || [ -x "/bin/$name" ]; then
@@ -1314,27 +1330,35 @@ zs01() {
         zsh_case "$name が見つからなければ失敗する" fail "コマンド $name が見つかりません"
     done
     new_zsh_home
+    mkdir -p "$FHOME/.local/share/zinit/plugins/junegunn---fzf"
+    cp "$FHOME/tools/fzf" "$FHOME/.local/share/zinit/plugins/junegunn---fzf/fzf"
+    echo 'path=(~/.local/share/zinit/plugins/junegunn---fzf $path)' >> "$FHOME/.zshrc"
+    zsh_case "fzf が zinit のものなら失敗する" fail "fzf が zinit のディレクトリのものです"
+    new_zsh_home
     echo 'echo warning >&2' >> "$FHOME/.zshrc"
     zsh_case "設定が標準エラーに出力したら失敗する" fail "warning"
     new_zsh_home
     echo 'exit 0' >> "$FHOME/.zshrc"
     zsh_case "設定の途中で zsh が終わったら失敗する" fail "最後まで実行されていません"
 
-    e_header "ZS-02: 端末が無いためのメッセージが、疑似端末の中では出ない"
+    e_header "ZS-02: 端末のある起動と、端末の無い起動の両方を確かめる"
     # fzf の統合スクリプトが、最後にオプションを元に戻す書き方
     local restore='zmodload zsh/parameter
 saved="options=(${(j: :)${(kv)options[@]}})"
 eval $saved'
     new_zsh_home
     printf '%s\n' "$restore" >> "$FHOME/.zshrc"
-    zsh_case "段階 7 は成功する" pass
-    # 端末の無い新しいセッションで、同じ設定の zsh を起動する
-    OUT="$(PATH="$BIN:/usr/bin:/bin" HOME="$FHOME" python3 -c 'import os, sys
-if os.fork():
-    sys.exit(os.wait()[1] >> 8)
-os.setsid()
-os.execvp("zsh", ["zsh", "-i", "-c", "exit"])' 2>&1 < /dev/null)"
-    check "端末が無ければ、メッセージが出る（この検査に意味があることの確認）" contains "$OUT" "can't change option: zle"
+    zsh_case "端末の無い起動だけがメッセージを出す設定で、失敗する" fail "can't change option: zle"
+    check "端末のある起動では、メッセージが出ない" not contains "${OUT%%端末の無い起動:*}" "can't change option"
+    new_zsh_home
+    printf 'if [[ -n $TTY ]]; then\n%s\nfi\n' "$restore" >> "$FHOME/.zshrc"
+    zsh_case "端末があるときだけ読み込む設定なら、成功する" pass
+    new_zsh_home
+    echo '[[ -z $TTY ]] || echo terminal >&2' >> "$FHOME/.zshrc"
+    zsh_case "端末のある起動だけがメッセージを出す設定で、失敗する" fail "terminal"
+    new_zsh_home
+    echo '[[ -n $TTY ]] || exit 0' >> "$FHOME/.zshrc"
+    zsh_case "端末の無い起動だけが途中で終わる設定で、失敗する" fail "最後まで実行されていません"
 }
 
 # 起動時に読み込まれるものだけを、空の Lua で置いた Neovim の設定。

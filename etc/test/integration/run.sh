@@ -177,12 +177,21 @@ stage_5() {
 }
 
 # run_zsh N ARGS...: 段階 N の zsh を、疑似端末の中で、最小限の環境変数で起動する。
-# 端末が無いと、fzf の統合スクリプトが「can't change option: zle」を標準エラーに出す（設計 3.7 節）。
+# 利用者がふだん使うのは、端末のある zsh だからである（設計 3.7 節）。
 # 標準出力と標準エラーは端末につながないので、これまでどおりに受け取れる。
 # mise のディレクトリを PATH に足さない。zsh の設定が PATH を整えることが、確認の対象だからである
 run_zsh() {
-    local log="$WORK/tty-$1" rc=0; shift
-    python3 -I "$HERE/pty_run.py" "$log" \
+    local log="$WORK/tty-$1"; shift
+    zsh_session "$log" "$@"
+}
+
+# run_zsh_without_terminal ARGS...: 同じ環境変数の zsh を、制御端末の無いセッションで起動する
+run_zsh_without_terminal() { zsh_session --no-terminal "$@"; }
+
+# zsh_session LOG|--no-terminal ARGS...
+zsh_session() {
+    local mode="$1" rc=0; shift
+    python3 -I "$HERE/pty_run.py" "$mode" \
         env -i HOME="$HOME" USER="$INT_USER" TERM=xterm-256color LANG=C.UTF-8 PATH="$PATH" \
         zsh "$@" || rc=$?
     return "$rc"
@@ -220,22 +229,33 @@ stage_6() {
 }
 
 stage_7() {
-    local rc=0 bad=0
+    local bad=0
     cd "$HOME" || return 1
-    run_zsh 7 -i -c "source '$HERE/check_zsh.zsh'" > "$WORK/zsh.out" 2> "$WORK/zsh.err" || rc=$?
-    cat "$WORK/zsh.out"
+    echo "端末のある起動:"
+    check_zsh_start zsh run_zsh 7 || bad=1
     show_terminal 7
+    echo "端末の無い起動:"
+    check_zsh_start zsh-without-terminal run_zsh_without_terminal || bad=1
+    return "$bad"
+}
+
+# check_zsh_start NAME COMMAND...: COMMAND で zsh を起動して check_zsh.zsh を実行し、結果を判定する。
+# 出力は WORK/NAME.out と NAME.err に保存する
+check_zsh_start() {
+    local out="$WORK/$1.out" err="$WORK/$1.err" rc=0 bad=0; shift
+    "$@" -i -c "source '$HERE/check_zsh.zsh'" > "$out" 2> "$err" || rc=$?
+    cat "$out"
     if [ "$rc" -ne 0 ]; then
         echo "zsh の終了コードが $rc です"
         bad=1
     fi
-    if [ -s "$WORK/zsh.err" ]; then
-        echo "zsh の標準エラーに、次の出力があります（$(wc -c < "$WORK/zsh.err" | tr -d ' ') バイト）:"
-        cat -v "$WORK/zsh.err"
+    if [ -s "$err" ]; then
+        echo "zsh の標準エラーに、次の出力があります（$(wc -c < "$err" | tr -d ' ') バイト）:"
+        cat -v "$err"
         echo ""
         bad=1
     fi
-    if ! grep -qxF "$ZSH_MARK" "$WORK/zsh.out"; then
+    if ! grep -qxF "$ZSH_MARK" "$out"; then
         echo "check_zsh.zsh が、最後まで実行されていません"
         bad=1
     fi
