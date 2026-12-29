@@ -6,8 +6,9 @@
 # 設計: docs/design/03c-integration-tests.md 3.4、3.7 〜 3.9 節
 #
 # 関数の多くは、check の引数として呼ばれる。スタブの中身は、展開せずに書く。run.sh を読み込んで
-# 使う変数もある。どれも ShellCheck には使われる場所が見えない
-# shellcheck disable=SC2016,SC2034,SC2329
+# 使う変数もある。どれも ShellCheck には使われる場所が見えない。
+# in_run は、変数の変更を外に残さないよう、わざとサブシェルの中で行う（SC2030、SC2031）
+# shellcheck disable=SC2016,SC2030,SC2031,SC2034,SC2329
 
 # -- START sh test
 #
@@ -810,6 +811,9 @@ new_zsh_home() {
     mkdir "$FHOME/tools"
     for name in mise nvim fzf zoxide; do stub "$name" 'exit 0'; mv "$BIN/$name" "$FHOME/tools/$name"; done
     printf '%s\n' "$ZSHRC" > "$FHOME/.zshrc"
+    # この環境の /etc/zsh/zshrc を読ませない。Ubuntu のものは compinit を実行し、GitHub のランナーの
+    # ように権限の緩いディレクトリがあると、標準エラーに出力する
+    echo 'unsetopt GLOBAL_RCS' > "$FHOME/.zshenv"
 }
 # zsh_case NAME pass|fail [EXPECTED]: 段階 7 を、本物の zsh で実行する
 zsh_case() {

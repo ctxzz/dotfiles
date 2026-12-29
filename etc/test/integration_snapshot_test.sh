@@ -4,8 +4,9 @@
 # 一時ディレクトリの中だけで行う。dpkg-query はスタブに替えるので、どの OS でも実行できる。
 # 設計: docs/design/03c-integration-tests.md 3.5、3.6 節
 #
-# 関数の多くは、check の引数として呼ばれる。ShellCheck には呼び出しが見えない
-# shellcheck disable=SC2329
+# 関数の多くは、check の引数として呼ばれる。detects に渡す操作は、あとで展開するために展開せずに書く。
+# どちらも ShellCheck には見えない
+# shellcheck disable=SC2016,SC2329
 
 # -- START sh test
 #
@@ -57,7 +58,6 @@ new_box() {
     ln -s .config/app/conf "$H/link"
     echo list > "$BOX/etc/list"
     printf 'zsh:amd64\t5.9-6\tinstall ok installed\ntmux:amd64\t3.4\tinstall ok installed\n' > "$BOX/packages"
-    # shellcheck disable=SC2016
     printf '#!/bin/bash\ncat "${0%%/*}/../packages"\n[ ! -f "$0.fail" ] || exit 2\n' > "$BOX/bin/dpkg-query"
     chmod 0755 "$BOX/bin/dpkg-query"
     : > "$BOX/exclude"
