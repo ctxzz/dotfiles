@@ -283,6 +283,42 @@ doctor がすべてを引き継ぐわけではない。
 `etc/test/run_container.sh`、`Containerfile`、`etc/test/mock/` が、削除または移動するファイルを名前で参照していないことを確かめる。
 参照していれば、参照を直す。
 
+### 3.8 呼び出し元の環境変数
+
+> テストは、意図して受け取る変数のほかは、呼び出し元の環境変数の値を使わない。
+> 代入の前に読む変数と、条件付きでしか代入しない変数は、先頭で消すか初期化する。または、関数のローカル変数にする。
+
+シェルの変数は、代入しなければ環境変数の値がそのまま読める。
+PR #85 では、`run_integration_test.sh` のスタブが、環境変数 `STORE` の指すディレクトリのファイルを消しうることが見つかった。
+そこで、`etc/test/` のすべてのテストと、読み込む共通のファイルを調べた（ロードマップの T-14）。
+
+**直したもの**
+
+| 変数 | ファイル | 影響 | 対応 |
+|---|---|---|---|
+| `INIT_ARGS` | `container_context_test.sh` | `git init` の引数になる。`--separate-git-dir=<パス>` なら、テストの外にファイルを作る | 先頭で消す |
+| `BUILD_RC`、`KILL_AT` | `container_context_test.sh` | podman と git のスタブの動作が変わり、テストが失敗する | 先頭で消す |
+| `OUT` | `run_integration_test.sh` | 環境にあった変数は、代入しても環境に残る。大きな出力を代入したあと、ほかのコマンドを起動できず、テストが途中で止まる | 先頭で消す |
+| `GIT_DIR` などの `GIT_*` | `deploy_test.sh`、`doctor_test.sh`、`init_static_test.sh` | 別のリポジトリを調べる。Git の hook から `make test` を実行すると設定されている | `test_lib.sh` を読み込んだ時点で、すべて消す |
+| `CDPATH` | `test.sh`、`run_container.sh`、`run_integration.sh`、`mosh_test.sh`、`ob_test.sh`、`zsh_fpath_test.sh`、`integration/run.sh`、`mock/setup_mocks.sh` | 相対パスで起動すると、別の場所を自分の場所とみなす | `cd` の前に消す。`test_lib.sh` でも消す |
+
+回帰テストは、`container_context_test.sh` の RC-06、`run_integration_test.sh` の IN-10、`runner_test.sh` の N-16、`deploy_test.sh` の X-03 である。
+
+**意図して受け取るもの**
+
+| 変数 | 受け取る理由 |
+|---|---|
+| `DOTPATH` | テストの対象のリポジトリ。`make` とランナーが渡す |
+| `TMPDIR` | 一時ディレクトリの置き場所。CI と X-03 が変える。扱えないパスなら、何も作らずに止まる |
+| `HOME`、`PATH` | 実行環境そのもの。`make test` は使い捨ての `HOME` で実行できる。`HOME` に書くテストは、一時ディレクトリに替えてから書く |
+| `CI` | `true` なら、道具が無いときに失敗にする（3.1 節） |
+| `TEST_SKIP_LOG` | スキップの記録。ランナーが作って渡す（3.1 節） |
+| `DOTFILES_TEST_DIR`、`DOTFILES_TEST_DEPTH` | ランナーのテストと、入れ子の深さの確認に使う（3.3 節） |
+| `SKIP_NETWORK_TESTS` | `1` なら、ネットワークに接続する検査をしない |
+| `DEPLOY_TEST_NESTED`、`CONTEXT_TEST_NESTED` | テストが自分自身を起動したときの目印。検査を繰り返さないために使う。外から渡すと、自分自身を起動する検査を行わず、スキップにも数えない |
+| `MAKEFLAGS` | ランナーと `run_make` が消す（3.6 節） |
+| `LANG`、`LC_*`、プロキシの変数など | コマンドが直接読むもので、テストは値を使わない。並び順や文言に依存する箇所は、`LC_ALL=C` を付ける |
+
 ---
 
 ## 4. テスト
@@ -311,6 +347,7 @@ doctor がすべてを引き継ぐわけではない。
 | N-13 | `DOTFILES_TEST_DEPTH=2` でランナーを起動 | 終了コード 1。テストファイルは実行されない（目印で確かめる） |
 | N-14 | `TEST_SKIP_LOG` を書き込めないパスにして、`test_skip` を呼ぶファイルを単独で実行 | 終了コード 1 |
 | N-15 | `test_skip` のあとに記録を削除し、もう一度 `test_skip` を呼ぶファイル（PR-A のレビューで追加） | 終了コード 1。理由が表示される。記録のファイルが作り直されない |
+| N-16 | `GIT_*` と `CDPATH` を設定して、ランナーとテストを起動する。`DOTPATH` なしで、ランナーを相対パスで起動する | テストに渡らない。別の場所を `DOTPATH` にしない |
 
 `runner_test.sh` は、入れ子のランナーに `DOTFILES_TEST_DIR` を必ず渡す。
 渡さずに起動すると、ランナーが `runner_test.sh` 自身を実行して繰り返すためである。
@@ -339,6 +376,13 @@ doctor がすべてを引き継ぐわけではない。
 
 X-05 は `deploy_test.sh` に置く。
 `doctor_test.sh` に置くと、自分自身を再実行する形になるためである。
+
+X-03 と X-05 の「リポジトリが変わらない」は、`deploy_test.sh` の `remember_repo` と `repo_is_unchanged` で確かめる。
+
+- `.git` と `git` があるときは、直下の一覧と `git status --porcelain` を比べる。`git status` が失敗したら、前後が同じでも、その検査を失敗にする。
+- `.git` か `git` が無いとき（`make test-container` の中など）は、すべてのファイルの種類、モード、リンク先、内容を比べる。`find`、`ls`、`readlink`、`cksum` だけを使い、`jq` と `python3` は使わない。読めないファイルがあれば、失敗にする。時刻と所有者は比べない。
+
+これらの部品が変化と失敗を見落とさないことは、同じファイルの T-13 のテスト（`unit37`）で確かめる。
 
 ### 4.4 共通の静的テスト
 

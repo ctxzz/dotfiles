@@ -231,7 +231,7 @@ zsh -lc 'env | grep "^FPATH="'
 - `make lint-fix` applies ShellCheck's auto-fixes (modifies files).
 - `make test-container` runs `make deploy` and `make test` in a Podman container
   (`OS=ubuntu`, `fedora`, `arch`, `macos` or `windows`; default `ubuntu`).
-  `make test-container-full OS=ubuntu` also runs `make init` while building the image.
+  `make test-container-full` (same `OS` values) also runs `make init` while building the image.
   Both use the network (base image and packages).
   - They test the **committed** contents of `HEAD`. Uncommitted changes and untracked
     files are not included; commit first to test them. The commit is printed, with a
