@@ -83,10 +83,11 @@ etc/test/
 ├── integration/            # 統合テストの本体（コンテナの中だけで実行する）
 │   ├── Containerfile       # Ubuntu 24.04、一般ユーザー、最小限のコマンド
 │   ├── run.sh              # 段階 0 〜 12（deploy と init を 2 回、状態の比較、zsh と Neovim の起動、集計）
-│   ├── snapshot.py         # 状態の一覧の作成と比較、変わったリポジトリのファイルの差分
+│   ├── snapshot.py         # 状態の一覧の作成と比較、lazy-lock.json で変わったプラグインの表示
 │   ├── pty_run.py          # 疑似端末の中でのコマンドの実行（zsh の起動に使用）
 │   ├── exclude.txt         # 比較から除くもの（1 件ごとに、直前の行に # で理由を書く）
 │   ├── check_zsh.zsh       # zsh の設定が読み込まれたことの確認
+│   ├── restore_nvim.lua    # 固定された版のプラグインの取得が、最後まで行われたことの確認
 │   └── check_nvim.lua      # Neovim の設定が読み込まれ、エラーが無いことの確認
 ├── deploy_helpers.sh       # deploy / clean / uninstall のテストの補助関数（run_make、fixture、安全確認）
 ├── deploy_test.sh          # deploy / clean / uninstall のテスト（一時 HOME と fixture を使用）

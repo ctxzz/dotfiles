@@ -250,7 +250,10 @@ zsh -lc 'env | grep "^FPATH="'
   - The first run took about 2.5 minutes after the image build (Apple Silicon Mac). Each step
     has a time limit (43 minutes in total, plus the image build).
   - It never prints the contents of files in the container's home directory. If a tracked file of
-    this repository changes during the run, it prints a diff (except `.gitconfig` and `claude/ai.env`).
+    this repository changes during the run, it prints only the path and what changed. For
+    `nvim/lazy-lock.json` it also prints the names and commits of the changed plugins.
+  - Each tested commit gets its own image, `localhost/dotfiles-integration:<commit>`, which is
+    kept. Remove the ones you no longer need with `podman rmi`.
   - The full output is saved to a file on the host. On failure, a short summary to paste
     into a report is printed at the end.
   - CI runs it weekly and on demand (`.github/workflows/integration.yml`), not on pull requests.
