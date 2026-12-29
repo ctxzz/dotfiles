@@ -395,7 +395,7 @@ bad_exclusion() {
     bad_line "~ で始まる" "~/.cache/mise"
 
     e_header "丸ごとの除外を拒否する"
-    for line in .config .local .local/share .local/share/mise .zsh .dotfiles .claude .dotfiles/nvim; do
+    for line in .config .local .local/share .local/share/mise .local/share/mise/installs .local/bin .zsh .dotfiles .claude .dotfiles/nvim; do
         bad_line "$line" "$line"
         check "$line: 除けないと伝える" contains "$OUT" "除けません"
     done
@@ -436,76 +436,115 @@ bad_exclusion() {
     check "~/.npm のほかのものは除かない" contains "$OUT" "変更 ~/.npm/_cacache/index"
 }
 
-# repo_diff [ARGS...]: a と b で内容が変わったリポジトリのファイルの、original からの差分を出す
-repo_diff() {
+# lock_diff [ARGS...]: a と b で変わった lazy-lock.json の、original からの違いを出す
+lock_diff() {
     RC=0
-    OUT="$(python3 -I "$SNAPSHOT" repo-diff --original "$BOX/original" --current "$H/.dotfiles" \
+    OUT="$(python3 -I "$SNAPSHOT" lock-diff --original "$BOX/original" --current "$H/.dotfiles" \
         ${1+"$@"} "$BOX/out/a" "$BOX/out/b" 2>&1)" || RC=$?
 }
+# lock_file FILE NAME=DIGIT...: 固定の一覧を作る。commit は、DIGIT を 40 個並べたもの
+lock_file() {
+    local file="$1" item sep=""; shift
+    {
+        printf '{'
+        for item in "$@"; do
+            printf '%s\n  "%s": { "branch": "main", "commit": "%s" }' "$sep" "${item%=*}" "$(commit "${item#*=}")"
+            sep=","
+        done
+        printf '\n}\n'
+    } > "$file"
+}
+commit() { printf '%040d' 0 | tr 0 "$1"; }
 
-repository_diff() {
-    e_header "リポジトリのファイルの内容が変わったら、差分を出す"
-    local repo name
+# secret_kept NAME: ダミーの秘密情報が、出力に無い
+SECRET="dummy-secret-value"
+secret_kept() { check "$1" not contains "$OUT" "$SECRET"; }
+
+lock_difference() {
+    e_header "lazy-lock.json が変わったら、プラグインの名前と commit だけを出す"
+    local repo lock name
     new_box
-    repo="$H/.dotfiles"
-    mkdir "$repo/claude" "$repo/bin dir"
-    printf 'one\ntwo\nthree\n' > "$repo/nvim/lazy-lock.json"
-    for name in .gitconfig claude/ai.env binary "bin dir/日本 語" removed mode; do echo "old-$name" > "$repo/$name"; done
+    repo="$H/.dotfiles"; lock="$repo/nvim/lazy-lock.json"
+    mkdir "$repo/claude"
+    lock_file "$lock" same.nvim=1 changed.nvim=2 removed.nvim=3
+    for name in .gitconfig claude/ai.env other; do echo "old-$SECRET" > "$repo/$name"; done
     cp -R "$repo" "$BOX/original"
     snap a; snap b
-    repo_diff
+    lock_diff
     check "同じなら何も出さず、成功する" [ "$RC:$OUT" = "0:" ]
-    printf 'one\nTWO\nthree\n' > "$repo/nvim/lazy-lock.json"
-    echo "new-value" > "$repo/bin dir/日本 語"
-    for name in .gitconfig claude/ai.env; do echo "private-value" > "$repo/$name"; done
-    printf 'new\000binary' > "$repo/binary"
-    rm "$repo/removed"
-    echo "added-value" > "$repo/added"
-    chmod 0600 "$repo/mode"
-    echo "home-value" > "$H/.config/app/conf"
+    for name in .gitconfig claude/ai.env other; do echo "new-$SECRET" > "$repo/$name"; done
     snap b
-    repo_diff
+    lock_diff
+    check "ほかのファイルが変わっても、何も出さない" [ "$RC:$OUT" = "0:" ]
+    lock_file "$lock" same.nvim=1 changed.nvim=4 added.nvim=5
+    snap b
+    lock_diff
     check "成功する" [ "$RC" -eq 0 ]
-    check "変わる前の行が出る" contains "$OUT" "$NL-two$NL"
-    check "変わったあとの行が出る" contains "$OUT" "$NL+TWO$NL"
-    check "ファイルの名前が出る" contains "$OUT" "nvim/lazy-lock.json"
-    check "空白と日本語を含む名前でも出る" contains "$OUT" "+new-value"
-    check "HOME のファイルの内容は出ない" not contains "$OUT" "home-value"
-    check "テキストでないファイルは、差分を出さない" contains "$OUT" "binary: テキストではないため"
-    for name in .gitconfig claude/ai.env; do
-        check "$name は、差分を出さないと伝える" contains "$OUT" "$name: "
-        check "$name の、変わる前の値が出ない" not contains "$OUT" "old-$name"
-    done
-    check "秘密情報を書く場所の、変わったあとの値が出ない" not contains "$OUT" "private-value"
-    check "コミットに無いファイルの内容は出ない" not contains "$OUT" "added-value"
-    check "消えたファイルでは、差分を出さない" not contains "$OUT" "old-removed"
-    check "権限だけの変化では、差分を出さない" not contains "$OUT" "old-mode"
+    check "変わったものだけを、名前と commit で出す" [ "$OUT" = "added.nvim: なし -> $(commit 5)
+changed.nvim: $(commit 2) -> $(commit 4)
+removed.nvim: $(commit 3) -> なし" ]
+    sed 's/"branch": "main"/"branch": "'"$SECRET"'"/' "$repo/nvim/lazy-lock.json" > "$BOX/new"; cat "$BOX/new" > "$lock"
+    snap b
+    lock_diff
+    check "commit のほかの項目が変わったことを伝える" contains "$OUT" "same.nvim: commit のほかの項目"
+    secret_kept "commit のほかの項目の値は出さない"
 
-    e_header "差分の量に上限を設ける"
-    awk 'BEGIN { for (i = 1; i <= 1000; i++) print "line " i }' > "$repo/nvim/lazy-lock.json"
+    e_header "一覧の形になっていない内容は出さない"
+    for name in "$SECRET" "[\"$SECRET\"]" "{\"$SECRET\": 1}" "{\"a\": {\"commit\": \"$SECRET\"}}" \
+        "{\"$SECRET = x\": {\"commit\": \"$(commit 1)\"}}" "{\"a\": {\"commit\": [\"$SECRET\"]}}"; do
+        printf '%s\n' "$name" > "$lock"
+        snap b
+        lock_diff
+        check "失敗にしない" [ "$RC" -eq 0 ]
+        check "理由を出す" contains "$OUT" "lazy-lock.json"
+        secret_kept "値を出さない: ${name//$SECRET/…}"
+    done
+    printf '{"a": "\377"}' > "$lock"
     snap b
-    repo_diff --limit 20
-    check "行の数が上限に収まる" [ "$(printf '%s\n' "$OUT" | grep -c .)" -le 21 ]
-    check "省いたことを伝える" contains "$OUT" "省略"
-    awk 'BEGIN { for (i = 1; i <= 100000; i++) printf "x"; print "" }' > "$repo/nvim/lazy-lock.json"
+    lock_diff
+    check "UTF-8 でなければ、理由を出す" contains "$OUT" "lazy-lock.json"
+    awk 'BEGIN { for (i = 1; i <= 300000; i++) print "y" }' > "$lock"
     snap b
-    repo_diff
-    check "長い行を切る" [ "${#OUT}" -lt 5000 ]
-    awk 'BEGIN { for (i = 1; i <= 300000; i++) print "y" }' > "$repo/nvim/lazy-lock.json"
+    lock_diff
+    check "大きなファイルは読まない" contains "$OUT" "大きいため"
+
+    e_header "別のファイルの内容を出さない"
+    local secret
+    secret="$(lock_file /dev/stdout same.nvim=6)"
+    printf '%s\n' "$secret" > "$H/.config/secret"
+    # 固定の一覧として読める内容にして、読んだかどうかを commit で見分ける
+    SECRET="$(commit 6)"
+    rm "$lock"; ln "$H/.config/secret" "$lock"
     snap b
-    repo_diff
-    check "大きなファイルは、差分を出さない" contains "$OUT" "lazy-lock.json: 大きいため"
-    printf 'a\033[31mb\rc\n' > "$repo/nvim/lazy-lock.json"
+    lock_diff
+    secret_kept "ほかのファイルのハードリンクなら出さない"
+    check "理由を出す" contains "$OUT" "lazy-lock.json"
+    rm "$lock"
+    lock_file "$lock" same.nvim=1 changed.nvim=4
     snap b
-    repo_diff
-    check "制御文字をそのまま出さない" not contains "$OUT" $'\033'
+    mkdir "$H/elsewhere"; printf '%s\n' "$secret" > "$H/elsewhere/lazy-lock.json"
+    mv "$repo/nvim" "$BOX/nvim"; ln -s "$H/elsewhere" "$repo/nvim"
+    lock_diff
+    secret_kept "一覧を作ったあとに、親ディレクトリがリンクに替わったら出さない"
+    check "理由を出す" contains "$OUT" "lazy-lock.json"
+    rm "$repo/nvim"; mkdir "$repo/nvim"; printf '%s\n' "$secret" > "$lock"
+    lock_diff
+    secret_kept "一覧を作ったあとに、内容が変わったら出さない"
+    check "理由を出す" contains "$OUT" "一致しません"
+    rm -r "$repo/nvim"; mv "$BOX/nvim" "$repo/nvim"
+    lock_diff
+    check "元に戻せば出る" contains "$OUT" "changed.nvim: $(commit 2) -> $(commit 4)"
+    printf '%s\n' "$secret" > "$BOX/original/nvim/lazy-lock.json"
+    lock_diff
+    secret_kept "写しの内容が、1 つ目の一覧と違えば出さない"
+    SECRET="dummy-secret-value"
 
     e_header "比べられないときは、理由を出す"
     rm "$BOX/original/nvim/lazy-lock.json"
-    repo_diff
-    check "実行の前に無かったファイル" contains "$OUT" "lazy-lock.json: 実行の前には無かった"
+    lock_diff
+    check "写しに無いファイル" contains "$OUT" "lazy-lock.json"
     rm -r "$BOX/original"
-    repo_diff
+    lock_diff
     check "写しが無ければエラー" [ "$RC" -eq 2 ]
 }
 
@@ -513,7 +552,7 @@ main() {
     test_require python3 "integration_snapshot_test.sh 全体" || return 0
     local name
     [ "$#" -gt 0 ] || set -- same changes system_files owner repository nested names special \
-        failures incomplete exclusion bad_exclusion repository_diff
+        failures incomplete exclusion bad_exclusion lock_difference
     for name in "$@"; do
         "$name"
     done

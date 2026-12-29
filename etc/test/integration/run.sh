@@ -95,7 +95,7 @@ stage_0() {
     # zsh は疑似端末の中で起動する
     python3 -I "$HERE/pty_run.py" "$WORK/tty-0" sh -c ': < /dev/tty' || problem "疑似端末を使えません"
     [ "$bad" -eq 0 ] || return 1
-    # リポジトリのファイルが変わったときに、差分を出すための写し。HOME とリポジトリの外に置く
+    # lazy-lock.json が変わったときに、違いを出すための写し。HOME とリポジトリの外に置く
     if ! mkdir "$WORK/original" || ! cp -a "$INT_REPO/." "$WORK/original/"; then
         echo "リポジトリの写しを作れません"
         return 1
@@ -114,16 +114,16 @@ snapshot() {
 }
 
 # compare N ARGS... A B: 比べた結果を、段階 N の差として保存し、表示する。
-# リポジトリのファイルの内容が変わっていれば、実行の前の写しとの差分も出す
+# lazy-lock.json の内容が変わっていれば、変わったプラグインの名前と commit も出す
 compare() {
-    local file="$WORK/diff-$1" changes="$WORK/repo-diff-$1" rc=0; shift
+    local file="$WORK/diff-$1" changes="$WORK/lock-diff-$1" rc=0; shift
     python3 -I "$HERE/snapshot.py" compare "$@" > "$file" || rc=$?
     cat "$file"
     [ "$rc" -eq 1 ] || return "$rc"
-    python3 -I "$HERE/snapshot.py" repo-diff --original "$WORK/original" --current "$INT_REPO" \
-        "${@:$#-1}" > "$changes" || echo "リポジトリの差分を作れません"
+    python3 -I "$HERE/snapshot.py" lock-diff --original "$WORK/original" --current "$INT_REPO" \
+        "${@:$#-1}" > "$changes" || echo "lazy-lock.json の違いを調べられません"
     if [ -s "$changes" ]; then
-        printf '\nリポジトリのファイルの、実行の前との差分:\n'
+        printf '\nlazy-lock.json の、実行の前との違い:\n'
         cat "$changes"
     else
         rm -f "$changes"
@@ -262,6 +262,28 @@ stage_8() {
 run_nvim() {
     cd "$HOME" || return 1
     PATH="$HOME/.local/bin:$PATH" mise exec -- nvim "$@" < /dev/null
+}
+
+# lock_commits FILE: lazy-lock.json のプラグイン名と commit を、1 行に 1 件ずつ出力する
+lock_commits() {
+    sed -n 's/^[[:space:]]*"\([^"]*\)":[[:space:]]*{.*"commit":[[:space:]]*"\([0-9a-f]\{40\}\)".*/\1 \2/p' "$1"
+}
+
+# plugin_problem DIR COMMIT: DIR のプラグインが、COMMIT を取り出した状態でなければ、理由を出す
+plugin_problem() {
+    local head missing
+    if [ ! -d "$1" ]; then
+        echo "プラグインがありません"
+        return 0
+    fi
+    # DIR が Git のリポジトリでないときに、親のディレクトリのリポジトリを使わせない
+    head="$(git --git-dir="$1/.git" rev-parse HEAD 2>/dev/null)" || head=""
+    if [ "$head" != "$2" ]; then
+        echo "プラグインの版が、lazy-lock.json と違います（${head:-読めません}）"
+    elif ! missing="$(git --git-dir="$1/.git" --work-tree="$1" diff-index --diff-filter=D --name-only HEAD)" \
+        || [ -n "$missing" ]; then
+        echo "取り出されていないファイルがあります"
+    fi
 }
 
 stage_9() {
@@ -455,10 +477,10 @@ summarize() {
             total="$(grep -c '' "$WORK/diff-$n")"
             [ "$total" -le "$SUMMARY_DIFFS" ] || echo "（残りの $((total - SUMMARY_DIFFS)) 行は省略。全体は、段階 $n の出力にあります）"
         fi
-        if [ -s "$WORK/repo-diff-$n" ]; then
-            printf '\n---------- 段階 %s のリポジトリの差分（実行の前から） ----------\n' "$n"
-            head -n "$SUMMARY_DIFFS" "$WORK/repo-diff-$n" | LC_ALL=C cut -c 1-300
-            total="$(grep -c '' "$WORK/repo-diff-$n")"
+        if [ -s "$WORK/lock-diff-$n" ]; then
+            printf '\n---------- 段階 %s の lazy-lock.json の違い（実行の前から） ----------\n' "$n"
+            head -n "$SUMMARY_DIFFS" "$WORK/lock-diff-$n" | LC_ALL=C cut -c 1-300
+            total="$(grep -c '' "$WORK/lock-diff-$n")"
             [ "$total" -le "$SUMMARY_DIFFS" ] || echo "（残りの $((total - SUMMARY_DIFFS)) 行は省略。続きは、段階 $n の出力にあります）"
         fi
         if [ -s "$WORK/stage-$n.err" ]; then

@@ -5,21 +5,22 @@
 
   snapshot.py create --home DIR --repo DIR --file PATH... --output FILE
   snapshot.py compare [--exclude FILE] [--only repo] A B
-  snapshot.py repo-diff --original DIR --current DIR [--limit N] A B
+  snapshot.py lock-diff --original DIR --current DIR [--limit N] A B
 
 終了コード: 0 = 成功、差が無い / 1 = 差がある / 2 = 作れない、比べられない
 
 一覧を最後まで作れなかったときは、ファイルを残さない。
 compare は、パスと変わった項目だけを出し、ファイルの内容は出さない。
-repo-diff は、A と B で内容が変わったリポジトリのファイルに限り、実行の前の写し（--original）と
-いまの内容（--current）の差分を出す。HOME のファイルの内容は出さない。
+lock-diff は、A と B で nvim/lazy-lock.json の内容が変わっていれば、実行の前の写し（--original）と
+いまの内容（--current）を JSON として比べ、変わったプラグインの名前と commit だけを出す。
+ほかのファイルの内容は、どこにあるものも出さない。
 """
 
 import argparse
-import difflib
 import hashlib
 import json
 import os
+import re
 import stat
 import subprocess
 import sys
@@ -32,15 +33,18 @@ PROTECTED = (
     ".local",
     ".local/share",
     ".local/share/mise",
+    ".local/share/mise/installs",
+    ".local/bin",
     ".zsh",
     ".dotfiles",
     ".claude",
 )
 
-# 内容を出さないリポジトリのファイル。HOME からリンクされ、利用者が秘密情報や名前を書く場所である
-PRIVATE = (".gitconfig", "claude/ai.env")
-DIFF_BYTES = 256 * 1024  # 差分を出すファイルの大きさの上限
-DIFF_WIDTH = 300  # 差分の 1 行の長さの上限（文字）
+# 内容の一部（プラグインの名前と commit）を出してよい、ただ 1 つのファイル
+LOCK = "nvim/lazy-lock.json"
+LOCK_BYTES = 256 * 1024  # 読む大きさの上限
+PLUGIN_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,99}")
+COMMIT = re.compile(r"[0-9a-f]{40}")
 
 TYPES = (
     (stat.S_ISDIR, "dir"),
@@ -398,53 +402,79 @@ def compare(options):
     return 1 if lines else 0
 
 
-def read_text(path):
-    """(行の一覧, 読めない理由) を返す。リンクはたどらない"""
+def open_inside(top, path):
+    """top の中の path を開く。途中のディレクトリも含めて、リンクをたどらない"""
+    flags = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC
+    *parents, name = path.split("/")
+    here = os.open(top, flags | os.O_DIRECTORY)
     try:
-        with os.fdopen(os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK), "rb") as handle:
-            if not stat.S_ISREG(os.fstat(handle.fileno()).st_mode):
-                return None, "通常のファイルではないため、差分を出しません"
-            data = handle.read(DIFF_BYTES + 1)
+        for parent in parents:
+            inner = os.open(parent, flags | os.O_DIRECTORY, dir_fd=here)
+            os.close(here)
+            here = inner
+        return os.open(name, flags, dir_fd=here)
+    finally:
+        os.close(here)
+
+
+def read_lock(top, expected):
+    """top の中の LOCK を読み、{名前: 記録} を返す。expected は、一覧にある SHA-256。
+
+    別のファイルの内容を読んで出すことが無いよう、リンク、ハードリンク、一覧と違う内容は使わない
+    """
+    try:
+        with os.fdopen(open_inside(top, LOCK), "rb") as handle:
+            info = os.fstat(handle.fileno())
+            if not stat.S_ISREG(info.st_mode):
+                raise ValueError("通常のファイルではありません")
+            if info.st_nlink != 1:
+                raise ValueError("ほかの名前のハードリンクがあります")
+            data = handle.read(LOCK_BYTES + 1)
     except OSError as error:
-        return None, "読めないため、差分を出せません（%s）" % error.strerror
-    if len(data) > DIFF_BYTES:
-        return None, "大きいため、差分を出しません"
+        raise ValueError("読めません（%s）" % error.strerror) from error
+    if len(data) > LOCK_BYTES:
+        raise ValueError("大きいため、読みません")
+    if hashlib.sha256(data).hexdigest() != expected:
+        raise ValueError("状態の一覧を作ったときの内容と一致しません")
     try:
-        text = data.decode("utf-8")
-    except UnicodeDecodeError:
-        text = "\0"
-    if "\0" in text:
-        return None, "テキストではないため、差分を出しません"
-    return text.split("\n"), None
+        plugins = json.loads(data.decode("utf-8"))
+    except (ValueError, RecursionError):
+        plugins = None
+    if not isinstance(plugins, dict) or not all(
+        PLUGIN_NAME.fullmatch(name)
+        and isinstance(record, dict)
+        and isinstance(record.get("commit"), str)
+        and COMMIT.fullmatch(record["commit"])
+        for name, record in plugins.items()
+    ):
+        # 理由に内容を含めない
+        raise ValueError("プラグインの名前と commit の一覧として読めません")
+    return plugins
 
 
-def file_diff(path, original, current):
-    if path in PRIVATE:
-        return ["%s: 秘密情報や名前を書く場所のため、差分を出しません" % path]
-    shown = printable(path)
-    if not os.path.lexists(os.path.join(original, path)):
-        return ["%s: 実行の前には無かったファイルのため、差分を出しません" % shown]
-    sides = []
-    for top in (original, current):
-        lines, reason = read_text(os.path.join(top, path))
-        if reason:
-            return ["%s: %s" % (shown, reason)]
-        sides.append(lines)
-    return [
-        printable(line)[:DIFF_WIDTH]
-        for line in difflib.unified_diff(
-            sides[0], sides[1], "実行の前/" + path, "いま/" + path, lineterm=""
-        )
-    ]
-
-
-def repo_diff(options):
-    real_directory(options.original)
-    old, new = load(options.old)["repo"], load(options.new)["repo"]
+def lock_changes(before, after):
     lines = []
-    for path in sorted(set(old) & set(new), key=os.fsencode):
-        if old[path]["type"] == new[path]["type"] == "file" and old[path]["sha256"] != new[path]["sha256"]:
-            lines += file_diff(path, options.original, options.current)
+    for name in sorted(set(before) | set(after)):
+        old, new = before.get(name), after.get(name)
+        if old == new:
+            continue
+        commits = [record["commit"] if record else "なし" for record in (old, new)]
+        if commits[0] != commits[1]:
+            lines.append("%s: %s -> %s" % (name, commits[0], commits[1]))
+        else:
+            lines.append("%s: commit のほかの項目が変わりました" % name)
+    return lines
+
+
+def lock_diff(options):
+    real_directory(options.original)
+    old, new = (load(path)["repo"].get(LOCK, {}).get("sha256") for path in (options.old, options.new))
+    if old is None or new is None or old == new:
+        return 0
+    try:
+        lines = lock_changes(read_lock(options.original, old), read_lock(options.current, new))
+    except ValueError as error:
+        lines = ["%s の違いを出しません: %s" % (LOCK, error)]
     for line in lines[: options.limit]:
         print(line)
     if len(lines) > options.limit:
@@ -469,13 +499,13 @@ def main():
     command.add_argument("old")
     command.add_argument("new")
     command.set_defaults(run=compare)
-    command = commands.add_parser("repo-diff")
+    command = commands.add_parser("lock-diff")
     command.add_argument("--original", required=True)
     command.add_argument("--current", required=True)
     command.add_argument("--limit", type=int, default=200)
     command.add_argument("old")
     command.add_argument("new")
-    command.set_defaults(run=repo_diff)
+    command.set_defaults(run=lock_diff)
     options = parser.parse_args()
     try:
         return options.run(options)

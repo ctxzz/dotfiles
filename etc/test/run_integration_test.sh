@@ -621,7 +621,9 @@ rs08() {
     e_header "RS-08: 状態の一覧の段階（2、4、11）"
     test_require python3 "RS-08: 状態の一覧の段階" || return 0
     new_box
-    echo lock > "$FHOME/.dotfiles/lazy-lock.json"
+    mkdir "$FHOME/.dotfiles/nvim"
+    lock_line() { printf '{\n  "one.nvim": { "branch": "main", "commit": "%040d" }\n}\n' "$1" > "$FHOME/.dotfiles/nvim/lazy-lock.json"; }
+    lock_line 1
     cp -R "$FHOME/.dotfiles" "$WORKDIR/original"
     echo x > "$FHOME/conf"
     in_run merged stage_2
@@ -637,23 +639,23 @@ rs08() {
     fails "HOME のファイルに 1 行増えたら、段階 4 が失敗する"
     check "差の内容が出る" contains "$OUT" "変更 ~/conf"
     check "差が、要約のために保存される" grep -qF "変更 ~/conf" "$WORKDIR/diff-4"
-    check "HOME のファイルの差分は出さない" is_absent "$WORKDIR/repo-diff-4"
+    check "HOME のファイルの差分は出さない" is_absent "$WORKDIR/lock-diff-4"
     in_run merged stage_11
     passes "リポジトリが B と同じなら、段階 11 が成功する"
-    echo changed > "$FHOME/.dotfiles/lazy-lock.json"
+    lock_line 2
     in_run merged stage_11
     fails "リポジトリが変わったら、段階 11 が失敗する"
-    check "差の内容が出る" contains "$OUT" "リポジトリ/lazy-lock.json"
-    check "変わる前との差分が出る" contains "$OUT" $'\n-lock\n+changed'
+    check "差の内容が出る" contains "$OUT" "リポジトリ/nvim/lazy-lock.json"
+    check "変わったプラグインの名前と commit が出る" contains "$OUT" "one.nvim: $(printf '%040d -> %040d' 1 2)"
     in_run merged eval 'for n in $STAGES; do echo ok > "$WORK/result-$n"; done; echo fail > "$WORK/result-11"; : > "$WORK/stage-11.out"; : > "$WORK/stage-11.err"; summarize'
-    check "差分が、要約に出る" contains "${OUT##*要約}" "+changed"
-    in_run merged eval 'for n in $STAGES; do echo ok > "$WORK/result-$n"; done; echo fail > "$WORK/result-11"; awk "BEGIN { for (i = 0; i < 500; i++) print \"+row\" i }" > "$WORK/repo-diff-11"; summarize'
+    check "差分が、要約に出る" contains "${OUT##*要約}" "one.nvim: 0"
+    in_run merged eval 'for n in $STAGES; do echo ok > "$WORK/result-$n"; done; echo fail > "$WORK/result-11"; awk "BEGIN { for (i = 0; i < 500; i++) print \"+row\" i }" > "$WORK/lock-diff-11"; summarize'
     check "要約の差分に、上限がある" not contains "${OUT##*要約}" "+row400"
     check "省いたことを伝える" contains "${OUT##*要約}" "省略"
     rm -r "$WORKDIR/original"
     in_run merged stage_11
     fails "差分を作れなくても、段階 11 の失敗は変わらない"
-    check "差分を作れないと伝える" contains "$OUT" "差分を作れません"
+    check "調べられないと伝える" contains "$OUT" "調べられません"
     rm "$WORKDIR/A.json" "$WORKDIR/B.json"
     in_run merged stage_4
     fails "一覧 A が無ければ、段階 4 が失敗する"
@@ -775,24 +777,54 @@ stub_nvim() {
     mv "$BIN/mise" "$FHOME/.local/bin/mise"
     stub nvim "$1"
 }
-FIRST_NVIM='printf "%s\n" "$@" > "$BOX/nvim.args"
-lazy="$HOME/.local/share/nvim/lazy"; mkdir -p "$lazy/lazy.nvim/lua/lazy" "$lazy/one.nvim" "$lazy/two"; : > "$lazy/lazy.nvim/lua/lazy/init.lua"'
-rs13() {
-    e_header "RS-13: 段階 9 は、プラグインの取得が完全なことを確かめる"
-    new_box
-    local lock="$FHOME/.dotfiles/nvim/lazy-lock.json"
+# git_repo DIR: コミットが 1 つあるリポジトリを DIR に作る
+git_repo() {
+    mkdir -p "$1/lua/lazy"
+    : > "$1/lua/lazy/init.lua"
+    git init -q "$1"
+    REPO="$1" g add -A
+    REPO="$1" g commit -q -m "$1"
+}
+# new_lazy_home: 段階 9 を実行できる HOME を作る。取得するプラグインは $BOX/plugins に、固定の一覧は $BOX/lock に置く
+LOCK=""
+new_lazy_home() {
+    local name
     mkdir -p "$FHOME/.dotfiles/etc/doctor" "$FHOME/.dotfiles/nvim"
     cp -R "$DOTPATH/etc/lib" "$FHOME/.dotfiles/etc/lib"
     cp -R "$DOTPATH/etc/doctor/checks" "$FHOME/.dotfiles/etc/doctor/checks"
-    cat > "$BOX/lock" <<'END'
-{
-  "lazy.nvim": { "branch": "main", "commit": "1" },
-  "one.nvim": { "branch": "main", "commit": "2" },
-  "two": { "branch": "main", "commit": "3" }
+    LOCK="$FHOME/.dotfiles/nvim/lazy-lock.json"
+    for name in lazy.nvim one.nvim two; do git_repo "$BOX/plugins/$name"; done
+    {
+        echo '{'
+        for name in lazy.nvim one.nvim two; do
+            printf '  "%s": { "branch": "main", "commit": "%s" }' "$name" "$(git -C "$BOX/plugins/$name" rev-parse HEAD)"
+            [ "$name" = two ] || printf ','
+            echo ""
+        done
+        echo '}'
+    } > "$BOX/lock"
+    cp "$BOX/lock" "$LOCK"
 }
-END
-    cp "$BOX/lock" "$lock"
-    stub_nvim "$FIRST_NVIM"
+# 引数から、結果のファイルの場所を取り出す
+RESULT_ARG='for a in "$@"; do case "$a" in *integration_result*) r="${a#*\"}"; r="${r%\"*}" ;; esac; done'
+FIRST_NVIM="$RESULT_ARG"'; printf "%s\n" "$@" > "$BOX/nvim.args"
+lazy="$HOME/.local/share/nvim/lazy"; rm -rf "$lazy"; mkdir -p "$lazy"; cp -R "$BOX/plugins/." "$lazy/"; echo ok > "$r"'
+# restore_case NAME pass|fail BODY [EXPECTED]: 取得のあとに BODY を実行する Neovim で、段階 9 を実行する
+restore_case() {
+    rm -f "$WORKDIR/nvim-restored"
+    cp "$BOX/lock" "$LOCK"
+    stub nvim "$FIRST_NVIM; $3"
+    in_run merged stage_9
+    if [ "$2" = pass ]; then passes "$1"; else fails "$1"; fi
+    [ -z "${4:-}" ] || check "理由が出る（$4）" contains "$OUT" "$4"
+}
+rs13() {
+    e_header "RS-13: 段階 9 は、プラグインの取得が完全なことを確かめる"
+    new_box
+    new_lazy_home
+    stub_nvim ""
+    restore_case "すべてあれば成功する" pass ""
+    check "restore_nvim.lua を実行する" grep -q 'restore_nvim.lua' "$BOX/nvim.args"
     in_run merged stage_9
     passes "すべてあれば成功する"
     check "lazy-lock.json の版に合わせる" has_content "$BOX/nvim.args" "--headless
