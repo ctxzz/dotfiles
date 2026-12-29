@@ -6,7 +6,7 @@ trap 'echo Error: $0: stopped; exit 1' ERR INT
 
 # DOTPATHが未設定の場合はスクリプトのパスから推測
 if [ -z "$DOTPATH" ]; then
-    DOTPATH=$(cd "$(dirname "$0")"/../.. && pwd)
+    DOTPATH=$(unset CDPATH; cd "$(dirname "$0")"/../.. && pwd)
     export DOTPATH
 fi
 

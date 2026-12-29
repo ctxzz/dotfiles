@@ -658,7 +658,7 @@ unit22() {
 
 unit23() {
     e_header "X-03: 空白を含む TMPDIR で、隣のディレクトリに触れない"
-    local base name rc=0 before after
+    local base name rc=0 before after outer
     new_tmp_dir; base="$NEW_DIR"
     # tmp と dir は、「tmp dir」が空白で分割されたときに操作されうる名前
     for name in tmp dir "tmp dir.keep"; do
@@ -667,10 +667,15 @@ unit23() {
     done
     mkdir "$base/tmp dir"
     before="$(list_tree "$base")"
+    # あわせて、呼び出し元の Git の変数が別のリポジトリを指していても、使わないことを確かめる
+    new_tmp_dir; outer="$NEW_DIR"
+    echo keep > "$outer/mark"
+    ! has git || fixture_git_in "$outer" init -q
     remember_repo
-    run_self TMPDIR="$base/tmp dir" || rc=$?
+    run_self TMPDIR="$base/tmp dir" GIT_DIR="$outer/.git" GIT_WORK_TREE="$outer" CDPATH="$outer" || rc=$?
     after="$(list_tree "$base")"
     check "終了コード 0" [ "$rc" -eq 0 ]
+    check "Git の変数が指すリポジトリに書かない" [ "$(cd "$outer" && find . -path './.git/*' -prune -o -print | LC_ALL=C sort | tr '\n' ' ')" = ". ./.git ./mark " ]
     check "指定した TMPDIR が使われている" contains "$OUT" "一時 HOME: $base/tmp dir/"
     check "一覧が変わらない" [ "$before" = "$after" ]
     for name in tmp dir "tmp dir.keep"; do

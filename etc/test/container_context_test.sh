@@ -38,6 +38,9 @@ mkdir "$HOME"
 export GIT_CONFIG_GLOBAL="$HOME/gitconfig" GIT_CONFIG_SYSTEM=/dev/null GIT_CONFIG_NOSYSTEM=1
 : > "$GIT_CONFIG_GLOBAL"
 
+# 補助関数とスタブを変える変数も、外から引き継がない。INIT_ARGS は、git init に渡される
+unset INIT_ARGS BUILD_RC KILL_AT
+
 # 準備したものが残っていないことを、このディレクトリの中身で確かめる
 CTX_TMP="$TEST_HOME/context tmp"
 mkdir "$CTX_TMP"
@@ -836,6 +839,21 @@ test-container-full OS=fedora|BASE_IMAGE=fedora:39 RUN_INIT=true MOCK_OS=
 END
 }
 
+rc06() {
+    e_header "RC-06: 呼び出し元の環境変数で、テストの外のファイルや結果を変えない"
+    local outer value
+    # 失敗しても被害が無いよう、使い捨てのディレクトリを指す
+    for value in "INIT_ARGS=--separate-git-dir=" BUILD_RC=9 KILL_AT=archive KILL_AT=build; do
+        new_tmp_dir; outer="$NEW_DIR/outer"; mkdir "$outer"; echo placeholder > "$outer/test-marker"
+        case "$value" in INIT_ARGS=*) value="$value$outer/git" ;; esac
+        RC=0
+        OUT="$(env "$value" bash "$DOTPATH/etc/test/container_context_test.sh" cc01 rc01 2>&1)" || RC=$?
+        check "${value%%=*} が渡されても、成功する" [ "$RC" -eq 0 ]
+        check "${value%%=*}: 外のファイルが変わらず、増えない" \
+            [ "$(ls -A "$NEW_DIR"):$(ls -A "$outer"):$(cat "$outer/test-marker")" = "outer:test-marker:placeholder" ]
+    done
+}
+
 main() {
     local tool name
     for tool in git tar make; do
@@ -850,7 +868,7 @@ main() {
 
     # 引数があれば、その名前の検査だけを実行する
     [ "$#" -gt 0 ] || set -- cc01 cc02 cc03 cc04 cc05 cc06 cc07 cc08 cc09 cc10 cc11 cc12 \
-        cc13 cc14 cc15 cc16 cc17 rc01 rc02 rc03 rc04 rc05
+        cc13 cc14 cc15 cc16 cc17 rc01 rc02 rc03 rc04 rc05 rc06
     for name in "$@"; do
         "$name"
     done

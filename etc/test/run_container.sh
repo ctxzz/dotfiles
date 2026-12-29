@@ -22,7 +22,7 @@
 
 set -eu
 
-DOTPATH="$(cd "$(dirname "$0")"/../.. && pwd)"
+DOTPATH="$(unset CDPATH; cd "$(dirname "$0")"/../.. && pwd)"
 OS=""
 OS_GIVEN="false"
 RUN_INIT="false"
