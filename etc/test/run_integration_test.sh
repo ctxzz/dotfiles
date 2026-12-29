@@ -5,8 +5,9 @@
 # スタブと一時ディレクトリで確かめる。ネットワークは使わない。
 # 設計: docs/design/03c-integration-tests.md 3.4、3.7 〜 3.9 節
 #
-# 関数の多くは、check の引数として呼ばれる。ShellCheck には呼び出しが見えない
-# shellcheck disable=SC2329
+# 関数の多くは、check の引数として呼ばれる。スタブの中身は、展開せずに書く。run.sh を読み込んで
+# 使う変数もある。どれも ShellCheck には使われる場所が見えない
+# shellcheck disable=SC2016,SC2034,SC2329
 
 # -- START sh test
 #
@@ -110,7 +111,6 @@ esac
 END
     chmod 0755 "$stub/podman"
     RC=0
-    # shellcheck disable=SC2016
     OUT="$(PATH="$stub:$PATH" TMPDIR="$ENTRY_TMP" RUN_OUT="${RUN_OUT-$PASSED_LINE}" \
         INFO_RC="${INFO_RC:-}" BUILD_RC="${BUILD_RC:-}" RUN_RC="${RUN_RC:-}" KILL="${KILL:-}" \
         bash -c 'echo "$$" > "$PID_FILE"; exec bash "$@"' _ "$REPO/etc/test/run_integration.sh" ${1+"$@"} 2>&1)" || RC=$?
@@ -293,13 +293,513 @@ in07() {
     check "help に出る" contains "$OUT" "make test-integration"
 }
 
+# --- 統合テストの本体（run.sh）の部品 ------------------------------------------------
+#
+# run.sh は、実行せずに、サブシェルの中で読み込む。場所の変数を一時ディレクトリに替え、
+# make、sudo、mise、zsh、nvim、dpkg-query は、必ずスタブを使う。
+
+RUN="$DOTPATH/etc/test/integration/run.sh"
+BOX=""      # 1 つの場面で使うディレクトリ。home、work、bin を置く
+BIN=""
+WORKDIR=""
+FHOME=""
+
+# new_box: 段階の関数を実行する場所を作る。外に出るコマンドは、呼ばれたら失敗するスタブにしておく
+new_box() {
+    local name
+    new_tmp_dir; BOX="$NEW_DIR"; BIN="$BOX/bin"; WORKDIR="$BOX/work"; FHOME="$BOX/ho me"
+    mkdir -p "$BIN" "$WORKDIR" "$FHOME/.dotfiles" "$FHOME/.local/bin" "$BOX/etc"
+    printf 'ID=ubuntu\nVERSION_ID="24.04"\n' > "$BOX/etc/os-release"
+    for name in make sudo apt-get mise zsh nvim npm curl; do stub "$name" 'echo "unexpected: ${0##*/} $*" >&2; exit 99'; done
+    printf 'zsh:amd64\t5.9\tinstall ok installed\n' > "$BOX/packages"
+    stub dpkg-query 'cat "$BOX/packages"'
+}
+# stub NAME BODY: BIN にスタブを置く。BODY の中では、BOX を使える
+stub() {
+    { printf '#!%s\nBOX=%q\n' "$(command -v bash)" "$BOX"; printf '%s\n' "$2"; } > "$BIN/$1"
+    chmod 0755 "$BIN/$1"
+}
+# in_run CMD...: run.sh を読み込み、場所を BOX の中に替えてから CMD を実行する
+in_run() {
+    RC=0
+    OUT="$(
+        # shellcheck source=etc/test/integration/run.sh
+        . "$RUN"
+        INT_USER="$(id -un)" INT_HOME="$FHOME" INT_REPO="$FHOME/.dotfiles" WORK="$WORKDIR"
+        MARKER="$BOX/marker" OS_RELEASE="$BOX/etc/os-release" SYSTEM_FILES=("$BOX/etc/os-release")
+        POLL=0.05
+        export HOME="$FHOME" PATH="$BIN:$PATH"
+        "$@"
+    )" 2>&1 || RC=$?
+}
+# in_run の OUT には標準エラーを含めたいので、CMD の側で合流させる
+merged() { "$@" 2>&1; }
+passes() { check "$1" [ "$RC" -eq 0 ]; }
+fails() { check "$1" [ "$RC" -ne 0 ]; }
+
+rs01() {
+    e_header "RS-01: コンテナの外では、何も実行しない"
+    local args
+    new_box
+    for name in make sudo python3 mkdir timeout; do stub "$name" 'echo "$0" >> "$BOX/called"; exit 1'; done
+    for args in "" "--stage 1" "--stage 0"; do
+        RC=0
+        # shellcheck disable=SC2086
+        OUT="$(PATH="$BIN:$PATH" bash "$RUN" $args 2>&1)" || RC=$?
+        fails "失敗する（${args:-引数なし}）"
+        check "理由が出る" contains "$OUT" "コンテナの外では実行できません"
+    done
+    check "どのコマンドも呼ばない" is_absent "$BOX/called"
+}
+
+# 段階の結果を、FAIL（失敗する段階の番号）だけで決めるスタブ
+fake_stage() {
+    case " $NO_B " in *" $1 "*) ;; *) [ "$1" -ne 4 ] || : > "$WORK/B.json" ;; esac
+    echo "stage $1 output"
+    echo "stage $1 error" >&2
+    case " $FAIL " in *" $1 "*) return "${FAIL_RC:-1}" ;; esac
+    return 0
+}
+run_with_fake_stages() {
+    stage_process() { fake_stage "$@"; }
+    run_all
+    summarize
+}
+# results: 段階 0 〜 11 の結果を、1 文字ずつ並べる（o 成功、x 失敗、- 未実行）
+results() {
+    local n
+    for n in 0 1 2 3 4 5 6 7 8 9 10 11; do
+        case "$(cat "$WORKDIR/result-$n" 2>/dev/null)" in ok) printf o ;; fail) printf x ;; skip) printf - ;; *) printf '?' ;; esac
+    done
+}
+
+FAIL="" NO_B="" FAIL_RC=""
+rs02() {
+    e_header "RS-02: 失敗と未実行を、成功に数えない"
+    local expected got
+    while IFS='|' read -r FAIL NO_B expected; do
+        new_box
+        in_run merged run_with_fake_stages
+        got="$(results)"
+        check "失敗する段階 [$FAIL] 一覧 B なし [$NO_B]: 結果が $expected（$got）" [ "$got" = "$expected" ]
+        if [ -z "$FAIL$NO_B" ]; then
+            passes "すべて成功なら、終了コード 0"
+            check "成功の行が、最後に出る" [ "$(printf '%s\n' "$OUT" | tail -n 1)" = "$PASSED_LINE" ]
+            check "数が出る" contains "$OUT" "成功 12、失敗 0、未実行 0"
+        else
+            fails "終了コードが 0 でない"
+            check "成功の行が無い" not contains "$OUT" "$PASSED_LINE"
+        fi
+    done <<'END'
+||oooooooooooo
+0||x-----------
+1||ox----------
+2||ooxooooooooo
+3||oooxoooooooo
+4||ooooxooooooo
+4|4|ooooxoooooo-
+|4|ooooooooooo-
+5||oooooxoooooo
+6||ooooooxooooo
+7||ooooooox-ooo
+8||ooooooooxooo
+9||oooooooooxoo
+10||ooooooooooxo
+11||ooooooooooox
+2 3 4 7 9||ooxxxoox-xoo
+END
+    FAIL="7" NO_B=""
+    new_box
+    in_run merged run_with_fake_stages
+    check "未実行の理由が出る" contains "$OUT" "段階 7 が成功していないため"
+    check "失敗した段階の、標準出力の末尾が出る" contains "${OUT##*要約}" "stage 7 output"
+    check "失敗した段階の、標準エラーの末尾が出る" contains "${OUT##*要約}" "stage 7 error"
+    check "成功した段階の出力は、要約に出ない" not contains "${OUT##*要約}" "stage 6 output"
+    check "成功した段階の出力も、途中の表示には出る" contains "$OUT" "stage 6 output"
+    check "標準出力と標準エラーを、別々に保存する" has_content "$WORKDIR/stage-6.out" "stage 6 output"
+    check "標準出力と標準エラーを、別々に保存する" has_content "$WORKDIR/stage-6.err" "stage 6 error"
+    FAIL=""
+}
+
+# 段階 1 の出力を STAGE_OUT、終了コードを STAGE_RC にして、要約まで実行する
+STAGE_OUT="" STAGE_RC=1
+run_with_output() {
+    stage_process() {
+        [ "$1" -eq 1 ] || return 0
+        printf '%s\n' "$STAGE_OUT"
+        return "$STAGE_RC"
+    }
+    run_all
+    summarize
+}
+rs03() {
+    e_header "RS-03: 回数の制限は、明示するメッセージがあるときだけ伝える"
+    new_box
+    STAGE_OUT="API Rate Limit exceeded for 192.0.2.1" STAGE_RC=1
+    in_run merged run_with_output
+    check "rate limit があれば伝える" contains "$OUT" "回数の制限（rate limit）を示すメッセージが、段階 1"
+    fails "失敗のまま扱う"
+    new_box
+    STAGE_OUT="HTTP 403 Forbidden"
+    in_run merged run_with_output
+    check "HTTP 403 だけでは伝えない" not contains "$OUT" "回数の制限"
+    new_box
+    STAGE_OUT="rate limit: 60 remaining" STAGE_RC=0
+    in_run merged run_with_output
+    check "成功した段階では伝えない" not contains "$OUT" "回数の制限"
+}
+
+rs04() {
+    e_header "RS-04: 制限時間を超えたら、失敗にする"
+    new_box
+    local total=0 n
+    in_run eval 'for n in 0 1 2 3 4 5 6 7 8 9 10 11; do stage_limit "$n"; done'
+    for n in $OUT; do total=$((total + n)); done
+    check "12 段階のすべてに制限時間がある" [ "$(printf '%s\n' "$OUT" | grep -c '^[1-9][0-9]*$')" -eq 12 ]
+    check "合計が、CI の制限時間（45 分）に収まる（$total 秒）" [ "$total" -le 2580 ]
+    if ! has timeout; then
+        test_skip "RS-04: 制限時間" "timeout がありません"
+        return 0
+    fi
+    # 段階 1 は終わらず、孫のプロセスも残そうとする
+    printf 'echo "$*"; if [ "$2" = 1 ]; then sleep 30 & sleep 30; fi\n' > "$BOX/self"
+    in_run merged eval 'SELF="$BOX/self"; stage_limit() { echo 1; }; run_all; summarize'
+    fails "全体が失敗する"
+    check "段階 1 が失敗になる" [ "$(results)" = "ox----------" ]
+    check "制限時間によると伝える" contains "$OUT" "制限時間（1 秒）を超えました"
+    check "段階の番号を渡して、自分自身を呼ぶ" contains "$OUT" "--stage 0"
+}
+
+rs05() {
+    e_header "RS-05: 要約は、貼り付けられる大きさにする"
+    new_box
+    {
+        echo "差: 5000 件（追加 5000、削除 0、変更 0）"
+        awk 'BEGIN { for (i = 1; i <= 5000; i++) print "追加 ~/file" i "（file）" }'
+    } > "$WORKDIR/diff-4"
+    awk 'BEGIN { for (i = 1; i <= 5000; i++) printf "line %d \033[31mred\033[0m\r", i; for (i = 0; i < 9000; i++) printf "x"; print "" }' \
+        > "$BOX/long"
+    FAIL="4 5"
+    in_run merged eval 'stage_process() { cat "$BOX/long"; fake_stage "$@"; }; run_all; summarize'
+    FAIL=""
+    local summary="${OUT##*要約}"
+    check "差の総数が出る" contains "$summary" "差: 5000 件"
+    check "差の先頭が出る" contains "$summary" "追加 ~/file1（"
+    check "差の残りは出ない" not contains "$summary" "file4000"
+    check "省いたことを伝える" contains "$summary" "省略"
+    check "要約が 30 KB より小さい（${#summary}）" [ "${#summary}" -lt 30000 ]
+    check "色の制御文字を含まない" not contains "$summary" $'\033'
+}
+
+# 段階 0 の前提をすべて満たす BOX を作る
+good_prerequisites() {
+    new_box
+    stub id 'case "$1" in -u) echo 1000 ;; -un) echo tester ;; esac'
+    stub sudo '[ "$*" = "-n true" ]'
+}
+TOKENS="GITHUB_TOKEN GH_TOKEN GITHUB_API_TOKEN MISE_GITHUB_TOKEN HTTP_PROXY HTTPS_PROXY ALL_PROXY FTP_PROXY NO_PROXY http_proxy https_proxy all_proxy ftp_proxy no_proxy"
+stage0() {
+    local name
+    # テストを動かす環境の値に左右されないよう消してから、EXTRA だけを設定する
+    for name in $TOKENS; do unset "$name"; done
+    INT_USER=tester
+    [ -z "${EXTRA:-}" ] || export "$EXTRA=${EXTRA_VALUE-dummy-value}"
+    stage_0
+}
+rs06() {
+    e_header "RS-06: 段階 0 が、前提の不足を見つける"
+    local EXTRA="" EXTRA_VALUE="dummy-value" name
+    good_prerequisites
+    in_run merged stage0
+    passes "前提がそろっていれば成功する"
+    for name in $TOKENS; do
+        EXTRA="$name"
+        in_run merged stage0
+        fails "$name があれば失敗する"
+        check "名前が出る" contains "$OUT" "$name"
+        check "値が出ない" not contains "$OUT" "dummy-value"
+    done
+    EXTRA=HTTPS_PROXY EXTRA_VALUE=""
+    in_run merged stage0
+    fails "空の値でも、設定されていれば失敗する"
+    EXTRA=""
+    stub id 'case "$1" in -u) echo 0 ;; -un) echo tester ;; esac'
+    in_run merged stage0
+    fails "root なら失敗する"
+    stub id 'case "$1" in -u) echo 1000 ;; -un) echo other ;; esac'
+    in_run merged stage0
+    fails "別の利用者なら失敗する"
+    good_prerequisites
+    stub sudo 'exit 1'
+    in_run merged stage0
+    fails "sudo が使えなければ失敗する"
+    good_prerequisites
+    printf 'ID=ubuntu\nVERSION_ID="22.04"\n' > "$BOX/etc/os-release"
+    in_run merged stage0
+    fails "Ubuntu 24.04 でなければ失敗する"
+    good_prerequisites
+    in_run merged eval 'HOME=/; stage0'
+    fails "HOME が違えば失敗する"
+    good_prerequisites
+    rmdir "$FHOME/.dotfiles"
+    in_run merged stage0
+    fails "リポジトリが無ければ失敗する"
+    if [ "$(id -u)" -eq 0 ]; then
+        good_prerequisites
+        : > "$FHOME/.dotfiles/file"
+        chown 12345 "$FHOME/.dotfiles/file"
+        in_run merged stage0
+        fails "リポジトリの中に、所有者の違うものがあれば失敗する"
+    else
+        test_skip "RS-06: 所有者の違うファイル" "root でないため、所有者を変えられません"
+    fi
+}
+
+rs07() {
+    e_header "RS-07: 段階 1 と 3 は、同じ環境で make deploy と make init を実行する"
+    new_box
+    stub make 'echo "$PWD: make $*" >> "$BOX/made"; env | grep -v "^_=" | sort > "$BOX/env.$(($(wc -l < "$BOX/made")))"'
+    in_run merged stage_1
+    passes "段階 1 が成功する"
+    in_run merged stage_3
+    passes "段階 3 が成功する"
+    check "リポジトリの中で、deploy と init を 2 回ずつ呼ぶ" has_content "$BOX/made" "$FHOME/.dotfiles: make deploy
+$FHOME/.dotfiles: make init
+$FHOME/.dotfiles: make deploy
+$FHOME/.dotfiles: make init"
+    check "環境変数が、1 回目と 2 回目で同じ" cmp -s "$BOX/env.2" "$BOX/env.4"
+    check "PATH に ~/.local/bin を足さない" not grep -q "^PATH=.*$FHOME/.local/bin" "$BOX/env.2"
+    local target
+    for target in deploy init; do
+        stub make "echo \"\$*\" >> \"\$BOX/last\"; [ \"\$1\" != $target ]"
+        rm -f "$BOX/last"
+        in_run merged stage_1
+        fails "make $target の失敗で、段階が失敗する"
+        [ "$target" != deploy ] || check "deploy が失敗したら、init を呼ばない" has_content "$BOX/last" deploy
+    done
+}
+
+rs08() {
+    e_header "RS-08: 状態の一覧の段階（2、4、11）"
+    test_require python3 "RS-08: 状態の一覧の段階" || return 0
+    new_box
+    echo lock > "$FHOME/.dotfiles/lazy-lock.json"
+    echo x > "$FHOME/conf"
+    in_run merged stage_2
+    passes "段階 2 が成功する"
+    in_run merged stage_4
+    fails "段階 3 が成功していなければ、差が無くても段階 4 は失敗する"
+    check "診断のための一覧 B は作る" is_real_file "$WORKDIR/B.json"
+    echo ok > "$WORKDIR/result-3"
+    in_run merged stage_4
+    passes "差が無ければ、段階 4 が成功する"
+    echo line >> "$FHOME/conf"
+    in_run merged stage_4
+    fails "HOME のファイルに 1 行増えたら、段階 4 が失敗する"
+    check "差の内容が出る" contains "$OUT" "変更 ~/conf"
+    check "差が、要約のために保存される" grep -qF "変更 ~/conf" "$WORKDIR/diff-4"
+    in_run merged stage_11
+    passes "リポジトリが B と同じなら、段階 11 が成功する"
+    echo changed > "$FHOME/.dotfiles/lazy-lock.json"
+    in_run merged stage_11
+    fails "リポジトリが変わったら、段階 11 が失敗する"
+    check "差の内容が出る" contains "$OUT" "リポジトリ/lazy-lock.json"
+    rm "$WORKDIR/A.json" "$WORKDIR/B.json"
+    in_run merged stage_4
+    fails "一覧 A が無ければ、段階 4 が失敗する"
+    check "診断のための一覧 B は作る" is_real_file "$WORKDIR/B.json"
+    : > "$BOX/packages"
+    in_run merged stage_2
+    fails "一覧を作れなければ、段階 2 が失敗する"
+    in_run merged stage_4
+    fails "一覧を作れなければ、段階 4 が失敗する"
+    check "一覧 B を残さない" is_absent "$WORKDIR/B.json"
+    in_run merged stage_11
+    fails "一覧を作れなければ、段階 11 が失敗する"
+}
+
+rs09() {
+    e_header "RS-09: 段階 5 は、設定にあるツールがすべて導入されていることを確かめる"
+    new_box
+    local repo="$FHOME/.dotfiles"
+    mkdir -p "$repo/.config/mise" "$repo/etc/init/linux"
+    cp -R "$DOTPATH/etc/lib" "$repo/etc/lib"
+    cp "$DOTPATH/.config/mise/config.toml" "$repo/.config/mise/"
+    cp "$DOTPATH/etc/init/linux/mise-tools.toml" "$repo/etc/init/linux/"
+    rm "$BIN/mise"
+    stub mise '[ "$1" = where ] || exit 1; echo "$2" >> "$BOX/asked"; [ "$2" != "$(cat "$BOX/missing" 2>/dev/null)" ]'
+    mv "$BIN/mise" "$FHOME/.local/bin/mise"
+    in_run merged stage_5
+    passes "すべて導入済みなら成功する（mise は ~/.local/bin にある）"
+    local count
+    count="$(grep -c . "$BOX/asked")"
+    check "2 つの設定の、すべてのツールを確かめる（$count 件）" [ "$count" -eq "$(. "$DOTPATH/etc/lib/mise.sh"; mise_config_tools "$DOTPATH/.config/mise/config.toml" "$DOTPATH/etc/init/linux/mise-tools.toml" | grep -c .)" ]
+    check "件数が出る" contains "$OUT" "$count 件"
+    check "neovim と go を含む" [ "$(grep -cxE 'neovim|go' "$BOX/asked")" -eq 2 ]
+    echo eza > "$BOX/missing"
+    echo "HTTP 403 API rate limit exceeded" > "$WORKDIR/stage-1.err"
+    in_run merged stage_5
+    fails "1 件でも不足があれば失敗する"
+    check "不足しているツールの名前が出る" contains "$OUT" "eza"
+    check "導入したときの、回数の制限のメッセージが出る" contains "$OUT" "API rate limit exceeded"
+    rm "$BOX/missing"
+    : > "$repo/.config/mise/config.toml"
+    in_run merged stage_5
+    fails "片方の設定からツールを読めなければ失敗する"
+}
+
+# plugin_dirs: zsh のスタブの中で、設定にあるプラグインのディレクトリを作る
+FIRST_ZSH='env > "$BOX/zsh.env"; printf "%s\n" "$@" > "$BOX/zsh.args"
+data="$HOME/.local/share/zinit"; mkdir -p "$data/zinit.git"; : > "$data/zinit.git/zinit.zsh"
+sed -n "s/^zinit light \"\(.*\)\"/\1/p" "$HOME/.dotfiles/.zsh/60_zinit.zsh" | while read -r p; do mkdir -p "$data/plugins/${p%%/*}---${p#*/}"; done
+echo "cloning" >&2'
+rs10() {
+    e_header "RS-10: 段階 6 は、zinit の取得が完全なことを確かめる"
+    new_box
+    mkdir -p "$FHOME/.dotfiles/etc/doctor" "$FHOME/.dotfiles/.zsh"
+    cp -R "$DOTPATH/etc/doctor/checks" "$FHOME/.dotfiles/etc/doctor/checks"
+    cp "$DOTPATH/.zsh/60_zinit.zsh" "$FHOME/.dotfiles/.zsh/"
+    stub zsh "$FIRST_ZSH"
+    in_run merged stage_6
+    passes "すべてあれば成功する（標準エラーに出力があってもよい）"
+    check "対話シェルとして起動する" grep -qx -- '-i' "$BOX/zsh.args"
+    check "PATH に、mise のディレクトリを足さない" not grep -qF "$FHOME/.local" "$BOX/zsh.env"
+    check "渡す環境変数は、決めたものだけ" [ "$(sed 's/=.*//' "$BOX/zsh.env" | grep -vxE 'PWD|SHLVL|_|OLDPWD' | LC_ALL=C sort | tr '\n' ' ')" = "HOME LANG PATH TERM USER " ]
+    stub zsh "$FIRST_ZSH; rmdir \"\$data/plugins/sindresorhus---pure\""
+    in_run merged eval 'rm -r "$HOME/.local/share/zinit"; stage_6'
+    fails "プラグインが 1 件足りなければ失敗する"
+    check "足りないものの名前が出る" contains "$OUT" "sindresorhus/pure"
+    stub zsh "$FIRST_ZSH; rm \"\$data/zinit.git/zinit.zsh\""
+    in_run merged stage_6
+    fails "zinit の本体が無ければ失敗する"
+    stub zsh "$FIRST_ZSH; exit 3"
+    in_run merged stage_6
+    fails "zsh の終了コードが 0 でなければ失敗する"
+    stub zsh "$FIRST_ZSH"
+    : > "$FHOME/.dotfiles/.zsh/60_zinit.zsh"
+    in_run merged stage_6
+    fails "プラグインの一覧を読めなければ失敗する"
+}
+
+# judge NAME pass|fail STAGE BODY: zsh のスタブを BODY にして、段階の成否を確かめる
+judge() {
+    stub zsh "$4"
+    in_run merged "stage_$3"
+    if [ "$2" = pass ]; then passes "$1"; else fails "$1"; fi
+}
+rs11() {
+    e_header "RS-11: 段階 7 は、終了コード、標準エラー、目印のすべてで判定する"
+    new_box
+    local mark
+    mark="$(. "$RUN"; printf '%s' "$ZSH_MARK")"
+    check "目印が決まっている" [ -n "$mark" ]
+    judge "すべて満たせば成功する" pass 7 "echo '$mark'"
+    judge "標準エラーに 1 バイトでもあれば失敗する" fail 7 "echo '$mark'; printf x >&2"
+    check "標準エラーの内容が出る" contains "$OUT" "x"
+    judge "標準エラーが改行だけでも失敗する" fail 7 "echo '$mark'; echo >&2"
+    judge "目印が無ければ失敗する" fail 7 "echo other"
+    judge "終了コードが 0 でなければ失敗する" fail 7 "echo '$mark'; exit 1"
+
+    e_header "RS-12: 段階 8 は、make doctor が最後まで実行されたことを確かめる"
+    # zsh の代わりに bash で実行する。print は、同じ引数で動く関数にする
+    local shell='print() { shift 2; echo "$*"; }; [ "$1 $2" = "-i -c" ] || exit 9; eval "$3"'
+    stub make 'echo "made: $*"'
+    judge "成功すれば成功する" pass 8 "$shell"
+    check "リポジトリの doctor を呼ぶ" contains "$OUT" "made: -C $FHOME/.dotfiles doctor"
+    stub make 'exit 2'
+    judge "make doctor の失敗で失敗する" fail 8 "$shell"
+    judge "zsh が何もせずに 0 で終わったら失敗する" fail 8 'exit 0'
+    stub make 'echo made'
+    judge "zsh が、実行のあとの目印の前に終わったら失敗する" fail 8 'echo "doctor-begin"; make; exit 0'
+}
+
+# nvim を呼ぶ mise のスタブ。~/.local/bin に置く
+stub_nvim() {
+    stub mise '[ "$1 $2 $3" = "exec -- nvim" ] || exit 98; shift 3; exec "$BOX/bin/nvim" "$@"'
+    mv "$BIN/mise" "$FHOME/.local/bin/mise"
+    stub nvim "$1"
+}
+FIRST_NVIM='printf "%s\n" "$@" > "$BOX/nvim.args"
+lazy="$HOME/.local/share/nvim/lazy"; mkdir -p "$lazy/lazy.nvim/lua/lazy" "$lazy/one.nvim" "$lazy/two"; : > "$lazy/lazy.nvim/lua/lazy/init.lua"'
+rs13() {
+    e_header "RS-13: 段階 9 は、プラグインの取得が完全なことを確かめる"
+    new_box
+    local lock="$FHOME/.dotfiles/nvim/lazy-lock.json"
+    mkdir -p "$FHOME/.dotfiles/etc/doctor" "$FHOME/.dotfiles/nvim"
+    cp -R "$DOTPATH/etc/lib" "$FHOME/.dotfiles/etc/lib"
+    cp -R "$DOTPATH/etc/doctor/checks" "$FHOME/.dotfiles/etc/doctor/checks"
+    cat > "$BOX/lock" <<'END'
+{
+  "lazy.nvim": { "branch": "main", "commit": "1" },
+  "one.nvim": { "branch": "main", "commit": "2" },
+  "two": { "branch": "main", "commit": "3" }
+}
+END
+    cp "$BOX/lock" "$lock"
+    stub_nvim "$FIRST_NVIM"
+    in_run merged stage_9
+    passes "すべてあれば成功する"
+    check "lazy-lock.json の版に合わせる" has_content "$BOX/nvim.args" "--headless
++Lazy! restore
++qa"
+    stub nvim "$FIRST_NVIM; rmdir \"\$lazy/two\"; echo '{}' > \"\$HOME/.dotfiles/nvim/lazy-lock.json\""
+    in_run merged eval 'rm -r "$HOME/.local/share/nvim"; stage_9'
+    fails "足りないプラグインが、起動のあとに一覧から消えても失敗する"
+    check "足りないものの名前が出る" contains "$OUT" "two"
+    cp "$BOX/lock" "$lock"
+    stub nvim "$FIRST_NVIM; : > \"\$lazy/one.nvim.cloning\""
+    in_run merged stage_9
+    fails ".cloning が残っていれば失敗する"
+    stub nvim "$FIRST_NVIM; rm -f \"\$lazy/one.nvim.cloning\" \"\$lazy/lazy.nvim/lua/lazy/init.lua\""
+    in_run merged stage_9
+    fails "lazy.nvim の本体が無ければ失敗する"
+    stub nvim "$FIRST_NVIM; exit 1"
+    in_run merged stage_9
+    fails "終了コードが 0 でなければ失敗する"
+    stub nvim "$FIRST_NVIM"
+    echo '{}' > "$lock"
+    in_run merged stage_9
+    fails "一覧が空なら失敗する"
+
+    e_header "RS-14: 段階 10 は、確認が最後まで実行されたことを確かめる"
+    new_box
+    # 引数から、結果のファイルの場所を取り出す
+    local result='for a in "$@"; do case "$a" in *integration_result*) r="${a#*\"}"; r="${r%\"*}" ;; esac; done'
+    stub_nvim "$result; echo ok > \"\$r\""
+    in_run merged stage_10
+    passes "結果のファイルができれば成功する"
+    in_run merged stage_10
+    fails "結果のファイルが、起動の前からあれば失敗する"
+    rm "$WORKDIR/nvim-result"
+    stub nvim 'exit 0'
+    in_run merged stage_10
+    fails "0 で終わっても、結果のファイルが無ければ失敗する"
+    stub nvim "$result; echo ok > \"\$r\"; exit 1"
+    in_run merged stage_10
+    fails "結果のファイルがあっても、終了コードが 0 でなければ失敗する"
+}
+
+rs15() {
+    e_header "RS-15: コンテナの定義に、先に入れてはいけないものが無い"
+    local file="$DOTPATH/etc/test/integration/Containerfile" text name
+    text="$(sed 's/#.*//' "$file")"
+    for name in zsh jq tmux build-essential nvim neovim mise gcc; do
+        check "$name を入れない" not grep -qw "$name" <<< "$text"
+    done
+    check "ビルドの中で make を実行しない" not grep -qE '(&&|RUN|;) *make ' <<< "$text"
+    check "Ubuntu 24.04 を使う" grep -qE '^FROM .*ubuntu:24\.04$' <<< "$text"
+    check "一般ユーザーで実行する" [ "$(sed -n 's/^USER //p' <<< "$text")" = tester ]
+    check "UID を固定しない" not grep -qE 'useradd.* (-u|--uid)' <<< "$text"
+}
+
 main() {
     local tool name
     for tool in git tar make; do
         test_require "$tool" "run_integration_test.sh 全体" || return 0
     done
     # 引数があれば、その名前の検査だけを実行する
-    [ "$#" -gt 0 ] || set -- in01 in02 in03 in04 in05 in06 in07
+    [ "$#" -gt 0 ] || set -- in01 in02 in03 in04 in05 in06 in07 \
+        rs01 rs02 rs03 rs04 rs05 rs06 rs07 rs08 rs09 rs10 rs11 rs13 rs15
     for name in "$@"; do
         "$name"
     done

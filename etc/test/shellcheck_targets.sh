@@ -17,6 +17,7 @@ list_shellcheck_targets() {
         "$DOTPATH"/etc/test/osx/*.sh \
         "$DOTPATH"/etc/test/linux/*.sh \
         "$DOTPATH"/etc/test/win/*.sh \
+        "$DOTPATH"/etc/test/integration/*.sh \
         "$DOTPATH"/claude/hooks/*.sh \
         "$DOTPATH"/bin/*
     do
