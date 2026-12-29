@@ -247,7 +247,10 @@ zsh -lc 'env | grep "^FPATH="'
   - It does not pass host environment variables to the container, including
     `GITHUB_TOKEN` and proxy settings, so it does not work where a proxy is required.
     Without a token, GitHub's rate limit can make it fail; it reports that and does not retry.
-  - Expect tens of minutes. Each step has a time limit (43 minutes in total, plus the image build).
+  - The first run took about 2.5 minutes after the image build (Apple Silicon Mac). Each step
+    has a time limit (43 minutes in total, plus the image build).
+  - It never prints the contents of files in the container's home directory. If a tracked file of
+    this repository changes during the run, it prints a diff (except `.gitconfig` and `claude/ai.env`).
   - The full output is saved to a file on the host. On failure, a short summary to paste
     into a report is printed at the end.
   - CI runs it weekly and on demand (`.github/workflows/integration.yml`), not on pull requests.
