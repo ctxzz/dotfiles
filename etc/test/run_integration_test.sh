@@ -872,11 +872,12 @@ pty() {
 }
 # gone FILE: FILE に書いた番号のプロセスが、少し待てば、すべて無くなる
 gone() {
-    local i pid alive
+    local i pid pids alive
     [ -s "$1" ] || return 1
+    read -r pids < "$1"
     for i in 1 2 3 4 5 6 7 8 9 10; do
         alive=0
-        for pid in $(cat "$1"); do ! kill -0 "$pid" 2>/dev/null || alive=1; done
+        for pid in $pids; do ! kill -0 "$pid" 2>/dev/null || alive=1; done
         [ "$alive" -eq 1 ] || return 0
         sleep 0.5
     done
