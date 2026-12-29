@@ -166,6 +166,16 @@ teardown() {
     TMP=""
 }
 
+# remove_link PATH: 一時 HOME のリンクを消す。消えていなければ失敗を記録して 1 を返す。
+# リンクが残ったまま同じパスに書くと、リンク先のリポジトリのファイルを上書きしてしまう
+remove_link() {
+    if rm "$1" && is_absent "$1"; then
+        return 0
+    fi
+    ng "リンクを消せないため、この検査を中止します: $1"
+    return 1
+}
+
 # run_doctor [VAR=VALUE...] [-- OPTIONS...]
 # 環境変数を引き継がずに doctor を実行し、出力を OUT、終了コードを RC に入れる
 run_doctor() {
@@ -255,7 +265,7 @@ unit3() {
 unit4() {
     e_header "T-04: リンクではない実ファイル"
     setup_deployed
-    rm "$T_HOME/.gitconfig"
+    remove_link "$T_HOME/.gitconfig" || { teardown; return 0; }
     printf '[user]\n\tname = x\n' > "$T_HOME/.gitconfig"
     run_doctor
     expect_rc 1 "実ファイル"
@@ -294,12 +304,17 @@ unit6() {
     fi
     for state in setup_deployed setup; do
         "$state"
-        before="$(snapshot "$with_repo")" || ng "${target}の状態を調べられない（${state}、実行前）"
+        if ! before="$(snapshot "$with_repo")"; then
+            ng "${target}の状態を調べられない（${state}、実行前）"
+            teardown
+            continue
+        fi
         for opt in "" --verbose --quiet; do
             run_doctor -- ${opt:+"$opt"}
         done
-        after="$(snapshot "$with_repo")" || ng "${target}の状態を調べられない（${state}、実行後）"
-        if [ "$before" = "$after" ]; then
+        if ! after="$(snapshot "$with_repo")"; then
+            ng "${target}の状態を調べられない（${state}、実行後）"
+        elif [ "$before" = "$after" ]; then
             ok "${target}が変化しない（${state}）"
         else
             ng "${target}が変化した（${state}）"
@@ -478,7 +493,7 @@ unit14() {
 unit15() {
     e_header "T-15: 不正な settings.json"
     setup_deployed
-    rm "$T_HOME/.claude/settings.json"
+    remove_link "$T_HOME/.claude/settings.json" || { teardown; return 0; }
     echo '{ "a": 1, ' > "$T_HOME/.claude/settings.json"
     # doctor は jq か python3 のどちらかで検査する
     if has jq || test_require python3 "T-15 不正な JSON の検出（jq か python3 が必要）"; then
@@ -908,7 +923,7 @@ unit33() {
 unit34() {
     e_header "T-34: file の conflict がある場合の集計行"
     setup_deployed
-    rm "$T_HOME/.gitconfig"
+    remove_link "$T_HOME/.gitconfig" || { teardown; return 0; }
     printf '[user]\n\tname = x\n' > "$T_HOME/.gitconfig"
     run_doctor
     expect_rc 1 "file の conflict"
@@ -1169,7 +1184,121 @@ unit44() {
     teardown
 }
 
+# setup_nested: 使い捨てのリポジトリ $TMP/repo を作り、その doctor_test.sh を実行できるようにする。
+# $TMP/fake は PATH の先頭に置くスタブ、$TMP/work は実行時の TMPDIR
+setup_nested() {
+    TMP="$(make_test_home)" || exit 1
+    mkdir "$TMP/fake" "$TMP/work"
+    if ! make_fixture "$TMP/repo" || ! mkdir "$TMP/repo/etc/test" \
+        || ! cp -R "$DOTPATH/etc/doctor" "$TMP/repo/etc/doctor" \
+        || ! cp "$DOTPATH/etc/test/doctor_test.sh" "$DOTPATH/etc/test/test_lib.sh" \
+            "$DOTPATH/etc/test/deploy_helpers.sh" "$TMP/repo/etc/test/"; then
+        ng "使い捨てのリポジトリを作れません"
+        return 1
+    fi
+}
+
+# run_nested UNIT: 使い捨てのリポジトリの doctor_test.sh で UNIT だけを実行し、
+# 色を除いた出力を OUT、終了コードを RC に入れる
+run_nested() {
+    local esc=$'\033'
+    RC=0
+    OUT="$(env -u TEST_SKIP_LOG DOTPATH="$TMP/repo" PATH="$TMP/fake:$PATH" TMPDIR="$TMP/work" \
+        "$BASH" "$TMP/repo/etc/test/doctor_test.sh" "$1" 2>&1)" || RC=$?
+    OUT="$(printf '%s\n' "$OUT" | sed "s/${esc}\[[0-9;]*m//g")"
+    if [ -z "$(ls -A "$TMP/work")" ]; then
+        ok "$1: 一時ディレクトリを残さない"
+    else
+        ng "$1: 一時ディレクトリが残った"
+    fi
+}
+
+unit45() {
+    e_header "T-40: リンクを消せないとき、リンク先のリポジトリに書き込まない"
+    local item name path want mode desc
+    setup_nested || { teardown; return 0; }
+    # リンクの削除だけを失敗させる rm。silent があれば、消さずに成功を返す
+    cat > "$TMP/fake/rm" <<'STUB'
+#!/bin/bash
+for arg in "$@"; do
+    case "$arg" in
+        */home/.gitconfig|*/home/.claude/settings.json)
+            [ ! -e "${0%/*}/silent" ] || exit 0
+            echo "rm: スタブによる失敗" >&2
+            exit 1
+            ;;
+    esac
+done
+PATH="${PATH#*:}"
+exec rm "$@"
+STUB
+    chmod +x "$TMP/fake/rm"
+    for mode in "rm が失敗" "rm は成功を返すがリンクが残る"; do
+        for item in unit4:T-04:.gitconfig unit15:T-15:claude/settings.json unit34:T-34:.gitconfig; do
+            name="${item%%:*}"
+            path="$TMP/repo/${item##*:}"
+            desc="${item#*:}"
+            desc="${desc%%:*}、$mode"
+            want="keep $desc"
+            echo "$want" > "$path"
+            run_nested "$name"
+            expect_rc 1 "$desc"
+            expect_out "✗ リンクを消せない" "$desc: 失敗として記録する"
+            if has_content "$path" "$want"; then
+                ok "$desc: リポジトリの ${item##*:} が変わらない"
+            else
+                ng "$desc: リポジトリの ${item##*:} が変わった"
+            fi
+        done
+        : > "$TMP/fake/silent"
+    done
+    teardown
+}
+
+unit46() {
+    e_header "T-41: 状態を調べられないとき、T-06 は成功を表示しない"
+    setup_nested || { teardown; return 0; }
+    mkdir "$TMP/repo/.git"
+    # T-06 が呼ぶ git status を、from 回目から失敗させる（doctor は GIT_OPTIONAL_LOCKS=0 で呼ぶ）
+    cat > "$TMP/fake/git" <<'STUB'
+#!/bin/bash
+dir="${0%/*}"
+case "${GIT_OPTIONAL_LOCKS:-} $*" in
+    " "*" status --porcelain") ;;
+    *) exit 0 ;;
+esac
+echo call >> "$dir/calls"
+[ "$(grep -c . "$dir/calls")" -lt "$(cat "$dir/from")" ] || exit 1
+STUB
+    chmod +x "$TMP/fake/git"
+
+    echo 99 > "$TMP/fake/from"
+    run_nested unit6
+    expect_rc 0 "調べられる"
+    expect_count 2 "✓ HOME とリポジトリが変化しない" "調べられる: 2 つの状態を比べて成功する"
+
+    echo 1 > "$TMP/fake/from"
+    run_nested unit6
+    expect_rc 1 "実行前に失敗"
+    expect_count 2 "✗ .*状態を調べられない.*実行前" "実行前に失敗: 2 つの状態で失敗を記録する"
+    reject_out "✓ .*変化しない" "実行前に失敗: 成功を表示しない"
+
+    : > "$TMP/fake/calls"
+    echo 2 > "$TMP/fake/from"
+    run_nested unit6
+    expect_rc 1 "実行後に失敗"
+    expect_count 1 "✗ .*状態を調べられない（setup_deployed、実行後）" "実行後に失敗: 失敗を記録する"
+    reject_out "✓ .*変化しない" "実行後に失敗: 成功を表示しない"
+    teardown
+}
+
+# main [UNIT...]: 引数があれば、その検査だけを実行する（T-40、T-41 が使う）
 main() {
+    local name
+    if [ "$#" -gt 0 ]; then
+        for name in "$@"; do "$name"; done
+        return 0
+    fi
     unit1
     unit2
     unit3
@@ -1214,6 +1343,8 @@ main() {
     unit42
     unit43
     unit44
+    unit45
+    unit46
 
     if [ "$ERR" -eq 0 ]; then
         e_success "すべての doctor テストが成功しました"
@@ -1222,5 +1353,5 @@ main() {
     fi
 }
 
-main
+main "$@"
 exit "$ERR"
