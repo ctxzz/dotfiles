@@ -745,7 +745,8 @@ repo_change() {
 unit37() {
     e_header "T-13: 「リポジトリが変わらない」の検査が、変化と調べられないことを見落とさない"
     local label command outer
-    setup_fixture
+    # .git が無いときは、ファイルごとに調べる。何度も調べるので、小さなディレクトリで確かめる
+    new_tmp_dir; FIXTURE="$NEW_DIR"
     mkdir -p "$FIXTURE/dir/deep"
     echo one > "$FIXTURE/dir/deep/file"
     ln -s file "$FIXTURE/dir/deep/link"
@@ -1770,7 +1771,6 @@ main() {
     unit34
     unit35
     unit36
-    unit37
     dh01
     dh02
     dh03
@@ -1782,8 +1782,10 @@ main() {
     dh10
     dh11
 
-    # 自分自身を実行するテストは、入れ子の実行では行わない
+    # 自分自身を実行するテストと、1 度で足りるテストは、入れ子の実行では行わない
     if [ -z "${DEPLOY_TEST_NESTED:-}" ]; then
+        # 検査の部品のテスト。繰り返しても確かめることは増えず、時間がかかる
+        unit37
         unit11
         unit12
         unit23
