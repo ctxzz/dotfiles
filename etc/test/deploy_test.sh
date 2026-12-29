@@ -658,7 +658,7 @@ unit22() {
 
 unit23() {
     e_header "X-03: 空白を含む TMPDIR で、隣のディレクトリに触れない"
-    local base name rc=0 before after outer
+    local base name rc=0 before after outer outer_before
     new_tmp_dir; base="$NEW_DIR"
     # tmp と dir は、「tmp dir」が空白で分割されたときに操作されうる名前
     for name in tmp dir "tmp dir.keep"; do
@@ -670,12 +670,16 @@ unit23() {
     # あわせて、呼び出し元の Git の変数が別のリポジトリを指していても、使わないことを確かめる
     new_tmp_dir; outer="$NEW_DIR"
     echo keep > "$outer/mark"
-    ! has git || fixture_git_in "$outer" init -q
+    if test_require git "X-03: 別のリポジトリを指す Git の変数"; then
+        fixture_git_in "$outer" init -q
+    fi
+    outer_before="$(list_tree "$outer")"
     remember_repo
     run_self TMPDIR="$base/tmp dir" GIT_DIR="$outer/.git" GIT_WORK_TREE="$outer" CDPATH="$outer" || rc=$?
     after="$(list_tree "$base")"
     check "終了コード 0" [ "$rc" -eq 0 ]
-    check "Git の変数が指すリポジトリに書かない" [ "$(cd "$outer" && find . -path './.git/*' -prune -o -print | LC_ALL=C sort | tr '\n' ' ')" = ". ./.git ./mark " ]
+    check "Git の変数が指す場所の一覧が変わらない" [ "$(list_tree "$outer")" = "$outer_before" ]
+    check "Git の変数が指す場所の目印が変わらない" has_content "$outer/mark" keep
     check "指定した TMPDIR が使われている" contains "$OUT" "一時 HOME: $base/tmp dir/"
     check "一覧が変わらない" [ "$before" = "$after" ]
     for name in tmp dir "tmp dir.keep"; do
@@ -724,7 +728,9 @@ tree_state() {
             mode="$(LC_ALL=C ls -ld "$path")" || exit 1
             value=-
             if [ -L "$path" ]; then
-                value="$(readlink "$path")" || exit 1
+                # コマンド置換で末尾の改行が消えないよう、x を付けてから外す（container_context.sh と同じ）
+                value="$(readlink -n "$path" && printf x)" || exit 1
+                value="${value%x}"
             elif [ -f "$path" ]; then
                 value="$(cksum < "$path")" || exit 1
             fi
@@ -749,6 +755,8 @@ unit37() {
     new_tmp_dir; FIXTURE="$NEW_DIR"
     mkdir -p "$FIXTURE/dir/deep"
     echo one > "$FIXTURE/dir/deep/file"
+    # 権限を変える検査が umask に左右されないよう、変える前の権限を決めておく
+    chmod 0644 "$FIXTURE/dir/deep/file"
     ln -s file "$FIXTURE/dir/deep/link"
     echo x > "$FIXTURE/dir/deep/"$'new\nline'
     # 行の順に、前の変更が残った状態で試す
@@ -760,8 +768,9 @@ unit37() {
 大きさが同じ内容の変化|echo two > dir/deep/file
 モードの変化|chmod 0700 dir/deep/file
 リンク先の変化|rm dir/deep/link; ln -s other dir/deep/link
-ファイルから、同じ場所のリンクへの変化|rm dir/deep/link; echo x > dir/deep/link
-空のディレクトリの追加|mkdir dir/deep/empty
+リンク先の末尾の改行だけの変化|rm dir/deep/link; ln -s $'other\n' dir/deep/link
+リンクから、同じ場所のファイルへの変化|rm dir/deep/link; echo x > dir/deep/link
+空のディレクトリの追加|mkdir -m 0755 dir/deep/empty
 ディレクトリのモードの変化|chmod 0700 dir/deep/empty
 END
     repo_change ".git が無い、改行を含む名前の内容の変化" 'echo y > dir/deep/$'"'new\\nline'"
