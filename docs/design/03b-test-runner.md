@@ -300,9 +300,10 @@ PR #85 では、`run_integration_test.sh` のスタブが、環境変数 `STORE`
 | `BUILD_RC`、`KILL_AT` | `container_context_test.sh` | podman と git のスタブの動作が変わり、テストが失敗する | 先頭で消す |
 | `OUT` | `run_integration_test.sh` | 環境にあった変数は、代入しても環境に残る。大きな出力を代入したあと、ほかのコマンドを起動できず、テストが途中で止まる | 先頭で消す |
 | `GIT_DIR` などの `GIT_*` | `deploy_test.sh`、`doctor_test.sh`、`init_static_test.sh` | 別のリポジトリを調べる。Git の hook から `make test` を実行すると設定されている | `test_lib.sh` を読み込んだ時点で、すべて消す |
+| `.zshenv`、`ZDOTDIR` | `ob_test.sh`、`mosh_test.sh`、`run_integration_test.sh` | `zsh -c` も利用者の `.zshenv` を読む。`OBSIDIAN_VAULT` を設定していると、`ob_test.sh` が本物の Vault にノートを作る。`ZDOTDIR` があると、`HOME` を替えても利用者の設定を読む | `ob_test.sh` と `mosh_test.sh` は `zsh -f` で実行し、`ob_test.sh` は `HOME` も替える。`ZDOTDIR` は `test_lib.sh` で消す |
 | `CDPATH` | `test.sh`、`run_container.sh`、`run_integration.sh`、`mosh_test.sh`、`ob_test.sh`、`zsh_fpath_test.sh`、`integration/run.sh`、`mock/setup_mocks.sh` | 相対パスで起動すると、別の場所を自分の場所とみなす | `cd` の前に消す。`test_lib.sh` でも消す |
 
-回帰テストは、`container_context_test.sh` の RC-06、`run_integration_test.sh` の IN-10、`runner_test.sh` の N-16、`deploy_test.sh` の X-03 である。
+回帰テストは、`container_context_test.sh` の RC-06、`run_integration_test.sh` の IN-10、`runner_test.sh` の N-16、`deploy_test.sh` の X-03、`ob_test.sh` の `unit8`、`mosh_test.sh` の `unit4` である。
 
 **意図して受け取るもの**
 
@@ -347,7 +348,7 @@ PR #85 では、`run_integration_test.sh` のスタブが、環境変数 `STORE`
 | N-13 | `DOTFILES_TEST_DEPTH=2` でランナーを起動 | 終了コード 1。テストファイルは実行されない（目印で確かめる） |
 | N-14 | `TEST_SKIP_LOG` を書き込めないパスにして、`test_skip` を呼ぶファイルを単独で実行 | 終了コード 1 |
 | N-15 | `test_skip` のあとに記録を削除し、もう一度 `test_skip` を呼ぶファイル（PR-A のレビューで追加） | 終了コード 1。理由が表示される。記録のファイルが作り直されない |
-| N-16 | `GIT_*` と `CDPATH` を設定して、ランナーとテストを起動する。`DOTPATH` なしで、ランナーを相対パスで起動する | テストに渡らない。別の場所を `DOTPATH` にしない |
+| N-16 | `GIT_*`、`CDPATH`、`ZDOTDIR` を設定して、ランナーとテストを起動する。`DOTPATH` なしで、ランナーを相対パスで起動する | テストに渡らない。別の場所を `DOTPATH` にしない |
 
 `runner_test.sh` は、入れ子のランナーに `DOTFILES_TEST_DIR` を必ず渡す。
 渡さずに起動すると、ランナーが `runner_test.sh` 自身を実行して繰り返すためである。
@@ -380,6 +381,7 @@ X-05 は `deploy_test.sh` に置く。
 X-03 と X-05 の「リポジトリが変わらない」は、`deploy_test.sh` の `remember_repo` と `repo_is_unchanged` で確かめる。
 
 - `.git` と `git` があるときは、直下の一覧と `git status --porcelain` を比べる。`git status` が失敗したら、前後が同じでも、その検査を失敗にする。
+  この比べ方では、`git status --porcelain` の出力が変わらない変化は分からない。無視対象のファイルの変化（直下での追加と削除を除く）、既に変更されている追跡ファイルのさらなる内容の変更、既にある未追跡のファイルの内容の変更である。
 - `.git` か `git` が無いとき（`make test-container` の中など）は、すべてのファイルの種類、モード、リンク先、内容を比べる。`find`、`ls`、`readlink`、`cksum` だけを使い、`jq` と `python3` は使わない。読めないファイルがあれば、失敗にする。時刻と所有者は比べない。
 
 これらの部品が変化と失敗を見落とさないことは、同じファイルの T-13 のテスト（`unit37`）で確かめる。時間がかかるので、入れ子の実行では行わない。
