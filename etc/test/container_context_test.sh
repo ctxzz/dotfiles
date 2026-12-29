@@ -841,13 +841,15 @@ END
 
 rc06() {
     e_header "RC-06: 呼び出し元の環境変数で、テストの外のファイルや結果を変えない"
-    local outer value
+    local outer value name
     # 失敗しても被害が無いよう、使い捨てのディレクトリを指す
     for value in "INIT_ARGS=--separate-git-dir=" BUILD_RC=9 KILL_AT=archive KILL_AT=build; do
         new_tmp_dir; outer="$NEW_DIR/outer"; mkdir "$outer"; echo placeholder > "$outer/test-marker"
-        case "$value" in INIT_ARGS=*) value="$value$outer/git" ;; esac
+        # その変数を使う検査だけを実行する
+        name=rc01
+        case "$value" in INIT_ARGS=*) value="$value$outer/git"; name=cc01 ;; esac
         RC=0
-        OUT="$(env "$value" bash "$DOTPATH/etc/test/container_context_test.sh" cc01 rc01 2>&1)" || RC=$?
+        OUT="$(env "$value" bash "$DOTPATH/etc/test/container_context_test.sh" "$name" 2>&1)" || RC=$?
         check "${value%%=*} が渡されても、成功する" [ "$RC" -eq 0 ]
         check "${value%%=*}: 外のファイルが変わらず、増えない" \
             [ "$(ls -A "$NEW_DIR"):$(ls -A "$outer"):$(cat "$outer/test-marker")" = "outer:test-marker:placeholder" ]
