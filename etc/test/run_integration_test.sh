@@ -79,7 +79,8 @@ new_repo() {
 # run_entry [ARGS...]: podman をスタブに替えて、REPO の入口を実行する。
 # スタブは、引数を 1 行 1 件で PODMAN_LOG に、build の対象の一覧を PODMAN_LOG.tree に書く。
 # INFO_RC、BUILD_RC、RUN_RC は終了コード、BUILD_OUT と RUN_OUT は podman build と run の出力、
-# KILL は途中で TERM を送る
+# KILL は途中で TERM を送る。IMAGES は残っているイメージの一覧（podman image ls の出力）、LS_RC は
+# その終了コード、IN_USE は使われていて消せないイメージの名前
 export PODMAN_LOG="" PID_FILE=""
 PASSED_LINE="統合テストの結果: 成功"
 run_entry() {
@@ -109,12 +110,23 @@ case "$1" in
         echo "container stderr" >&2
         exit "${RUN_RC:-0}"
         ;;
+    image)
+        case "$2" in
+            ls) printf '%s\n' "${IMAGES:-}"; exit "${LS_RC:-0}" ;;
+            rm)
+                for name in "$@"; do :; done
+                if [ "$name" = "${IN_USE:-}" ]; then echo "podman rm error" >&2; exit 2; fi
+                echo "podman rm output"
+                ;;
+        esac
+        ;;
 esac
 END
     chmod 0755 "$stub/podman"
     RC=0
     OUT="$(PATH="$stub:$PATH" TMPDIR="$ENTRY_TMP" RUN_OUT="${RUN_OUT-$PASSED_LINE}" BUILD_OUT="${BUILD_OUT:-}" \
         INFO_RC="${INFO_RC:-}" BUILD_RC="${BUILD_RC:-}" RUN_RC="${RUN_RC:-}" KILL="${KILL:-}" \
+        IMAGES="${IMAGES:-}" LS_RC="${LS_RC:-}" IN_USE="${IN_USE:-}" \
         bash -c 'echo "$$" > "$PID_FILE"; exec bash "$@"' _ "$REPO/etc/test/run_integration.sh" ${1+"$@"} 2>&1)" || RC=$?
 }
 # args_of NAME: podman NAME に渡された引数。called NAME: podman NAME が呼ばれた
@@ -305,6 +317,58 @@ in07() {
     check "失敗が、make の失敗になる" [ "$RC" -ne 0 ]
     OUT="$(run_make "$REPO" "$HOME" help 2>&1)"
     check "help に出る" contains "$OUT" "make test-integration"
+}
+
+# removed: podman image rm で消そうとしたイメージの名前を、1 行に 1 件ずつ出力する
+removed() { args_of image | awk '$0 == "rm" { getline; print }'; }
+in08() {
+    e_header "IN-08: 前の実行のイメージだけを片付ける"
+    local base="localhost/dotfiles-integration" now old
+    new_repo
+    now="$base:$(g rev-parse HEAD)"
+    old="$base:0123456789012345678901234567890123456789"
+    local images="$now
+$base:latest
+$old
+docker.io/library/ubuntu:24.04
+localhost/dotfiles-integration-other:latest
+localhost/dotfiles:latest
+example.com/localhost/dotfiles-integration:latest
+$base:<none>
+<none>:<none>"
+    local want="$base:latest
+$old"
+    IMAGES="$images" run_entry
+    check "成功する" [ "$RC" -eq 0 ]
+    check "この名前の、今回でないタグだけを消す" [ "$(removed)" = "$want" ]
+    check "消したことを伝える" contains "$OUT" "$old"
+    check "確かめが済んでから片付ける" [ "$(awk '/^== / { print $2 }' "$PODMAN_LOG" | uniq | tr '\n' ' ')" = "info build run image " ]
+    check "強制しない" not grep -qE '^(--force.*|-[a-z]*f[a-z]*|--all|-a)$' <(args_of image)
+    check "まとめて消すコマンドを使わない" not grep -qxE 'prune|system' "$PODMAN_LOG"
+    check "podman の出力をそのまま出さない" not contains "$OUT" "podman rm output"
+    check "ファイルの場所を最後に出す" contains "$(printf '%s\n' "$OUT" | tail -n 2)" "/integration.log"
+
+    IMAGES="$images" IN_USE="$base:latest" run_entry
+    check "消せないイメージがあっても、成功のまま" [ "$RC" -eq 0 ]
+    check "成功したと伝える" contains "$OUT" "統合テストは成功しました"
+    check "残りの片付けを続ける" [ "$(removed)" = "$want" ]
+    check "消せなかったことを、1 行で伝える" [ "$(printf '%s\n' "$OUT" | grep -c "消せませんでした.*$base:latest")" -eq 1 ]
+    check "podman のエラーをそのまま出さない" not contains "$OUT" "podman rm error"
+
+    IMAGES="$images" LS_RC=1 run_entry
+    check "一覧を取れなくても、成功のまま" [ "$RC" -eq 0 ]
+    check "一覧を取れなければ、何も消さない" [ -z "$(removed)" ]
+    check "調べられなかったことを伝える" contains "$OUT" "調べられませんでした"
+
+    IMAGES="$images" RUN_RC=7 run_entry
+    check "統合テストが失敗しても、終了コードを変えない" [ "$RC" -eq 7 ]
+    check "失敗しても、片付ける" [ "$(removed)" = "$want" ]
+    IMAGES="$images" RUN_OUT="early exit" run_entry
+    check "成功の行が無い失敗を、成功にしない" [ "$RC" -eq 1 ]
+    IMAGES="$images" BUILD_RC=9 run_entry
+    check "ビルドが失敗したら、片付けない" not called image
+    IMAGES="$now" run_entry
+    check "今回のイメージしか無ければ、何も消さない" [ -z "$(removed)" ]
 }
 
 # --- 統合テストの本体（run.sh）の部品 ------------------------------------------------
@@ -1206,8 +1270,8 @@ main() {
         test_require "$tool" "run_integration_test.sh 全体" || return 0
     done
     # 引数があれば、その名前の検査だけを実行する
-    [ "$#" -gt 0 ] || set -- in01 in02 in03 in04 in05 in06 in07 \
-        rs01 rs02 rs03 rs04 rs05 rs06 rs07 rs08 rs09 rs10 rs11 rs13 rs15 rs16 pt01 zs01 nv01
+    [ "$#" -gt 0 ] || set -- in01 in02 in03 in04 in05 in06 in07 in08 \
+        rs01 rs02 rs03 rs04 rs05 rs06 rs07 rs08 rs09 rs10 rs11 rs13 rs15 rs16 rs17 pt01 zs01 nv01
     for name in "$@"; do
         "$name"
     done

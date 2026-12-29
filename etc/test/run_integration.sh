@@ -13,7 +13,7 @@
 set -u
 
 DOTPATH="$(cd "$(dirname "$0")"/../.. && pwd)" || exit 1
-IMAGE="localhost/dotfiles-integration"
+IMAGE_NAME="localhost/dotfiles-integration"
 DEFINITION="etc/test/integration/Containerfile"
 LOG=""
 
@@ -38,6 +38,29 @@ finish_failed() {
     exit "$2"
 }
 
+# remove_old_images: 前の実行が残したイメージを消し、今回のものだけを残す。
+# 消すのは IMAGE_NAME のタグだけである。強制はしないので、別の実行のコンテナが使っているものは残る。
+# 失敗しても、統合テストの結果は変えない
+remove_old_images() {
+    local names name
+    if ! names="$(podman image ls --format '{{.Repository}}:{{.Tag}}' 2> /dev/null)"; then
+        echo "古いイメージを調べられませんでした（統合テストの結果には影響しません）"
+        return 0
+    fi
+    while IFS= read -r name; do
+        case "$name" in
+            "$IMAGE" | "$IMAGE_NAME:<none>") continue ;;
+            "$IMAGE_NAME":*) ;;
+            *) continue ;;
+        esac
+        if podman image rm "$name" > /dev/null 2>&1 < /dev/null; then
+            echo "古いイメージを消しました: $name"
+        else
+            echo "古いイメージを消せませんでした（統合テストの結果には影響しません）: $name"
+        fi
+    done <<< "$names"
+}
+
 [ "$#" -eq 0 ] || fail "引数は使えません: $*"
 
 if ! command -v podman > /dev/null 2>&1; then
@@ -58,7 +81,7 @@ trap 'exit 143' TERM
 context_prepare "$DOTPATH" || exit 1
 context_check_file "$CONTEXT_DIR" "$DEFINITION" || exit 1
 # 同時に実行しても、別のコミットのイメージを使わない
-IMAGE="$IMAGE:$CONTEXT_COMMIT"
+IMAGE="$IMAGE_NAME:$CONTEXT_COMMIT"
 
 log_dir="$(mktemp -d "${TMPDIR:-/tmp}/dotfiles-integration.XXXXXXXX")" || fail "一時ディレクトリを作れません"
 LOG="$log_dir/integration.log"
@@ -72,9 +95,11 @@ run_logged printf '\n==> 統合テストを実行中...\n' || exit 1
 # ビルドの出力を結果と取り違えないよう、ここから後だけを判定に使う
 built="$(wc -c < "$LOG")" || exit 1
 run_logged podman run --rm --http-proxy=false --name "dotfiles-integration-$$" "$IMAGE" || rc=$?
+last="$(tail -c "+$((built + 1))" "$LOG" | grep '^統合テストの結果: ' | tail -n 1)"
+echo ""
+run_logged remove_old_images || :
 [ "$rc" -eq 0 ] || finish_failed "統合テストは失敗しました" "$rc"
 # コンテナが、確認を最後まで行わずに 0 で終わった場合を、成功にしない
-last="$(tail -c "+$((built + 1))" "$LOG" | grep '^統合テストの結果: ' | tail -n 1)"
 [ "$last" = "統合テストの結果: 成功" ] || finish_failed "統合テストは失敗しました。最後まで実行されていません" 1
 
 printf '\n統合テストは成功しました\n出力の全体: %s\n' "$LOG"
