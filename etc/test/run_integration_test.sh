@@ -38,6 +38,8 @@ trap cleanup_integration_test EXIT
 unset "${!GIT_@}" "${!XDG_@}"
 export HOME="$TEST_HOME/home"
 mkdir "$HOME"
+# run_entry のスタブを変える変数も、外から引き継がない。STORE は、スタブが中のファイルを消す
+unset INFO_RC BUILD_RC RUN_RC KILL RUN_OUT BUILD_OUT IMAGES LS_RC IN_USE STORE RUN_SLEEP RM_SLEEP
 export GIT_CONFIG_GLOBAL="$HOME/gitconfig" GIT_CONFIG_SYSTEM=/dev/null GIT_CONFIG_NOSYSTEM=1
 : > "$GIT_CONFIG_GLOBAL"
 
@@ -90,9 +92,19 @@ new_repo() {
 # podman image rm にかける秒数
 export PODMAN_LOG="" PID_FILE="" RUN_FILE=""
 HOLD=""  # 入口と podman run の番号を書くファイルの、名前の初めの部分
+BG=""    # 裏の実行の結果と、STORE を置くディレクトリ（IN-09）
+# own_store: STORE が、このテストが作った BG の下の store である。スタブが中のファイルを消すので、確かめる
+own_store() {
+    [ -n "$BG" ] && [ "$STORE" = "$BG/store" ] && printf '%s' "$TMP_DIRS" | grep -qxF -- "$BG" &&
+        [ -d "$STORE" ] && [ ! -L "$STORE" ]
+}
 PASSED_LINE="統合テストの結果: 成功"
 run_entry() {
     local stub
+    if [ -n "${STORE:-}" ] && ! own_store; then
+        echo "STORE が、このテストの作ったディレクトリではありません: $STORE" >&2
+        exit 1
+    fi
     rm -rf "$ENTRY_TMP"; mkdir "$ENTRY_TMP"
     new_tmp_dir; PODMAN_LOG="$NEW_DIR/log"; PID_FILE="$NEW_DIR/pid"; stub="$NEW_DIR/bin"
     RUN_FILE="$NEW_DIR/run"
@@ -408,7 +420,6 @@ $old"
 
 # background_entry NAME: 裏で入口を実行する。結果を $BG/NAME.rc、.out、.built に、入口の番号を .pid に、
 # podman run の番号を .run に残す
-BG=""
 background_entry() {
     ENTRY_TMP="$BG/$1.tmp" HOLD="$BG/$1"
     run_entry
@@ -425,12 +436,12 @@ wait_for() {
 }
 in09() {
     e_header "IN-09: 同時に実行しても、イメージが 1 つ残る"
-    local first store holder pid job target
+    local first store holder pid job target STORE="" RUN_SLEEP=""
     new_tmp_dir; BG="$NEW_DIR"; store="$BG/store"; mkdir "$store"
     new_repo; first="$REPO"
     new_repo
     g commit -q --allow-empty -m 'second commit'
-    export STORE="$store" RUN_SLEEP=1
+    STORE="$store"; RUN_SLEEP=1
     (REPO="$first"; background_entry a) &
     (background_entry b) &
     wait
@@ -438,7 +449,7 @@ in09() {
     OUT="$(cat "$BG/a.out" "$BG/b.out"; ls "$store")"
     check "イメージが、ちょうど 1 つ残る" [ "$(ls "$store" | grep -c .)" -eq 1 ]
     check "待つほうは、待っていることを 1 度だけ伝える" [ "$(printf '%s\n' "$OUT" | grep -c '終わるのを待ちます')" -eq 1 ]
-    unset STORE RUN_SLEEP
+    STORE=""; RUN_SLEEP=""
 
     e_header "IN-09: 実行中のものがあれば、ビルドを始めずに待つ"
     (RUN_SLEEP=30; background_entry c) &
@@ -492,6 +503,29 @@ in09() {
     rm "$LOCK_DIR"
     run_entry
     check "無ければ、本人だけが使えるものを作る" [ -n "$(find "$LOCK_DIR" -prune -type d -perm 0700)" ]
+}
+
+in10() {
+    e_header "IN-10: 呼び出し元の環境変数で、テストの外のファイルを変えない"
+    local outer
+    # 失敗しても被害が無いよう、使い捨てのディレクトリを指す
+    new_tmp_dir; outer="$NEW_DIR/outer"; mkdir "$outer"; echo placeholder > "$outer/test-marker"
+    RC=0
+    OUT="$(STORE="$outer" bash "$DOTPATH/etc/test/run_integration_test.sh" in02 2>&1)" || RC=$?
+    check "STORE が渡されても、成功する" [ "$RC" -eq 0 ]
+    check "目印が変わらず、ファイルが増えない" [ "$(ls -A "$outer"):$(cat "$outer/test-marker")" = "test-marker:placeholder" ]
+    check "隣にも、ファイルを作らない" [ "$(ls -A "$NEW_DIR")" = outer ]
+    RC=0
+    OUT="$(INFO_RC=9 BUILD_RC=9 RUN_RC=9 KILL=1 RUN_OUT=x BUILD_OUT=x IMAGES=x LS_RC=9 IN_USE=x RUN_SLEEP=9 RM_SLEEP=9 \
+        bash "$DOTPATH/etc/test/run_integration_test.sh" in02 2>&1)" || RC=$?
+    check "スタブを変えるほかの変数が渡されても、成功する" [ "$RC" -eq 0 ]
+
+    new_repo
+    RC=0
+    OUT="$( (STORE="$outer"; run_entry) 2>&1)" || RC=$?
+    check "テストが作っていないディレクトリを STORE にしたら、止まる" [ "$RC" -eq 1 ]
+    check "理由が出る" contains "$OUT" "STORE"
+    check "止まったときも、目印が変わらない" [ "$(ls -A "$outer"):$(cat "$outer/test-marker")" = "test-marker:placeholder" ]
 }
 
 # --- 統合テストの本体（run.sh）の部品 ------------------------------------------------
@@ -1402,7 +1436,7 @@ main() {
         test_require "$tool" "run_integration_test.sh 全体" || return 0
     done
     # 引数があれば、その名前の検査だけを実行する
-    [ "$#" -gt 0 ] || set -- in01 in02 in03 in04 in05 in06 in07 in08 in09 \
+    [ "$#" -gt 0 ] || set -- in01 in02 in03 in04 in05 in06 in07 in08 in09 in10 \
         rs01 rs02 rs03 rs04 rs05 rs06 rs07 rs08 rs09 rs10 rs11 rs13 rs15 rs16 rs17 pt01 zs01 nv01
     for name in "$@"; do
         "$name"
