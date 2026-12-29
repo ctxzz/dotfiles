@@ -58,7 +58,7 @@ new_box() {
     echo list > "$BOX/etc/list"
     printf 'zsh:amd64\t5.9-6\tinstall ok installed\ntmux:amd64\t3.4\tinstall ok installed\n' > "$BOX/packages"
     # shellcheck disable=SC2016
-    printf '#!/bin/bash\n[ ! -f "$0.fail" ] || exit 2\ncat "${0%%/*}/../packages"\n' > "$BOX/bin/dpkg-query"
+    printf '#!/bin/bash\ncat "${0%%/*}/../packages"\n[ ! -f "$0.fail" ] || exit 2\n' > "$BOX/bin/dpkg-query"
     chmod 0755 "$BOX/bin/dpkg-query"
     : > "$BOX/exclude"
 }
@@ -237,7 +237,7 @@ failures() {
     e_header "dpkg-query の失敗で、一覧の作成が失敗する"
     new_box
     : > "$BOX/bin/dpkg-query.fail"
-    create_fails "終了コードが 0 でない" "dpkg-query"
+    create_fails "途中まで出力して失敗" "dpkg-query が失敗しました"
     rm "$BOX/bin/dpkg-query.fail"
     : > "$BOX/packages"
     create_fails "出力が空" "dpkg-query の出力が空"
