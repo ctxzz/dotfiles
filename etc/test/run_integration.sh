@@ -94,7 +94,8 @@ run_logged podman build --http-proxy=false -t "$IMAGE" -f "$CONTEXT_DIR/$DEFINIT
 run_logged printf '\n==> 統合テストを実行中...\n' || exit 1
 # ビルドの出力を結果と取り違えないよう、ここから後だけを判定に使う
 built="$(wc -c < "$LOG")" || exit 1
-run_logged podman run --rm --http-proxy=false --name "dotfiles-integration-$$" "$IMAGE" || rc=$?
+# --pull=never: イメージが無くなっていたら、取得しようとせずに失敗する
+run_logged podman run --rm --pull=never --http-proxy=false --name "dotfiles-integration-$$" "$IMAGE" || rc=$?
 last="$(tail -c "+$((built + 1))" "$LOG" | grep '^統合テストの結果: ' | tail -n 1)"
 echo ""
 run_logged remove_old_images || :

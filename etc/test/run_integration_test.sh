@@ -192,6 +192,7 @@ in02() {
         check "podman $name に、禁止した引数が無い:$bad" [ -z "$bad" ]
     done
     check "podman run は、終わったコンテナを消す" has_arg run --rm
+    check "podman run は、イメージが無くても取得しない" has_arg run --pull=never
     name="localhost/dotfiles-integration:$(g rev-parse HEAD)"
     check "イメージの名前に、コミットのハッシュを含める" has_arg build "$name"
     check "作ったイメージを実行する" [ "$(args_of run | tail -n 1)" = "$name" ]
@@ -341,6 +342,7 @@ $old"
     IMAGES="$images" run_entry
     check "成功する" [ "$RC" -eq 0 ]
     check "この名前の、今回でないタグだけを消す" [ "$(removed)" = "$want" ]
+    check "名前とタグの形で一覧を取る" [ "$(args_of image | awk '$0 == "--format" { getline; print }')" = "{{.Repository}}:{{.Tag}}" ]
     check "消したことを伝える" contains "$OUT" "$old"
     check "確かめが済んでから片付ける" [ "$(awk '/^== / { print $2 }' "$PODMAN_LOG" | uniq | tr '\n' ' ')" = "info build run image " ]
     check "強制しない" not grep -qE '^(--force.*|-[a-z]*f[a-z]*|--all|-a)$' <(args_of image)
