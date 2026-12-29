@@ -38,6 +38,8 @@ trap cleanup_integration_test EXIT
 unset "${!GIT_@}" "${!XDG_@}"
 export HOME="$TEST_HOME/home"
 mkdir "$HOME"
+# run_entry のスタブを変える変数も、外から引き継がない。STORE は、スタブが中のファイルを消す
+unset INFO_RC BUILD_RC RUN_RC KILL RUN_OUT BUILD_OUT IMAGES LS_RC IN_USE STORE RUN_SLEEP RM_SLEEP
 export GIT_CONFIG_GLOBAL="$HOME/gitconfig" GIT_CONFIG_SYSTEM=/dev/null GIT_CONFIG_NOSYSTEM=1
 : > "$GIT_CONFIG_GLOBAL"
 
@@ -60,6 +62,9 @@ g() { git -C "$REPO" -c user.name=test -c user.email=test@example.invalid -c com
 
 # --- 入口 -----------------------------------------------------------------------
 
+# 入口が排他に使うディレクトリ。本物の /tmp のものを使わないよう、写しの中で書き換える
+LOCK_DIR="$TEST_HOME/lock dir"
+
 # new_repo: 入口を実行できる、小さなリポジトリを作って REPO に入れる
 new_repo() {
     local dir
@@ -68,7 +73,8 @@ new_repo() {
     make_fixture "$REPO" || exit 1
     while IFS= read -r dir; do : > "$dir/keep"; done < <(find "$REPO" -type d -empty)
     mkdir -p "$REPO/etc/test/integration" || exit 1
-    cp "$DOTPATH/etc/test/container_context.sh" "$ENTRY" "$REPO/etc/test/" || exit 1
+    cp "$DOTPATH/etc/test/container_context.sh" "$REPO/etc/test/" || exit 1
+    sed "s|^LOCK_DIR=.*|LOCK_DIR='$LOCK_DIR'|" "$ENTRY" > "$REPO/etc/test/run_integration.sh" || exit 1
     echo 'FROM scratch' > "$REPO/etc/test/integration/Containerfile"
     printf '*.env\n.gitconfig\n' > "$REPO/.dockerignore"
     git init -q "$REPO" || exit 1
@@ -79,13 +85,30 @@ new_repo() {
 # run_entry [ARGS...]: podman をスタブに替えて、REPO の入口を実行する。
 # スタブは、引数を 1 行 1 件で PODMAN_LOG に、build の対象の一覧を PODMAN_LOG.tree に書く。
 # INFO_RC、BUILD_RC、RUN_RC は終了コード、BUILD_OUT と RUN_OUT は podman build と run の出力、
-# KILL は途中で TERM を送る
-export PODMAN_LOG="" PID_FILE=""
+# KILL は途中で TERM を送る。IMAGES は残っているイメージの一覧（podman image ls の出力）、LS_RC は
+# その終了コード、IN_USE は使われていて消せないイメージの名前。
+# STORE があれば、イメージの一覧をそのディレクトリに持ち、build で足し、image rm で消す。
+# そのとき、build と image rm の順序を STORE.log に書く。RUN_SLEEP は podman run に、RM_SLEEP は
+# podman image rm にかける秒数
+export PODMAN_LOG="" PID_FILE="" RUN_FILE=""
+HOLD=""  # 入口と podman run の番号を書くファイルの、名前の初めの部分
+BG=""    # 裏の実行の結果と、STORE を置くディレクトリ（IN-09）
+# own_store: STORE が、このテストが作った BG の下の store である。スタブが中のファイルを消すので、確かめる
+own_store() {
+    [ -n "$BG" ] && [ "$STORE" = "$BG/store" ] && printf '%s' "$TMP_DIRS" | grep -qxF -- "$BG" &&
+        [ -d "$STORE" ] && [ ! -L "$STORE" ]
+}
 PASSED_LINE="統合テストの結果: 成功"
 run_entry() {
     local stub
+    if [ -n "${STORE:-}" ] && ! own_store; then
+        echo "STORE が、このテストの作ったディレクトリではありません: $STORE" >&2
+        exit 1
+    fi
     rm -rf "$ENTRY_TMP"; mkdir "$ENTRY_TMP"
     new_tmp_dir; PODMAN_LOG="$NEW_DIR/log"; PID_FILE="$NEW_DIR/pid"; stub="$NEW_DIR/bin"
+    RUN_FILE="$NEW_DIR/run"
+    if [ -n "$HOLD" ]; then PID_FILE="$HOLD.pid"; RUN_FILE="$HOLD.run"; fi
     : > "$PODMAN_LOG"
     mkdir "$stub"
     cat > "$stub/podman" <<'END'
@@ -97,6 +120,11 @@ case "$1" in
         for dir in "$@"; do :; done
         find "$dir" > "$PODMAN_LOG.tree"
         printf '%s\n' "${BUILD_OUT:-build output}"
+        if [ -n "${STORE:-}" ]; then
+            echo build >> "$STORE.log"
+            while [ "$1" != -t ]; do shift; done
+            : > "$STORE/${2##*:}"
+        fi
         if [ -n "${KILL:-}" ]; then
             kill -TERM "$(cat "$PID_FILE")"
             sleep 1
@@ -105,9 +133,36 @@ case "$1" in
         exit "${BUILD_RC:-0}"
         ;;
     run)
+        echo "$$" > "$RUN_FILE"
+        if [ -n "${STORE:-}" ] && [ ! -e "$STORE/${!##*:}" ]; then echo "no such image" >&2; exit 125; fi
+        for ((i = 0; i < ${RUN_SLEEP:-0}; i++)); do sleep 1; done
         printf '%s\n' "$RUN_OUT"
         echo "container stderr" >&2
         exit "${RUN_RC:-0}"
+        ;;
+    image)
+        case "$2" in
+            ls)
+                if [ -n "${STORE:-}" ]; then
+                    ls "$STORE" | sed 's|^|localhost/dotfiles-integration:|'
+                    sleep 1 # 一覧を取ってから消すまでに、ほかの実行が割り込めるようにする
+                    exit 0
+                fi
+                printf '%s\n' "${IMAGES:-}"
+                exit "${LS_RC:-0}"
+                ;;
+            rm)
+                for name in "$@"; do :; done
+                if [ "$name" = "${IN_USE:-}" ]; then echo "podman rm error" >&2; exit 2; fi
+                if [ -n "${STORE:-}" ]; then
+                    echo "rm start" >> "$STORE.log"
+                    for ((i = 0; i < ${RM_SLEEP:-0}; i++)); do sleep 1; done
+                    rm "$STORE/${name##*:}" || exit 1
+                    echo "rm end" >> "$STORE.log"
+                fi
+                echo "podman rm output"
+                ;;
+        esac
         ;;
 esac
 END
@@ -115,6 +170,8 @@ END
     RC=0
     OUT="$(PATH="$stub:$PATH" TMPDIR="$ENTRY_TMP" RUN_OUT="${RUN_OUT-$PASSED_LINE}" BUILD_OUT="${BUILD_OUT:-}" \
         INFO_RC="${INFO_RC:-}" BUILD_RC="${BUILD_RC:-}" RUN_RC="${RUN_RC:-}" KILL="${KILL:-}" \
+        IMAGES="${IMAGES:-}" LS_RC="${LS_RC:-}" IN_USE="${IN_USE:-}" STORE="${STORE:-}" RUN_SLEEP="${RUN_SLEEP:-}" \
+        RM_SLEEP="${RM_SLEEP:-}" \
         bash -c 'echo "$$" > "$PID_FILE"; exec bash "$@"' _ "$REPO/etc/test/run_integration.sh" ${1+"$@"} 2>&1)" || RC=$?
 }
 # args_of NAME: podman NAME に渡された引数。called NAME: podman NAME が呼ばれた
@@ -180,6 +237,7 @@ in02() {
         check "podman $name に、禁止した引数が無い:$bad" [ -z "$bad" ]
     done
     check "podman run は、終わったコンテナを消す" has_arg run --rm
+    check "podman run は、イメージが無くても取得しない" has_arg run --pull=never
     name="localhost/dotfiles-integration:$(g rev-parse HEAD)"
     check "イメージの名前に、コミットのハッシュを含める" has_arg build "$name"
     check "作ったイメージを実行する" [ "$(args_of run | tail -n 1)" = "$name" ]
@@ -307,6 +365,169 @@ in07() {
     check "help に出る" contains "$OUT" "make test-integration"
 }
 
+# removed: podman image rm で消そうとしたイメージの名前を、1 行に 1 件ずつ出力する
+removed() { args_of image | awk '$0 == "rm" { getline; print }'; }
+in08() {
+    e_header "IN-08: 前の実行のイメージだけを片付ける"
+    local base="localhost/dotfiles-integration" now old
+    new_repo
+    now="$base:$(g rev-parse HEAD)"
+    old="$base:0123456789012345678901234567890123456789"
+    local images="$now
+$base:latest
+$old
+docker.io/library/ubuntu:24.04
+localhost/dotfiles-integration-other:latest
+localhost/dotfiles:latest
+example.com/localhost/dotfiles-integration:latest
+$base:<none>
+<none>:<none>"
+    local want="$base:latest
+$old"
+    IMAGES="$images" run_entry
+    check "成功する" [ "$RC" -eq 0 ]
+    check "この名前の、今回でないタグだけを消す" [ "$(removed)" = "$want" ]
+    check "名前とタグの形で一覧を取る" [ "$(args_of image | awk '$0 == "--format" { getline; print }')" = "{{.Repository}}:{{.Tag}}" ]
+    check "消したことを伝える" contains "$OUT" "$old"
+    check "確かめが済んでから片付ける" [ "$(awk '/^== / { print $2 }' "$PODMAN_LOG" | uniq | tr '\n' ' ')" = "info build run image " ]
+    check "強制しない" not grep -qE '^(--force.*|-[a-z]*f[a-z]*|--all|-a)$' <(args_of image)
+    check "まとめて消すコマンドを使わない" not grep -qxE 'prune|system' "$PODMAN_LOG"
+    check "podman の出力をそのまま出さない" not contains "$OUT" "podman rm output"
+    check "ファイルの場所を最後に出す" contains "$(printf '%s\n' "$OUT" | tail -n 2)" "/integration.log"
+
+    IMAGES="$images" IN_USE="$base:latest" run_entry
+    check "消せないイメージがあっても、成功のまま" [ "$RC" -eq 0 ]
+    check "成功したと伝える" contains "$OUT" "統合テストは成功しました"
+    check "残りの片付けを続ける" [ "$(removed)" = "$want" ]
+    check "消せなかったことを、1 行で伝える" [ "$(printf '%s\n' "$OUT" | grep -c "消せませんでした.*$base:latest")" -eq 1 ]
+    check "podman のエラーをそのまま出さない" not contains "$OUT" "podman rm error"
+
+    IMAGES="$images" LS_RC=1 run_entry
+    check "一覧を取れなくても、成功のまま" [ "$RC" -eq 0 ]
+    check "一覧を取れなければ、何も消さない" [ -z "$(removed)" ]
+    check "調べられなかったことを伝える" contains "$OUT" "調べられませんでした"
+
+    IMAGES="$images" RUN_RC=7 run_entry
+    check "統合テストが失敗しても、終了コードを変えない" [ "$RC" -eq 7 ]
+    check "失敗しても、片付ける" [ "$(removed)" = "$want" ]
+    IMAGES="$images" RUN_OUT="early exit" run_entry
+    check "成功の行が無い失敗を、成功にしない" [ "$RC" -eq 1 ]
+    IMAGES="$images" BUILD_RC=9 run_entry
+    check "ビルドが失敗したら、片付けない" not called image
+    IMAGES="$now" run_entry
+    check "今回のイメージしか無ければ、何も消さない" [ -z "$(removed)" ]
+}
+
+# background_entry NAME: 裏で入口を実行する。結果を $BG/NAME.rc、.out、.built に、入口の番号を .pid に、
+# podman run の番号を .run に残す
+background_entry() {
+    ENTRY_TMP="$BG/$1.tmp" HOLD="$BG/$1"
+    run_entry
+    if called build; then : > "$BG/$1.built"; fi
+    printf '%s\n' "$OUT" > "$BG/$1.out"
+    echo "$RC" > "$BG/$1.rc"
+}
+# wait_for CMD...: CMD が成功するまで、10 秒まで待つ
+wait_for() {
+    local i
+    for i in $(seq 100); do ! "$@" 2>/dev/null || return 0; sleep 0.1; done
+    echo "待ちきれませんでした（$i 回）: $*" >&2
+    return 1
+}
+in09() {
+    e_header "IN-09: 同時に実行しても、イメージが 1 つ残る"
+    local first store holder pid job target STORE="" RUN_SLEEP=""
+    new_tmp_dir; BG="$NEW_DIR"; store="$BG/store"; mkdir "$store"
+    new_repo; first="$REPO"
+    new_repo
+    g commit -q --allow-empty -m 'second commit'
+    STORE="$store"; RUN_SLEEP=1
+    (REPO="$first"; background_entry a) &
+    (background_entry b) &
+    wait
+    check "どちらも成功する" [ "$(cat "$BG/a.rc" "$BG/b.rc" | tr '\n' ' ')" = "0 0 " ]
+    OUT="$(cat "$BG/a.out" "$BG/b.out"; ls "$store")"
+    check "イメージが、ちょうど 1 つ残る" [ "$(ls "$store" | grep -c .)" -eq 1 ]
+    check "待つほうは、待っていることを 1 度だけ伝える" [ "$(printf '%s\n' "$OUT" | grep -c '終わるのを待ちます')" -eq 1 ]
+    STORE=""; RUN_SLEEP=""
+
+    e_header "IN-09: 実行中のものがあれば、ビルドを始めずに待つ"
+    (RUN_SLEEP=30; background_entry c) &
+    job=$!
+    check "先の実行が、コンテナを始める" wait_for test -s "$BG/c.run"
+    holder="$(cat "$BG/c.pid")"
+    (background_entry d) &
+    pid=$!
+    sleep 3
+    kill -TERM "$(cat "$BG/d.pid")"
+    wait "$pid" || :
+    OUT="$(cat "$BG/d.out")"
+    check "待っているあいだに TERM を受けたら、143 で終わる" [ "$(cat "$BG/d.rc")" = 143 ]
+    check "待っていることを伝える" contains "$OUT" "終わるのを待ちます"
+    check "ビルドを始めていない" is_absent "$BG/d.built"
+    check "一時ディレクトリが残らない" [ -z "$(ls -A "$BG/d.tmp")" ]
+
+    e_header "IN-09: 強制終了しても、次の実行を妨げない"
+    kill -KILL "$holder"
+    # 残った podman（のスタブ）が、排他を持ち続けない
+    check "podman は、まだ動いている" kill -0 "$(cat "$BG/c.run")"
+    run_entry
+    check "次の実行が成功する" [ "$RC" -eq 0 ]
+    check "待たずに始まる" not contains "$OUT" "待ちます"
+    kill -KILL "$(cat "$BG/c.run")"
+    wait "$job" || :
+
+    e_header "IN-09: 片付けの途中で強制終了しても、片付けが終わるまで次の実行を始めない"
+    STORE="$store"
+    rm "$store"/*; : > "$store/old"; : > "$STORE.log"
+    (RM_SLEEP=5; background_entry e) &
+    job=$!
+    check "先の実行が、片付けを始める" wait_for grep -qx 'rm start' "$STORE.log"
+    kill -KILL "$(cat "$BG/e.pid")"
+    background_entry f
+    wait "$job" || :
+    check "次の実行は、待ってから成功する" [ "$RC" -eq 0 ]
+    check "待っていることを伝える" contains "$OUT" "終わるのを待ちます"
+    OUT="$(cat "$STORE.log")"
+    check "先の片付けが終わってから、ビルドを始める" [ "$(head -n 4 "$STORE.log" | tr '\n' ',')" = "build,rm start,rm end,build," ]
+    STORE=""
+
+    e_header "IN-09: 排他のためのディレクトリを、信用できなければ止まる"
+    rm -r "$LOCK_DIR"
+    new_tmp_dir; target="$NEW_DIR"; ln -s "$target" "$LOCK_DIR"
+    run_entry
+    check "リンクなら、失敗する" [ "$RC" -eq 1 ]
+    check "ビルドしない" not called build
+    check "理由が出る" contains "$OUT" "排他"
+    check "リンクの先に、何も作らない" [ -z "$(ls -A "$target")" ]
+    rm "$LOCK_DIR"
+    run_entry
+    check "無ければ、本人だけが使えるものを作る" [ -n "$(find "$LOCK_DIR" -prune -type d -perm 0700)" ]
+}
+
+in10() {
+    e_header "IN-10: 呼び出し元の環境変数で、テストの外のファイルを変えない"
+    local outer
+    # 失敗しても被害が無いよう、使い捨てのディレクトリを指す
+    new_tmp_dir; outer="$NEW_DIR/outer"; mkdir "$outer"; echo placeholder > "$outer/test-marker"
+    RC=0
+    OUT="$(STORE="$outer" bash "$DOTPATH/etc/test/run_integration_test.sh" in02 2>&1)" || RC=$?
+    check "STORE が渡されても、成功する" [ "$RC" -eq 0 ]
+    check "目印が変わらず、ファイルが増えない" [ "$(ls -A "$outer"):$(cat "$outer/test-marker")" = "test-marker:placeholder" ]
+    check "隣にも、ファイルを作らない" [ "$(ls -A "$NEW_DIR")" = outer ]
+    RC=0
+    OUT="$(INFO_RC=9 BUILD_RC=9 RUN_RC=9 KILL=1 RUN_OUT=x BUILD_OUT=x IMAGES=x LS_RC=9 IN_USE=x RUN_SLEEP=9 RM_SLEEP=9 \
+        bash "$DOTPATH/etc/test/run_integration_test.sh" in02 2>&1)" || RC=$?
+    check "スタブを変えるほかの変数が渡されても、成功する" [ "$RC" -eq 0 ]
+
+    new_repo
+    RC=0
+    OUT="$( (STORE="$outer"; run_entry) 2>&1)" || RC=$?
+    check "テストが作っていないディレクトリを STORE にしたら、止まる" [ "$RC" -eq 1 ]
+    check "理由が出る" contains "$OUT" "STORE"
+    check "止まったときも、目印が変わらない" [ "$(ls -A "$outer"):$(cat "$outer/test-marker")" = "test-marker:placeholder" ]
+}
+
 # --- 統合テストの本体（run.sh）の部品 ------------------------------------------------
 #
 # run.sh は、実行せずに、サブシェルの中で読み込む。場所の変数を一時ディレクトリに替え、
@@ -322,7 +543,8 @@ FHOME=""
 new_box() {
     local name
     new_tmp_dir; BOX="$NEW_DIR"; BIN="$BOX/bin"; WORKDIR="$BOX/work"; FHOME="$BOX/ho me"
-    mkdir -p "$BIN" "$WORKDIR" "$FHOME/.dotfiles" "$FHOME/.local/bin" "$BOX/etc"
+    mkdir -p "$BIN" "$WORKDIR" "$FHOME/.dotfiles" "$FHOME/.local/bin" "$BOX/etc" "$BOX/tmp"
+    mkdir -m 0700 "$BOX/run"
     printf 'ID=ubuntu\nVERSION_ID="24.04"\n' > "$BOX/etc/os-release"
     for name in make sudo apt-get mise zsh nvim npm curl; do stub "$name" 'echo "unexpected: ${0##*/} $*" >&2; exit 99'; done
     printf 'zsh:amd64\t5.9\tinstall ok installed\n' > "$BOX/packages"
@@ -342,7 +564,8 @@ in_run() {
         INT_USER="$(id -un)" INT_HOME="$FHOME" INT_REPO="$FHOME/.dotfiles" WORK="$WORKDIR"
         MARKER="$BOX/marker" OS_RELEASE="$BOX/etc/os-release" SYSTEM_FILES=("$BOX/etc/os-release")
         POLL=0.05
-        export HOME="$FHOME" PATH="$BIN:$PATH"
+        # Neovim は、ソケットや一時ファイルをこの 2 つの下に作り、終わっても残すことがある
+        export HOME="$FHOME" PATH="$BIN:$PATH" TMPDIR="$BOX/tmp" XDG_RUNTIME_DIR="$BOX/run"
         "$@"
     )" 2>&1 || RC=$?
 }
@@ -470,7 +693,12 @@ rs04() {
     in_run eval 'for n in 0 1 2 3 4 5 6 7 8 9 10 11; do stage_limit "$n"; done'
     for n in $OUT; do total=$((total + n)); done
     check "12 段階のすべてに制限時間がある" [ "$(printf '%s\n' "$OUT" | grep -c '^[1-9][0-9]*$')" -eq 12 ]
-    check "合計が、CI の制限時間（45 分）に収まる（$total 秒）" [ "$total" -le 2580 ]
+    check "段階 1 と 6 は、遅い回線に備えて長くする" [ "$(printf '%s\n' "$OUT" | sed -n '2p;7p' | tr '\n' ' ')" = "1500 600 " ]
+    # ワークフローの制限時間で止められると、要約が出ない。段階ごとの KILL までの 10 秒と、ビルドの
+    # 見込みの 10 分を足しても、収まるようにする
+    n="$(sed -n 's/^ *timeout-minutes: *//p' "$DOTPATH/.github/workflows/integration.yml")"
+    total=$((total + 12 * 10 + 600))
+    check "合計とビルドの見込み（$total 秒）が、CI の制限時間（$n 分）に収まる" [ "$total" -le "$((n * 60))" ]
     if ! has timeout; then
         test_skip "RS-04: 制限時間" "timeout がありません"
         return 0
@@ -905,6 +1133,16 @@ rs15() {
     check "UID を固定しない" not grep -qE 'useradd.* (-u|--uid)' <<< "$text"
 }
 
+rs17() {
+    e_header "RS-17: 起動するプログラムの一時ファイルを、テスト用のディレクトリの下に作らせる"
+    new_box
+    in_run eval 'printf "%s\n" "$TMPDIR" "$XDG_RUNTIME_DIR"; [ -d "$TMPDIR" ] && [ -w "$TMPDIR" ]'
+    passes "TMPDIR がある"
+    check "TMPDIR と XDG_RUNTIME_DIR が、BOX の下を指す" [ "$OUT" = "$BOX/tmp
+$BOX/run" ]
+    check "XDG_RUNTIME_DIR は、本人だけが使える" [ -n "$(find "$BOX/run" -prune -type d -perm 0700 2>/dev/null)" ]
+}
+
 # --- 疑似端末（pty_run.py） ----------------------------------------------------------
 
 PTY="$DOTPATH/etc/test/integration/pty_run.py"
@@ -1129,10 +1367,7 @@ nvim_case() {
 }
 nv01() {
     e_header "NV-01: check_nvim.lua が、設定の読み込みの失敗と、遅れて届くエラーを見つける"
-    if ! has nvim; then
-        test_skip "NV-01: check_nvim.lua" "nvim がありません"
-        return 0
-    fi
+    test_require nvim "NV-01、NV-02: check_nvim.lua と restore_nvim.lua" || return 0
     local line
     new_nvim_home
     nvim_case "設定がすべて読み込まれていれば成功する" pass
@@ -1201,8 +1436,8 @@ main() {
         test_require "$tool" "run_integration_test.sh 全体" || return 0
     done
     # 引数があれば、その名前の検査だけを実行する
-    [ "$#" -gt 0 ] || set -- in01 in02 in03 in04 in05 in06 in07 \
-        rs01 rs02 rs03 rs04 rs05 rs06 rs07 rs08 rs09 rs10 rs11 rs13 rs15 rs16 pt01 zs01 nv01
+    [ "$#" -gt 0 ] || set -- in01 in02 in03 in04 in05 in06 in07 in08 in09 in10 \
+        rs01 rs02 rs03 rs04 rs05 rs06 rs07 rs08 rs09 rs10 rs11 rs13 rs15 rs16 rs17 pt01 zs01 nv01
     for name in "$@"; do
         "$name"
     done

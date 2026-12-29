@@ -20,7 +20,8 @@ concurrency:
 
 jobs:
   integration:
-    timeout-minutes: 45
+    # 段階ごとの制限時間の合計（57 分）に、ビルドなどの分を足した値。ここで止められると、要約が出ない
+    timeout-minutes: 75
     runs-on: ubuntu-latest
     steps:
       # コミット SHA で固定する（タグは書き換え可能なため）。更新は Dependabot が行う

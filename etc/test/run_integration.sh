@@ -13,8 +13,11 @@
 set -u
 
 DOTPATH="$(cd "$(dirname "$0")"/../.. && pwd)" || exit 1
-IMAGE="localhost/dotfiles-integration"
+IMAGE_NAME="localhost/dotfiles-integration"
 DEFINITION="etc/test/integration/Containerfile"
+# 同じ利用者の実行どうしで共有するので、TMPDIR には置かない
+LOCK_DIR="/tmp/dotfiles-integration-lock.$UID"
+LOCK_WAIT=""  # 排他を待っている perl の番号
 LOG=""
 
 fail() {
@@ -22,10 +25,11 @@ fail() {
     exit "${2:-1}"
 }
 
-# run_logged CMD...: CMD の出力を、画面と LOG の両方に出す。CMD の終了コードを返す
+# run_logged CMD...: CMD の出力を、画面と LOG の両方に出す。CMD の終了コードを返す。
+# 9 番（lock_images）は渡さない。入口が強制終了されたあとに残った podman が、排他を持ち続けないようにする
 run_logged() {
     local status
-    "$@" 2>&1 | tee -a "$LOG"
+    "$@" 2>&1 9>&- | tee -a "$LOG" 9>&-
     status=("${PIPESTATUS[@]}")
     [ "${status[0]}" -eq 0 ] || return "${status[0]}"
     # 出力を保存できなかったときも、成功にしない
@@ -36,6 +40,53 @@ finish_failed() {
     printf '\n%s（終了コード %s）\n' "$1" "$2"
     printf '出力の全体: %s\n' "$LOG"
     exit "$2"
+}
+
+# lock_images: イメージのビルドから片付けの終わりまでを、同時に 1 つの実行だけにする。
+# 重なると、互いのイメージを消して 1 つも残らないことや、始める前のイメージが消えることがある。
+# macOS には flock コマンドが無いので、perl で 9 番にロックを掛ける。ロックは 9 番を開いている間だけ有効で、
+# 入口が終われば（強制終了でも）外れる。片付けの途中なら、片付けが終わったときに外れる
+lock_images() {
+    command -v perl > /dev/null 2>&1 || fail "perl がありません。同時の実行を排他にするために使います"
+    mkdir -m 0700 "$LOCK_DIR" 2> /dev/null || :
+    # /tmp は誰でも書けるので、ほかの利用者が先に作ったものやリンクは使わない
+    if [ -L "$LOCK_DIR" ] || [ ! -d "$LOCK_DIR" ] || [ ! -O "$LOCK_DIR" ]; then
+        fail "排他のためのディレクトリを使えません: $LOCK_DIR"
+    fi
+    exec 9>> "$LOCK_DIR/lock" || fail "排他のためのファイルを開けません: $LOCK_DIR/lock"
+    # 2 は LOCK_EX、4 は LOCK_NB
+    if LC_ALL=C perl -e 'open(my $l, ">>&=", 9) or exit 1; exit(flock($l, 2 | 4) ? 0 : 1)'; then
+        return 0
+    fi
+    echo "別の統合テストが実行中です。終わるのを待ちます（Ctrl-C で中止できます）"
+    # 裏で待つのは、待っているあいだもシグナルを受け取るためである
+    LC_ALL=C perl -e 'open(my $l, ">>&=", 9) or exit 1; exit(flock($l, 2) ? 0 : 1)' &
+    LOCK_WAIT=$!
+    wait "$LOCK_WAIT" || fail "排他のロックを取れませんでした"
+    LOCK_WAIT=""
+}
+
+# remove_old_images: 前の実行が残したイメージを消し、今回のものだけを残す。
+# 消すのは IMAGE_NAME のタグだけである。強制はしないので、コンテナが使っているものは残る。
+# 失敗しても、統合テストの結果は変えない。9 番（排他）は、この関数だけが持ち、podman には渡さない
+remove_old_images() {
+    local names name
+    if ! names="$(podman image ls --format '{{.Repository}}:{{.Tag}}' 2> /dev/null 9>&-)"; then
+        echo "古いイメージを調べられませんでした（統合テストの結果には影響しません）"
+        return 0
+    fi
+    while IFS= read -r name; do
+        case "$name" in
+            "$IMAGE" | "$IMAGE_NAME:<none>") continue ;;
+            "$IMAGE_NAME":*) ;;
+            *) continue ;;
+        esac
+        if podman image rm "$name" > /dev/null 2>&1 < /dev/null 9>&-; then
+            echo "古いイメージを消しました: $name"
+        else
+            echo "古いイメージを消せませんでした（統合テストの結果には影響しません）: $name"
+        fi
+    done <<< "$names"
 }
 
 [ "$#" -eq 0 ] || fail "引数は使えません: $*"
@@ -50,7 +101,7 @@ fi
 
 # シグナルにも trap を置くのは、実行中の podman が終わるのを待ってから、一時ディレクトリを消すためである
 . "$DOTPATH/etc/test/container_context.sh"
-trap 'context_cleanup || exit 1' EXIT
+trap '[ -z "$LOCK_WAIT" ] || kill "$LOCK_WAIT" 2> /dev/null; context_cleanup || exit 1' EXIT
 trap 'exit 129' HUP
 trap 'exit 130' INT
 trap 'exit 143' TERM
@@ -58,7 +109,8 @@ trap 'exit 143' TERM
 context_prepare "$DOTPATH" || exit 1
 context_check_file "$CONTEXT_DIR" "$DEFINITION" || exit 1
 # 同時に実行しても、別のコミットのイメージを使わない
-IMAGE="$IMAGE:$CONTEXT_COMMIT"
+IMAGE="$IMAGE_NAME:$CONTEXT_COMMIT"
+lock_images
 
 log_dir="$(mktemp -d "${TMPDIR:-/tmp}/dotfiles-integration.XXXXXXXX")" || fail "一時ディレクトリを作れません"
 LOG="$log_dir/integration.log"
@@ -71,10 +123,14 @@ run_logged podman build --http-proxy=false -t "$IMAGE" -f "$CONTEXT_DIR/$DEFINIT
 run_logged printf '\n==> 統合テストを実行中...\n' || exit 1
 # ビルドの出力を結果と取り違えないよう、ここから後だけを判定に使う
 built="$(wc -c < "$LOG")" || exit 1
-run_logged podman run --rm --http-proxy=false --name "dotfiles-integration-$$" "$IMAGE" || rc=$?
+# --pull=never: イメージが無くなっていたら、取得しようとせずに失敗する
+run_logged podman run --rm --pull=never --http-proxy=false --name "dotfiles-integration-$$" "$IMAGE" || rc=$?
+last="$(tail -c "+$((built + 1))" "$LOG" | grep '^統合テストの結果: ' | tail -n 1)"
+echo ""
+# run_logged と違い、片付けには 9 番（排他）を渡す。入口だけが強制終了されても、片付けが終わるまで排他を保つ
+remove_old_images 2>&1 | tee -a "$LOG" 9>&- || :
 [ "$rc" -eq 0 ] || finish_failed "統合テストは失敗しました" "$rc"
 # コンテナが、確認を最後まで行わずに 0 で終わった場合を、成功にしない
-last="$(tail -c "+$((built + 1))" "$LOG" | grep '^統合テストの結果: ' | tail -n 1)"
 [ "$last" = "統合テストの結果: 成功" ] || finish_failed "統合テストは失敗しました。最後まで実行されていません" 1
 
 printf '\n統合テストは成功しました\n出力の全体: %s\n' "$LOG"

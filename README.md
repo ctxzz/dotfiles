@@ -226,7 +226,8 @@ zsh -lc 'env | grep "^FPATH="'
 - PowerShell syntax checks run when `pwsh` or `powershell.exe` is available.
   PowerShell is required on Linux CI.
 - Checks whose prerequisites are missing are counted and listed as skipped, not
-  as passed. With `CI=true`, a missing ShellCheck, zsh or python3 is a failure.
+  as passed. With `CI=true`, a missing ShellCheck, zsh, python3
+  or Neovim is a failure.
 - `make lint-fix` applies ShellCheck's auto-fixes (modifies files).
 - `make test-container` runs `make deploy` and `make test` in a Podman container
   (`OS=ubuntu`, `fedora`, `arch`, `macos` or `windows`; default `ubuntu`).
@@ -248,12 +249,16 @@ zsh -lc 'env | grep "^FPATH="'
     `GITHUB_TOKEN` and proxy settings, so it does not work where a proxy is required.
     Without a token, GitHub's rate limit can make it fail; it reports that and does not retry.
   - The first run took about 2.5 minutes after the image build (Apple Silicon Mac). Each step
-    has a time limit (43 minutes in total, plus the image build).
+    has a time limit (57 minutes in total, plus the image build).
   - It never prints the contents of files in the container's home directory. If a tracked file of
     this repository changes during the run, it prints only the path and what changed. For
     `nvim/lazy-lock.json` it also prints the names and commits of the changed plugins.
-  - Each tested commit gets its own image, `localhost/dotfiles-integration:<commit>`, which is
-    kept. Remove the ones you no longer need with `podman rmi`.
+  - Each tested commit gets its own image, `localhost/dotfiles-integration:<commit>`, and
+    the images of earlier runs are removed after the test, so one image normally remains.
+    An image that is in use or cannot be removed stays; this is reported but does not change
+    the test result. Runs of the same user do not overlap: a later one waits for the earlier
+    one to finish. To remove the last image too, list it with
+    `podman images localhost/dotfiles-integration` and run `podman rmi` on its name.
   - The full output is saved to a file on the host. On failure, a short summary to paste
     into a report is printed at the end.
   - CI runs it weekly and on demand (`.github/workflows/integration.yml`), not on pull requests.
