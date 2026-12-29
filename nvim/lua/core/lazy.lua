@@ -2,16 +2,69 @@
 -- Bootstrap lazy.nvim (the plugin manager that replaces vim-plug) and load
 -- every plugin spec under lua/plugins/.
 
+local uv = vim.uv or vim.loop
 local lazypath = vim.fn.stdpath("data") .. "/lazy/lazy.nvim"
-if not (vim.uv or vim.loop).fs_stat(lazypath) then
+
+-- The commit of lazy.nvim pinned in lazy-lock.json, or nil if there is none.
+local function pinned_commit()
+  local file = io.open(vim.fn.stdpath("config") .. "/lazy-lock.json", "r")
+  if not file then
+    return nil
+  end
+  local text = file:read("*a")
+  file:close()
+  local ok, lock = pcall(vim.json.decode, text)
+  local entry = ok and type(lock) == "table" and lock["lazy.nvim"]
+  local commit = type(entry) == "table" and entry.commit
+  if type(commit) == "string" and #commit == 40 and not commit:find("%X") then
+    return commit
+  end
+  return nil
+end
+
+local function git(...)
+  local ok, out = pcall(vim.fn.system, { "git", ... })
+  return ok and vim.v.shell_error == 0, out
+end
+
+-- Fetch the pinned commit, or the stable release if nothing is pinned. lazy.nvim
+-- rewrites lazy-lock.json with the versions it finds, so any other version would
+-- modify the tracked file on the first start of a new machine.
+-- Everything happens in a new temporary directory, which is moved into place only
+-- when it is complete: a failure never leaves a wrong version for the next start.
+local function bootstrap()
   local repo = "https://github.com/folke/lazy.nvim.git"
-  local out = vim.fn.system({
-    "git", "clone", "--filter=blob:none", "--branch=stable", repo, lazypath,
-  })
-  if vim.v.shell_error ~= 0 then
+  local parent = vim.fn.fnamemodify(lazypath, ":h")
+  vim.fn.mkdir(parent, "p")
+  local tmp, reason = uv.fs_mkdtemp(parent .. "/.bootstrap-XXXXXX")
+  if not tmp then
+    return false, reason
+  end
+
+  local dir = tmp .. "/lazy.nvim"
+  local commit = pinned_commit()
+  local ok, out
+  if commit then
+    ok, out = git("clone", "--filter=blob:none", "--no-checkout", repo, dir)
+    if ok then
+      ok, out = git("-C", dir, "checkout", "--detach", commit)
+    end
+  else
+    ok, out = git("clone", "--filter=blob:none", "--branch=stable", repo, dir)
+  end
+  if ok then
+    ok, out = uv.fs_rename(dir, lazypath)
+  end
+  vim.fn.delete(tmp, "rf")
+  return ok, out
+end
+
+if not uv.fs_stat(lazypath) then
+  local ok, out = bootstrap()
+  if not ok then
     vim.api.nvim_echo({
       { "Failed to clone lazy.nvim:\n", "ErrorMsg" },
-      { out, "WarningMsg" },
+      { tostring(out), "WarningMsg" },
       { "\nPress any key to exit...", "MoreMsg" },
     }, true, {})
     vim.fn.getchar()
