@@ -7,8 +7,9 @@
 # 中で呼ぶと ERR が失われるため、必ず現在のシェルで呼ぶ。
 
 # 呼び出し元の値で、別のリポジトリを調べたり、別の場所へ移動したりしないよう、読み込んだ時点で消す。
-# Git の変数は、Git の hook から make test を実行したときなどに設定されている。必要なテストは、このあとで設定する
-unset CDPATH "${!GIT_@}"
+# Git の変数は、Git の hook から make test を実行したときなどに設定されている。必要なテストは、このあとで設定する。
+# ZDOTDIR があると、HOME を替えても、利用者の zsh の設定を読む
+unset CDPATH ZDOTDIR "${!GIT_@}"
 
 # test_skip LABEL REASON
 # 前提が満たされず実行しなかった検査を表示し、TEST_SKIP_LOG（ランナーが用意する）が

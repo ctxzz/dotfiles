@@ -344,17 +344,17 @@ BODY
 }
 
 unit13() {
-    e_header "N-16: 呼び出し元の Git の変数と CDPATH を、テストで使わない"
+    e_header "N-16: 呼び出し元の Git の変数、CDPATH、ZDOTDIR を、テストで使わない"
     local outer file line found=0
     setup_dirs
     put a_test.sh <<'BODY'
-echo "GIT=[${!GIT_@}] CDPATH=[${CDPATH-なし}]"
+echo "GIT=[${!GIT_@}] CDPATH=[${CDPATH-なし}] ZDOTDIR=[${ZDOTDIR-なし}]"
 BODY
-    run_runner GIT_DIR=/nonexistent GIT_WORK_TREE=/nonexistent GIT_INDEX_FILE=/nonexistent CDPATH=/nonexistent
+    run_runner GIT_DIR=/nonexistent GIT_WORK_TREE=/nonexistent GIT_INDEX_FILE=/nonexistent CDPATH=/nonexistent ZDOTDIR=/nonexistent
     check "ランナーから: 終了コード 0" [ "$RC" -eq 0 ]
-    check "ランナーから: 渡らない" contains "$OUT" "GIT=[] CDPATH=[なし]"
-    OUT="$(GIT_DIR=/nonexistent GIT_CONFIG_COUNT=0 CDPATH=/nonexistent bash "$DIR/a_test.sh" 2>&1)" || :
-    check "直接実行: 渡らない" contains "$OUT" "GIT=[] CDPATH=[なし]"
+    check "ランナーから: 渡らない" contains "$OUT" "GIT=[] CDPATH=[なし] ZDOTDIR=[なし]"
+    OUT="$(GIT_DIR=/nonexistent GIT_CONFIG_COUNT=0 CDPATH=/nonexistent ZDOTDIR=/nonexistent bash "$DIR/a_test.sh" 2>&1)" || :
+    check "直接実行: 渡らない" contains "$OUT" "GIT=[] CDPATH=[なし] ZDOTDIR=[なし]"
 
     # DOTPATH が無いときは、相対パスの $0 から求める。CDPATH の先にも同じ名前の場所を置く
     new_tmp_dir; outer="$NEW_DIR"
