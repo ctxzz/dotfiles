@@ -79,21 +79,63 @@ claude_hooks_state() {
     return 0
 }
 
+# is_searchable_dir DIR
+# DIR がディレクトリで（リンクはたどる）、検索の権限（x）があれば 0 を返す。
+# 検索の権限が無いディレクトリでは、中にあるものについて [ -e ] も [ -L ] も偽になる。
+# 中に「無い」ことを確かめたといえるのは、これが 0 を返すときだけである。
+is_searchable_dir() {
+    [ -d "$1" ] && [ -x "$1" ]
+}
+
+# unsearchable_dir PATH
+# PATH（絶対パス）の親までのディレクトリを / から順に調べ、あるのに検索できないものがあれば、
+# 最初の 1 つを標準出力に返す。無ければ何も出力しない。ファイルシステムは変更しない。戻り値は常に 0。
+# 途中のディレクトリが本当に無ければ、PATH も無いと分かるので、何も出力しない。
+# 途中にたどれないリンクがあれば、その先が本当に無いのか、検索できないだけなのかを調べる。
+# 2 つ目の引数は、リンクをたどった回数（内部で使う）。輪になったリンクで止まるために数える。
+unsearchable_dir() {
+    local rest="${1#/}" depth="${2:-0}" dir="/" target
+    while :; do
+        if [ -d "$dir" ]; then
+            if ! is_searchable_dir "$dir"; then
+                printf '%s\n' "$dir"
+                return 0
+            fi
+        elif [ -L "$dir" ] && [ "$depth" -lt 40 ]; then
+            # リンク先を読み取れなければ、確かめられないものとして扱う
+            target="$(readlink "$dir")" || { printf '%s\n' "$dir"; return 0; }
+            case "$target" in
+                /*) ;;
+                *) target="${dir%/*}/$target" ;;
+            esac
+            # リンク先そのものも調べるよう、その中のものとして渡す
+            unsearchable_dir "$target/." "$((depth + 1))"
+            return 0
+        else
+            return 0
+        fi
+        # 最後の要素は PATH そのものなので、調べない
+        case "$rest" in
+            */*) dir="${dir%/}/${rest%%/*}"; rest="${rest#*/}" ;;
+            *) return 0 ;;
+        esac
+    done
+}
+
 # uninstall_guard HOME_DIR REPO
 # REPO を削除してよければ 0 を返す。Claude Code の状態を失うおそれがあれば、
 # 理由を標準エラーに出して 1 を返す。ファイルシステムは変更しない。
-# 確かめられなかったことを、「無い」とはみなさない。検索の権限が無いディレクトリでは、
-# 中にあるものについて [ -e ] も [ -L ] も偽になるので、先に検索できることを確かめる。
+# 確かめられなかったことを、「無い」とはみなさない。先に、検索できることを確かめる。
 uninstall_guard() {
     local home_dir="$1" repo="$2" state entries
-    if [ ! -d "$home_dir" ] || [ ! -x "$home_dir" ]; then
+    if ! is_searchable_dir "$home_dir"; then
         {
             echo "error: HOME（${home_dir}）を確認できないため、削除を中止します。"
             echo "       ディレクトリがあることと、検索の権限（x）があることを確認してください。"
         } >&2
         return 1
     fi
-    if [ ! -d "$repo" ] || [ ! -x "$repo" ]; then
+    if ! is_searchable_dir "$repo"; then
         {
             echo "error: リポジトリ（${repo}）を確認できないため、削除を中止します。"
             echo "       ディレクトリがあることと、検索の権限（x）があることを確認してください。"

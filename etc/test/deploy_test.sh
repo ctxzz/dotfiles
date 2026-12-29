@@ -1593,6 +1593,114 @@ EOF
     check "リンク元が、先のあるリンクなら、すべて張る" deployed_except ""
 }
 
+# cleaned_outside DIR: 直前の make のあと、DIR の下のリンクだけが残り、ほかがすべて消えている。
+# HIDDEN に、残ったリンクを 1 行 1 件で入れる
+HIDDEN=""
+# shellcheck disable=SC2329
+cleaned_outside() {
+    local kind src dst bad=0
+    HIDDEN=""
+    while IFS=$'\t' read -r kind src dst; do
+        case "$dst" in
+            "$1"/*)
+                HIDDEN="$HIDDEN$dst"$'\n'
+                links_to "$dst" "$src" || { echo "残っていない: $dst"; bad=1; } ;;
+            *) is_absent "$dst" || { echo "消えていない（$kind）: $dst"; bad=1; } ;;
+        esac
+    done < <(run_make "$FIXTURE" "$FHOME" list-links)
+    [ -n "$HIDDEN" ] || { echo "対象のリンクが無い: $1"; bad=1; }
+    return "$bad"
+}
+
+unit38() {
+    e_header "D-23: 検索できないディレクトリの中のリンクを、無いとみなさない"
+    local name mode probe dir dst missing flag outside
+    while read -r mode name probe; do
+        setup_fixture
+        make_target deploy
+        check "前提: deploy の終了コード 0" [ "$RC" -eq 0 ]
+        dir="$FHOME"
+        [ "$name" = "~" ] || dir="$FHOME/$name"
+        make_rm_stub
+        lock_dir "$mode" "$dir"
+        if [ -L "$dir/$probe" ]; then
+            unlock_dir
+            test_skip "D-23 $name の権限 $mode" "権限を外しても検索できる（root など）ため確認できない"
+            continue
+        fi
+        make_stubbed "$FIXTURE" "$FHOME" clean
+        unlock_dir
+        check "$mode $name: clean の終了コードが 0 でない" [ "$RC" -ne 0 ]
+        check "$mode $name: 最後にまとめて知らせる" contains "$OUT" "error: リンクの一部を削除できませんでした。"
+        check "$mode $name: 検索できないところだけが残る" cleaned_outside "$dir"
+        missing=""
+        while IFS= read -r dst; do
+            contains "$OUT" "リンクの有無を確かめられません: $dst（${dir}）" || missing="$missing $dst"
+        done < <(printf '%s' "$HIDDEN")
+        check "$mode $name: 確かめられないリンクと、理由のディレクトリがすべて出る（出ないもの:${missing:- 無し}）" \
+            [ -z "$missing" ]
+
+        # make -k（失敗しても、ほかのターゲットを続ける指定）でも、削除には進まない
+        for flag in "" -k; do
+            lock_dir "$mode" "$dir"
+            # shellcheck disable=SC2086
+            make_stubbed "$FIXTURE" "$FHOME" $flag uninstall
+            unlock_dir
+            check "$mode $name: make $flag uninstall の終了コードが 0 でない" [ "$RC" -ne 0 ]
+            check "$mode $name: make $flag uninstall を実行した" [ "$RC" -ne 99 ]
+            check "$mode $name: make $flag uninstall は、リポジトリの削除に進まない" [ ! -s "$RM_LOG" ]
+        done
+
+        make_stubbed "$FIXTURE" "$FHOME" uninstall
+        check "$mode $name: 権限を戻せば、リンクを消して削除に進む" \
+            [ "$RC:$(find "$FHOME" -type l):$(cat "$RM_LOG")" = "0::-rf|--|$FIXTURE" ]
+    done <<'EOF'
+0600 .config nvim
+0000 .config nvim
+0600 .claude settings.json
+0600 .claude/skills commit
+0600 .claude/hooks check-shell.sh
+0600 ~ .zshrc
+EOF
+
+    # ~/.config がリンクで、その先への途中のディレクトリを検索できない
+    setup_fixture
+    new_tmp_dir; outside="$NEW_DIR"
+    mkdir -p "$outside/locked/config"
+    ln -s "$outside/locked/config" "$FHOME/.config"
+    make_target deploy
+    lock_dir 0600 "$outside/locked"
+    if [ -d "$FHOME/.config" ]; then
+        unlock_dir
+        test_skip "D-23 リンクの先" "権限を外しても検索できる（root など）ため確認できない"
+    else
+        make_target clean
+        unlock_dir
+        check "リンクの先を検索できない: 終了コードが 0 でない" [ "$RC" -ne 0 ]
+        check "リンクの先を検索できない: 理由のディレクトリが出る" \
+            contains "$OUT" "リンクの有無を確かめられません: $FHOME/.config/nvim（$outside/locked）"
+    fi
+
+    # 本当に無い場合は、これまでどおり成功する
+    for name in absent dangling file; do
+        setup_fixture
+        case "$name" in
+            dangling) ln -s "$FHOME/none" "$FHOME/.config" ;;
+            file) echo "mine" > "$FHOME/.config" ;;
+        esac
+        make_target clean
+        check "~/.config が無い（${name}）: 何も出さずに終了コード 0" \
+            [ "$RC:$OUT" = "0:Remove symlinks created by deploy from your home directory..." ]
+        make_rm_stub
+        make_stubbed "$FIXTURE" "$FHOME" uninstall
+        check "~/.config が無い（${name}）: uninstall は削除に進む" [ "$RC:$(cat "$RM_LOG")" = "0:-rf|--|$FIXTURE" ]
+    done
+    setup_fixture
+    printf '\nunsearchable_dir() { return 1; }\n' >> "$FIXTURE/etc/lib/link.sh"
+    make_target clean
+    check "調べる処理そのものの失敗を、無いとみなさない" [ "$RC" -ne 0 ]
+}
+
 # make_failing CMD TARGET: 引数に TARGET があるときだけ失敗し、ほかは本物を実行する CMD を
 # 新しいディレクトリ FAIL_BIN に置く
 FAIL_BIN=""
@@ -1721,6 +1829,7 @@ main() {
     unit35
     unit36
     unit37
+    unit38
     dh01
     dh02
     dh03

@@ -368,6 +368,66 @@ file other
 CASES
 }
 
+unit14() {
+    e_header "L-10: unsearchable_dir"
+    local case path want got rc before
+    while read -r case path want; do
+        setup
+        mkdir -p "$TMP/ho me/dir/sub" "$TMP/out/locked/sub"
+        [ "$want" != - ] || want=""
+        case "$case" in
+            visible|absent|file|to-file) ;;
+            dangling) ln -s "$TMP/none/sub" "$TMP/ho me/link" ;;
+            loop)     ln -s link "$TMP/ho me/link" ;;
+            leaf-*)   lock_dir "${case#leaf-}" "$TMP/ho me/dir/sub" ;;
+            home-*)   lock_dir "${case#home-}" "$TMP/ho me" ;;
+            mid-*)    lock_dir "${case#mid-}" "$TMP/ho me/dir" ;;
+            link)     ln -s "$TMP/out/locked/sub" "$TMP/ho me/link" ;;
+            relative) ln -s ../out/locked/sub "$TMP/ho me/link" ;;
+            chain)    ln -s ../out/link "$TMP/ho me/link"; ln -s locked/sub/x "$TMP/out/link" ;;
+        esac
+        [ "$case" != file ] || echo x > "$TMP/ho me/file"
+        [ "$case" != to-file ] || ln -s "$TMP/src" "$TMP/ho me/link"
+        case "$case" in link|relative|chain) lock_dir 0600 "$TMP/out/locked" ;; esac
+        if [ -n "$LOCKED_DIR" ] && [ -x "$LOCKED_DIR" ]; then
+            test_skip "L-10 $case" "権限を外しても検索できる（root など）ため確認できない"
+            unlock_dir
+            teardown
+            continue
+        fi
+        rc=0
+        got="$(unsearchable_dir "$TMP/ho me/$path")" || rc=$?
+        unlock_dir
+        # リンクをたどった先は「..」を含むことがあるので、物理パスで比べる
+        [ -z "$got" ] || got="$(unset CDPATH; cd -P "$got" && pwd -P)"
+        [ -z "$want" ] || want="$(unset CDPATH; cd -P "$TMP/$(printf '%s' "$want" | tr '+' ' ')" && pwd -P)"
+        if [ "$got" = "$want" ] && [ "$rc" -eq 0 ]; then
+            e_success "$case: ${want:-（無し）}"
+        else
+            e_failure "$case: 期待 [$want] / 実際 [$got]（戻り値 ${rc}）"
+            ERR=1
+        fi
+        teardown
+    done <<'CASES'
+visible dir/sub/x -
+absent none/sub/x -
+file file/x -
+to-file link/x -
+dangling link/x -
+loop link/x -
+leaf-0600 dir/sub/x ho+me/dir/sub
+leaf-0600 dir/sub -
+leaf-0000 dir/sub/x ho+me/dir/sub
+mid-0600 dir/sub/x ho+me/dir
+mid-0600 dir/none/x ho+me/dir
+home-0600 dir/x ho+me
+home-0600 x ho+me
+link link/x out/locked
+relative link/x out/locked
+chain link/x out/locked
+CASES
+}
+
 main() {
     unit1
     unit2
@@ -382,6 +442,7 @@ main() {
     unit11
     unit12
     unit13
+    unit14
 
     if [ "$ERR" -eq 0 ]; then
         e_success "すべての link.sh のテストが成功しました"
