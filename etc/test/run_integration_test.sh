@@ -60,6 +60,9 @@ g() { git -C "$REPO" -c user.name=test -c user.email=test@example.invalid -c com
 
 # --- 入口 -----------------------------------------------------------------------
 
+# 入口が排他に使うディレクトリ。本物の /tmp のものを使わないよう、写しの中で書き換える
+LOCK_DIR="$TEST_HOME/lock dir"
+
 # new_repo: 入口を実行できる、小さなリポジトリを作って REPO に入れる
 new_repo() {
     local dir
@@ -68,7 +71,8 @@ new_repo() {
     make_fixture "$REPO" || exit 1
     while IFS= read -r dir; do : > "$dir/keep"; done < <(find "$REPO" -type d -empty)
     mkdir -p "$REPO/etc/test/integration" || exit 1
-    cp "$DOTPATH/etc/test/container_context.sh" "$ENTRY" "$REPO/etc/test/" || exit 1
+    cp "$DOTPATH/etc/test/container_context.sh" "$REPO/etc/test/" || exit 1
+    sed "s|^LOCK_DIR=.*|LOCK_DIR='$LOCK_DIR'|" "$ENTRY" > "$REPO/etc/test/run_integration.sh" || exit 1
     echo 'FROM scratch' > "$REPO/etc/test/integration/Containerfile"
     printf '*.env\n.gitconfig\n' > "$REPO/.dockerignore"
     git init -q "$REPO" || exit 1
@@ -80,13 +84,18 @@ new_repo() {
 # スタブは、引数を 1 行 1 件で PODMAN_LOG に、build の対象の一覧を PODMAN_LOG.tree に書く。
 # INFO_RC、BUILD_RC、RUN_RC は終了コード、BUILD_OUT と RUN_OUT は podman build と run の出力、
 # KILL は途中で TERM を送る。IMAGES は残っているイメージの一覧（podman image ls の出力）、LS_RC は
-# その終了コード、IN_USE は使われていて消せないイメージの名前
-export PODMAN_LOG="" PID_FILE=""
+# その終了コード、IN_USE は使われていて消せないイメージの名前。
+# STORE があれば、イメージの一覧をそのディレクトリに持ち、build で足し、image rm で消す。
+# RUN_SLEEP は podman run にかける秒数
+export PODMAN_LOG="" PID_FILE="" RUN_FILE=""
+HOLD=""  # 入口と podman run の番号を書くファイルの、名前の初めの部分
 PASSED_LINE="統合テストの結果: 成功"
 run_entry() {
     local stub
     rm -rf "$ENTRY_TMP"; mkdir "$ENTRY_TMP"
     new_tmp_dir; PODMAN_LOG="$NEW_DIR/log"; PID_FILE="$NEW_DIR/pid"; stub="$NEW_DIR/bin"
+    RUN_FILE="$NEW_DIR/run"
+    if [ -n "$HOLD" ]; then PID_FILE="$HOLD.pid"; RUN_FILE="$HOLD.run"; fi
     : > "$PODMAN_LOG"
     mkdir "$stub"
     cat > "$stub/podman" <<'END'
@@ -98,6 +107,10 @@ case "$1" in
         for dir in "$@"; do :; done
         find "$dir" > "$PODMAN_LOG.tree"
         printf '%s\n' "${BUILD_OUT:-build output}"
+        if [ -n "${STORE:-}" ]; then
+            while [ "$1" != -t ]; do shift; done
+            : > "$STORE/${2##*:}"
+        fi
         if [ -n "${KILL:-}" ]; then
             kill -TERM "$(cat "$PID_FILE")"
             sleep 1
@@ -106,16 +119,28 @@ case "$1" in
         exit "${BUILD_RC:-0}"
         ;;
     run)
+        echo "$$" > "$RUN_FILE"
+        if [ -n "${STORE:-}" ] && [ ! -e "$STORE/${!##*:}" ]; then echo "no such image" >&2; exit 125; fi
+        for ((i = 0; i < ${RUN_SLEEP:-0}; i++)); do sleep 1; done
         printf '%s\n' "$RUN_OUT"
         echo "container stderr" >&2
         exit "${RUN_RC:-0}"
         ;;
     image)
         case "$2" in
-            ls) printf '%s\n' "${IMAGES:-}"; exit "${LS_RC:-0}" ;;
+            ls)
+                if [ -n "${STORE:-}" ]; then
+                    ls "$STORE" | sed 's|^|localhost/dotfiles-integration:|'
+                    sleep 1 # 一覧を取ってから消すまでに、ほかの実行が割り込めるようにする
+                    exit 0
+                fi
+                printf '%s\n' "${IMAGES:-}"
+                exit "${LS_RC:-0}"
+                ;;
             rm)
                 for name in "$@"; do :; done
                 if [ "$name" = "${IN_USE:-}" ]; then echo "podman rm error" >&2; exit 2; fi
+                if [ -n "${STORE:-}" ]; then rm "$STORE/${name##*:}" || exit 1; fi
                 echo "podman rm output"
                 ;;
         esac
@@ -126,7 +151,7 @@ END
     RC=0
     OUT="$(PATH="$stub:$PATH" TMPDIR="$ENTRY_TMP" RUN_OUT="${RUN_OUT-$PASSED_LINE}" BUILD_OUT="${BUILD_OUT:-}" \
         INFO_RC="${INFO_RC:-}" BUILD_RC="${BUILD_RC:-}" RUN_RC="${RUN_RC:-}" KILL="${KILL:-}" \
-        IMAGES="${IMAGES:-}" LS_RC="${LS_RC:-}" IN_USE="${IN_USE:-}" \
+        IMAGES="${IMAGES:-}" LS_RC="${LS_RC:-}" IN_USE="${IN_USE:-}" STORE="${STORE:-}" RUN_SLEEP="${RUN_SLEEP:-}" \
         bash -c 'echo "$$" > "$PID_FILE"; exec bash "$@"' _ "$REPO/etc/test/run_integration.sh" ${1+"$@"} 2>&1)" || RC=$?
 }
 # args_of NAME: podman NAME に渡された引数。called NAME: podman NAME が呼ばれた
@@ -371,6 +396,79 @@ $old"
     check "ビルドが失敗したら、片付けない" not called image
     IMAGES="$now" run_entry
     check "今回のイメージしか無ければ、何も消さない" [ -z "$(removed)" ]
+}
+
+# background_entry NAME: 裏で入口を実行する。結果を $BG/NAME.rc、.out、.built に、入口の番号を .pid に、
+# podman run の番号を .run に残す
+BG=""
+background_entry() {
+    ENTRY_TMP="$BG/$1.tmp" HOLD="$BG/$1"
+    run_entry
+    if called build; then : > "$BG/$1.built"; fi
+    printf '%s\n' "$OUT" > "$BG/$1.out"
+    echo "$RC" > "$BG/$1.rc"
+}
+# wait_for CMD...: CMD が成功するまで、10 秒まで待つ
+wait_for() {
+    local i
+    for i in $(seq 100); do ! "$@" 2>/dev/null || return 0; sleep 0.1; done
+    echo "待ちきれませんでした（$i 回）: $*" >&2
+    return 1
+}
+in09() {
+    e_header "IN-09: 同時に実行しても、イメージが 1 つ残る"
+    local first store holder pid job target
+    new_tmp_dir; BG="$NEW_DIR"; store="$BG/store"; mkdir "$store"
+    new_repo; first="$REPO"
+    new_repo
+    g commit -q --allow-empty -m 'second commit'
+    export STORE="$store" RUN_SLEEP=1
+    (REPO="$first"; background_entry a) &
+    (background_entry b) &
+    wait
+    check "どちらも成功する" [ "$(cat "$BG/a.rc" "$BG/b.rc" | tr '\n' ' ')" = "0 0 " ]
+    OUT="$(cat "$BG/a.out" "$BG/b.out"; ls "$store")"
+    check "イメージが、ちょうど 1 つ残る" [ "$(ls "$store" | grep -c .)" -eq 1 ]
+    check "待つほうは、待っていることを 1 度だけ伝える" [ "$(printf '%s\n' "$OUT" | grep -c '終わるのを待ちます')" -eq 1 ]
+    unset STORE RUN_SLEEP
+
+    e_header "IN-09: 実行中のものがあれば、ビルドを始めずに待つ"
+    (RUN_SLEEP=30; background_entry c) &
+    job=$!
+    check "先の実行が、コンテナを始める" wait_for test -s "$BG/c.run"
+    holder="$(cat "$BG/c.pid")"
+    (background_entry d) &
+    pid=$!
+    sleep 3
+    kill -TERM "$(cat "$BG/d.pid")"
+    wait "$pid" || :
+    OUT="$(cat "$BG/d.out")"
+    check "待っているあいだに TERM を受けたら、143 で終わる" [ "$(cat "$BG/d.rc")" = 143 ]
+    check "待っていることを伝える" contains "$OUT" "終わるのを待ちます"
+    check "ビルドを始めていない" is_absent "$BG/d.built"
+    check "一時ディレクトリが残らない" [ -z "$(ls -A "$BG/d.tmp")" ]
+
+    e_header "IN-09: 強制終了しても、次の実行を妨げない"
+    kill -KILL "$holder"
+    # 残った podman（のスタブ）が、排他を持ち続けない
+    check "podman は、まだ動いている" kill -0 "$(cat "$BG/c.run")"
+    run_entry
+    check "次の実行が成功する" [ "$RC" -eq 0 ]
+    check "待たずに始まる" not contains "$OUT" "待ちます"
+    kill -KILL "$(cat "$BG/c.run")"
+    wait "$job" || :
+
+    e_header "IN-09: 排他のためのディレクトリを、信用できなければ止まる"
+    rm -r "$LOCK_DIR"
+    new_tmp_dir; target="$NEW_DIR"; ln -s "$target" "$LOCK_DIR"
+    run_entry
+    check "リンクなら、失敗する" [ "$RC" -eq 1 ]
+    check "ビルドしない" not called build
+    check "理由が出る" contains "$OUT" "排他"
+    check "リンクの先に、何も作らない" [ -z "$(ls -A "$target")" ]
+    rm "$LOCK_DIR"
+    run_entry
+    check "無ければ、本人だけが使えるものを作る" [ -n "$(find "$LOCK_DIR" -prune -type d -perm 0700)" ]
 }
 
 # --- 統合テストの本体（run.sh）の部品 ------------------------------------------------
@@ -1281,7 +1379,7 @@ main() {
         test_require "$tool" "run_integration_test.sh 全体" || return 0
     done
     # 引数があれば、その名前の検査だけを実行する
-    [ "$#" -gt 0 ] || set -- in01 in02 in03 in04 in05 in06 in07 in08 \
+    [ "$#" -gt 0 ] || set -- in01 in02 in03 in04 in05 in06 in07 in08 in09 \
         rs01 rs02 rs03 rs04 rs05 rs06 rs07 rs08 rs09 rs10 rs11 rs13 rs15 rs16 rs17 pt01 zs01 nv01
     for name in "$@"; do
         "$name"
