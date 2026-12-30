@@ -64,7 +64,7 @@ zsh_zinit_lock() {
     while IFS= read -r repo; do
         case "$DOC_NL$rows" in
             *"$DOC_NL$repo "*) ;;
-            *) missing="$missing、$repo" ;;
+            *) missing="${missing}、$repo" ;;
         esac
     done < <(echo "$ZINIT_REPO"; zinit_plugins "$DOTPATH/.zsh/60_zinit.zsh")
     if [ -n "$errors" ]; then
@@ -85,9 +85,9 @@ zsh_zinit_lock() {
         [ -e "$dir" ] || continue
         total=$((total + 1))
         if ! head="$(zinit_head "$dir")"; then
-            broken="$broken、$repo"
+            broken="${broken}、$repo"
         elif [ "$head" != "$commit" ]; then
-            differ="$differ、$repo"
+            differ="${differ}、$repo"
         fi
     done < <(printf '%s\n' "$rows")
     if [ -n "$differ" ]; then
