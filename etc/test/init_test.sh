@@ -811,7 +811,7 @@ up12() {
     e_header "UP-12: zsh が Homebrew に無い、または版を調べるコマンドが失敗する"
     local state
     for state in none before after; do
-        echo "版を調べられるのは: $state（none は、前もあとも失敗する）"
+        echo "版を調べられるのは: ${state}（none は、前もあとも失敗する）"
         setup_satisfied
         if [ "$state" != "none" ]; then set_state "zsh_$state" "zsh 5.9.2"; fi
         run_target upgrade

@@ -8,6 +8,7 @@ trap 'echo Error: $0: stopped; exit 1' ERR INT
 . "$DOTPATH"/etc/test/test_lib.sh
 . "$DOTPATH"/etc/test/deploy_helpers.sh
 . "$DOTPATH"/etc/lib/verify_source.sh
+. "$DOTPATH"/etc/test/shellcheck_targets.sh
 
 ERR=0
 export ERR
@@ -32,7 +33,19 @@ readonly KEY_HOME
 
 cleanup_verify_source_test() {
     if has gpgconf; then GNUPGHOME="$KEY_HOME" gpgconf --kill all >/dev/null 2>&1 || true; fi
+    unlock_left
     rm -rf "${KEY_HOME:?}" "${TEST_HOME:?}"
+}
+# unlock_left: VS-14 が書き込めなくしたディレクトリを、書き込めるように戻す。GNUPGHOME の分は /tmp の
+# 直下にあるので、ここで消す。もとの権限は umask で変わるため、決まった値にせず、外した u+w だけを戻す
+unlock_left() {
+    local dir
+    [ -f "$TEST_HOME/locked" ] || return 0
+    while IFS= read -r dir; do
+        if [ -d "$dir/locked" ]; then chmod u+w "$dir/locked"; fi
+        case "$dir" in /tmp/dotfiles-gpg.*) rm -rf "$dir" ;; esac
+    done < "$TEST_HOME/locked"
+    rm -f "$TEST_HOME/locked"
 }
 trap cleanup_verify_source_test EXIT
 
@@ -309,6 +322,159 @@ vs13() {
     if [ -z "$bad" ]; then ok "$GH_APT_KEY_CURRENT"; else ng "${GH_APT_KEY_CURRENT}: $bad"; fi
 }
 
+# caller.sh CASE LOCK...: 呼び出し側（20_mise.sh など）と同じく、set -eu、ERR の trap、EXIT での片付けを使って
+# 検証する。LOCK（work、home）のディレクトリを、検証の途中で消せなくする。
+# CASE は、good（検証に成功）、bad（失敗）、stop（途中で、終了コード 3 で終わる）。
+# bash 3.2 は、コマンド置換の中の case を正しく読めないので、先にファイルに書く
+write_caller() {
+    cat > "$WORK/caller.sh" <<'END'
+trap 'echo "ERR trap"; exit 1' ERR INT
+set -eu
+. "$DOTPATH"/etc/lib/vital.sh
+. "$DOTPATH"/etc/lib/verify_source.sh
+trap 'verify_end; echo "片付けのあと"' EXIT
+case_name="$1"; shift
+locks="$*"
+gpg_path="$(command -v gpg)"
+lock_dirs() {
+    local name dir
+    for name in $locks; do
+        case "$name" in work) dir="$VERIFY_WORK" ;; home) dir="$VERIFY_HOME" ;; esac
+        mkdir "$dir/locked"
+        : > "$dir/locked/file"
+        echo "$dir" >> "$LOCKED"
+        chmod u-w "$dir/locked"
+    done
+}
+gpg() {
+    case " $* " in *" --decrypt "*)
+        lock_dirs
+        echo "作業: $VERIFY_WORK"
+        echo "鍵束: $VERIFY_HOME" ;;
+    esac >&4
+    # bash 3.2 は、set -e のもとで command が失敗すると、呼び出し元が || で受けていても止まるので、パスで呼ぶ
+    "$gpg_path" "$@"
+}
+exec 4>&1
+if [ "$case_name" = stop ]; then
+    verify_begin "$TMP"
+    lock_dirs
+    echo "作業: $VERIFY_WORK"
+    echo "鍵束: $VERIFY_HOME"
+    exit 3
+fi
+sig="$GOOD_SIG"
+if [ "$case_name" = bad ]; then sig="$BAD_SIG"; fi
+if verify_signed_file "$KEY" "$WANT" "$sig" "$TMP" out; then echo "結果: 成功"; else echo "結果: $VERIFY_ERROR"; fi
+echo "変数: [$VERIFY_WORK][$VERIFY_HOME]"
+END
+}
+# caller CASE LOCK...: caller.sh の出力を CALLER_OUT、終了コードを CALLER_RC に入れる
+CALLER_OUT=""
+CALLER_RC=0
+caller() {
+    new_tmp_dir
+    CALLER_RC=0
+    CALLER_OUT="$(LOCKED="$TEST_HOME/locked" TMP="$NEW_DIR" KEY="$WORK/good.asc" WANT="$GOOD" \
+        GOOD_SIG="$WORK/good.sig" BAD_SIG="$WORK/other.sig" bash "$WORK/caller.sh" "$@" 2>&1)" || CALLER_RC=$?
+}
+# caller_line LABEL: CALLER_OUT のうち、「LABEL: 」に続く値
+caller_line() { printf '%s\n' "$CALLER_OUT" | sed -n "s/^$1: //p"; }
+
+vs14() {
+    e_header "VS-14: 検証に使ったディレクトリを消せなくても、検証の結果を変えない"
+    local name locks want work home expected label dir left
+    new_tmp_dir
+    chmod u-w "$NEW_DIR"
+    if ( : > "$NEW_DIR/file" ) 2>/dev/null; then
+        chmod u+w "$NEW_DIR"
+        test_skip "VS-14" "権限を外しても書き込める（root など）ため確認できない"
+        return 0
+    fi
+    chmod u+w "$NEW_DIR"
+    write_caller
+    for name in good bad stop; do
+        for locks in work home "work home"; do
+            label="${name}（${locks}）"
+            # shellcheck disable=SC2086
+            caller "$name" $locks
+            work="$(caller_line 作業)"
+            home="$(caller_line 鍵束)"
+            case "$name" in
+                good) want="0 成功 [][]" ;;
+                bad) want="0 wrong_signer [][]" ;;
+                stop) want="3  " ;;
+            esac
+            if [ "$CALLER_RC $(caller_line 結果) $(caller_line 変数)" = "$want" ]; then
+                ok "$label: 結果と終了コードが変わらず、変数が空になる"
+            else
+                ng "$label: 期待「${want}」と違う: $CALLER_RC / $CALLER_OUT"
+            fi
+            expected=""
+            case "$locks" in *work*) expected="$work" ;; esac
+            case "$locks" in *home*) expected="${expected:+$expected$'\n'}$home" ;; esac
+            if [ -n "$work" ] && [ -n "$home" ] \
+                && [ "$(printf '%s\n' "$CALLER_OUT" | sed -n 's/.*消せませんでした: //p')" = "$expected" ]; then
+                ok "$label: 残った場所だけを、1 行ずつ警告する"
+            else
+                ng "$label: 警告が違う: $CALLER_OUT"
+            fi
+            left=""
+            for dir in "$work" "$home"; do
+                if [ -e "$dir" ]; then left="${left:+$left$'\n'}$dir"; fi
+            done
+            if [ "$left" = "$expected" ]; then
+                ok "$label: 消せるほうは消す"
+            else
+                ng "$label: 残ったものが違う（作業: ${work}、鍵束: ${home}）"
+            fi
+            case "$CALLER_OUT" in
+                *"ERR trap"*) ng "$label: ERR の trap が動いた: $CALLER_OUT" ;;
+                *片付けのあと) ok "$label: 呼び出し側の片付けが、最後まで進む" ;;
+                *) ng "$label: 呼び出し側の片付けが止まった: $CALLER_OUT" ;;
+            esac
+            unlock_left
+        done
+    done
+}
+
+# listed_files FILE START END: FILE の、START で始まる行から END で始まる行までの表の、1 列目のファイル名
+listed_files() {
+    awk -v start="$2" -v end="$3" '
+        index($0, start) == 1 { on = 1; next }
+        on && index($0, end) == 1 { exit }
+        on && /^ *\| `[^`]*` \|/ { split($0, part, "`"); print part[2] }' "$DOTPATH/$1" | LC_ALL=C sort
+}
+
+# files_with FINGERPRINT: 指紋を含むファイル
+files_with() {
+    local file
+    while IFS= read -r file; do
+        if [ -f "$DOTPATH/$file" ] && grep -qF -e "$1" "$DOTPATH/$file"; then echo "$file"; fi
+    done < <(printf '%s\n' "$REPO_FILES") | LC_ALL=C sort
+}
+
+vs15() {
+    e_header "VS-15: 鍵を替えるときに直すファイルの一覧が、実際と同じである"
+    local REPO_FILES mise listed key
+    if ! REPO_FILES="$(list_repo_files)"; then ng "リポジトリのファイルの一覧を作れない"; return 0; fi
+    mise="$(sed -n 's/^MISE_KEY_FINGERPRINT="\([0-9A-F]\{40\}\)"$/\1/p' "$DOTPATH/etc/init/linux/20_mise.sh")"
+    listed="$(listed_files etc/init/linux/keys/README.md '8. ' '9. ')"
+    if [ -n "$mise" ] && [ -n "$listed" ] && [ "$listed" = "$(files_with "$mise")" ]; then
+        ok "mise（keys/README.md の手順 8）"
+    else
+        ng "mise（keys/README.md の手順 8）: 一覧は ${listed//$'\n'/ } / 実際は $(files_with "$mise" | tr '\n' ' ')"
+    fi
+    listed="$(listed_files docs/design/05b-sources.md '4. 公式の文書と一致した場合だけ' '5. ')"
+    for key in "$GH_APT_KEY_CURRENT" "$GH_APT_KEY_OLD"; do
+        if [ -n "$listed" ] && [ "$listed" = "$(files_with "$key")" ]; then
+            ok "GitHub CLI（05b-sources.md の 5 章）: $key"
+        else
+            ng "GitHub CLI（05b-sources.md の 5 章）: $key: 一覧は ${listed//$'\n'/ } / 実際は $(files_with "$key" | tr '\n' ' ')"
+        fi
+    done
+}
+
 # vs10: ほかのテストをすべて終えてから呼ぶ
 vs10() {
     e_header "VS-10: 利用者の鍵束に触れない"
@@ -346,6 +512,8 @@ main() {
     vs11
     vs12
     vs13
+    vs14
+    vs15
     vs10
     if [ "$ERR" -eq 0 ]; then
         e_success "すべての取得元の検証のテストが成功しました"

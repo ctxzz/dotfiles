@@ -157,7 +157,7 @@ context_verify() {
                 continue
                 ;;
             *)
-                context_mismatch "扱えない種類（$mode）" "$path"
+                context_mismatch "扱えない種類（${mode}）" "$path"
                 bad=1
                 continue
                 ;;

@@ -76,6 +76,7 @@ etc/init/
 etc/test/
 ├── test.sh                 # メインテストランナー
 ├── test_lib.sh             # スキップの記録（test_skip、test_require）
+├── bash32_test.sh          # 変数の直後に全角の文字を置いていないことの検査（bash、sh、zsh のファイルと、文書のコードブロック）
 ├── claude_hook_test.sh     # Claude Code の hook（claude/hooks/、settings.json の hooks）のテスト
 ├── claude_settings_test.sh # claude/settings.json の権限規則と sandbox の静的な検査
 ├── claude_migration_test.sh # README の ~/.claude 移行スクリプトのテスト（一時 HOME と fixture を使用）
@@ -111,7 +112,7 @@ etc/test/
 ├── shellcheck_judge_test.sh # ShellCheck の判定（shellcheck_lib.sh）のテスト
 ├── shellcheck_lib.sh       # ShellCheck の除外ルールと判定
 ├── shellcheck_test.sh      # シェルスクリプト静的解析（ShellCheck + zsh -n、読み取り専用）
-├── shellcheck_targets.sh   # 上記のチェック対象定義
+├── shellcheck_targets.sh   # 上記のチェック対象定義と、リポジトリのファイルの一覧
 ├── shellcheck_fix.sh       # ShellCheck 自動修正（make lint-fix）
 ├── update_test.sh          # make update のテスト（使い捨てのリポジトリを使用）
 ├── verify_source_test.sh   # 取得したものの検証（etc/lib/verify_source.sh）のテスト（使い捨ての鍵を使用。gpg が必要）
@@ -262,7 +263,7 @@ mise（バージョン管理ツール）の設定ディレクトリ。
 
 1. 共通テスト（`etc/test/*_test.sh`）を実行
 2. OS固有のテストがあれば実行（現在は osx/ だけ）
-3. 実行したファイルと失敗したファイルの数、スキップした検査の一覧を表示
+3. 実行したファイルと失敗したファイルの数、スキップした検査の一覧、時間のかかった上位 5 件を表示
 
 実行権限の有無によらず、すべての `*_test.sh` を `bash` で実行する。
 1 つでも失敗するか、テストファイルが 1 つも無ければ、終了コードは 1 になる。

@@ -42,20 +42,24 @@ unset MAKEFLAGS MFLAGS MAKEOVERRIDES MAKELEVEL
 TEST_DIR="${DOTFILES_TEST_DIR:-$DOTPATH/etc/test}"
 N_FILES=0
 FAILED=()
+TIMES=()  # 1 件ごとに「秒数、タブ、ファイル名」
 
 # run_test FILE: 実行権限の有無によらず bash で実行する。出力は解釈せずそのまま流す
 run_test() {
-    local name="${1##*/}"
+    local name="${1##*/}" start="$SECONDS" sec
 
     e_header "テスト実行中: $name"
     N_FILES=$((N_FILES + 1))
     if bash "$1"; then
-        e_success "$name: 失敗なし"
+        sec=$((SECONDS - start))
+        e_success "$name: 失敗なし（${sec} 秒）"
     else
-        e_failure "$name: テストが失敗しました"
+        sec=$((SECONDS - start))
+        e_failure "$name: テストが失敗しました（${sec} 秒）"
         FAILED+=("$name")
         ERR=1
     fi
+    TIMES+=("${sec}"$'\t'"$name")
 }
 
 # 自分が作った記録だけを消す
@@ -65,7 +69,7 @@ cleanup_skip_log() {
 
 # テスト結果の集計
 report() {
-    local n_skip=0 skips="" file label reason name
+    local n_skip=0 skips="" file label reason name sec
 
     if [ -f "$SKIP_LOG_FILE" ] && [ -r "$SKIP_LOG_FILE" ]; then
         while IFS=$'\t' read -r file label reason; do
@@ -85,6 +89,10 @@ report() {
     done
     echo "  スキップした検査: $n_skip 件"
     printf '%s' "$skips"
+    echo "  時間のかかったファイル（上位 5 件）:"
+    while IFS=$'\t' read -r sec name; do
+        echo "    - ${name}: ${sec} 秒"
+    done < <(printf '%s\n' "${TIMES[@]}" | LC_ALL=C sort -k1,1nr -k2 | awk 'NR <= 5')
 
     if [ "$ERR" -ne 0 ]; then
         e_failure "一部のテストが失敗しました"

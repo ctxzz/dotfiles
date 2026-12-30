@@ -590,7 +590,7 @@ repo="$HOME/.dotfiles"   # リポジトリの場所が違う場合は、この�
 src="$repo/.claude"
 dst="$HOME/.claude"
 changed="なし"
-stop() { echo "中止: $1（ここまでに変更したもの: $changed）" >&2; exit 1; }
+stop() { echo "中止: $1（ここまでに変更したもの: ${changed}）" >&2; exit 1; }
 
 # 1. 修正版の Makefile であること
 make -s --no-print-directory -C "$repo" list-not-deployed >/dev/null 2>&1 \
@@ -617,7 +617,7 @@ changed="バックアップ先 $backup の作成"
 cp -a "$src" "$backup/claude" || stop "バックアップのコピーに失敗しました"
 [ -d "$backup/claude" ] && [ ! -L "$backup/claude" ] || stop "バックアップが実ディレクトリではありません"
 dst_count="$(find "$backup/claude" | wc -l)" || stop "バックアップの件数を確認できません"
-[ "$src_count" -eq "$dst_count" ] || stop "バックアップの件数が一致しません（$src_count / $dst_count）"
+[ "$src_count" -eq "$dst_count" ] || stop "バックアップの件数が一致しません（$src_count / ${dst_count}）"
 changed="バックアップ $backup/claude の作成"
 echo "バックアップ作成完了: $backup/claude"
 
@@ -631,7 +631,7 @@ mv "$src" "$dst" || stop "移動に失敗しました"
 changed="バックアップ $backup/claude の作成、~/.claude のリンクの削除、実体の移動"
 [ -d "$dst" ] && [ ! -L "$dst" ] && [ ! -e "$src" ] || stop "移動後の状態が想定と異なります"
 moved_count="$(find "$dst" | wc -l)" || stop "移動後の件数を確認できません"
-[ "$moved_count" -eq "$src_count" ] || stop "移動後の件数が一致しません（$src_count / $moved_count）"
+[ "$moved_count" -eq "$src_count" ] || stop "移動後の件数が一致しません（$src_count / ${moved_count}）"
 
 echo "移行完了: ~/.claude（$moved_count 件）"
 BASH

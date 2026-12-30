@@ -34,6 +34,9 @@ MESSAGE="can't change option: zle"
 # 名前に空白と $data を含め、パスがシェルに再解釈されないことも、すべての検査で確かめる
 TMP="$(mktemp -d "${TMPDIR:-/tmp}/zsh_fzf_test \$data.XXXXXX")"
 trap 'rm -rf "${TMP:?}"' EXIT
+# zsh は、PATH のうち .. や . を含むディレクトリのコマンドを、$commands に入れない（実行はできる）。
+# TMPDIR に .. があると、.zshrc が fzf のスタブを見つけないので、実際のパスにする
+TMP="$(unset CDPATH; cd -P "$TMP" && pwd -P)"
 RC=0
 
 # check DESCRIPTION COMMAND...

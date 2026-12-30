@@ -235,6 +235,9 @@ zsh -lc 'env | grep "^FPATH="'
 - Tests focus on repository files and temporary environments. Init scripts for
   every OS are checked statically on any OS. Use `make doctor` to diagnose the
   machine configuration.
+- `bash32_test.sh` checks shell files and the shell code blocks in the docs for a variable
+  directly followed by a full-width character, which bash 3.2 (macOS) and zsh can misread.
+- Each test file's duration is shown, and the five slowest are listed at the end.
 - PowerShell syntax checks run when `pwsh` or `powershell.exe` is available.
   PowerShell is required on Linux CI.
 - Checks whose prerequisites are missing are counted and listed as skipped, not
@@ -362,27 +365,29 @@ Linux の `make init` は、mise のインストーラの署名と、GitHub CLI 
 1. 専用の一時ディレクトリに、鍵を取得する。同じシェルのまま 4 まで進める。
 
    ```bash
-   tmp="$(mktemp -d /tmp/key.XXXXXXXX)"
-   curl -fsSL -o "$tmp/gh.gpg" https://cli.github.com/packages/githubcli-archive-keyring.gpg
+   tmp="$(mktemp -d /tmp/key.XXXXXXXX)" &&
+     curl -fsSL -o "$tmp/gh.gpg" https://cli.github.com/packages/githubcli-archive-keyring.gpg
    ```
+
+   ここで失敗したら、先に進まず、4 で片付けてからやり直す。
 
 2. 鍵の内容を表示し、主鍵（`pub`）の数、指紋、期限を、[cli/cli の文書](https://github.com/cli/cli/blob/trunk/docs/install_linux.md)と見比べる。
 
    ```bash
-   gpg --homedir "$tmp" --show-keys "$tmp/gh.gpg"
+   gpg --homedir "${tmp:?}" --show-keys "$tmp/gh.gpg"
    ```
 
    文書に無い主鍵が 1 つでもあるか、期限の切れていない主鍵が無ければ、3 に進まず、4 で片付ける。
 3. 確かめられた場合だけ、正式な場所に置く。
 
    ```bash
-   sudo install -m 0644 "$tmp/gh.gpg" /usr/share/keyrings/githubcli-archive-keyring.gpg
+   sudo install -m 0644 "${tmp:?}/gh.gpg" /usr/share/keyrings/githubcli-archive-keyring.gpg
    ```
 
 4. 一時ディレクトリを片付ける。
 
    ```bash
-   rm -rf "$tmp"
+   rm -rf "${tmp:?}"
    ```
 
 ## fzf-tmux が無いとき
@@ -522,7 +527,7 @@ repo="$HOME/.dotfiles"   # リポジトリの場所が違う場合は、この�
 src="$repo/.claude"
 dst="$HOME/.claude"
 changed="なし"
-stop() { echo "中止: $1（ここまでに変更したもの: $changed）" >&2; exit 1; }
+stop() { echo "中止: $1（ここまでに変更したもの: ${changed}）" >&2; exit 1; }
 
 # 1. 修正版の Makefile であること
 make -s --no-print-directory -C "$repo" list-not-deployed >/dev/null 2>&1 \
@@ -549,7 +554,7 @@ changed="バックアップ先 $backup の作成"
 cp -a "$src" "$backup/claude" || stop "バックアップのコピーに失敗しました"
 [ -d "$backup/claude" ] && [ ! -L "$backup/claude" ] || stop "バックアップが実ディレクトリではありません"
 dst_count="$(find "$backup/claude" | wc -l)" || stop "バックアップの件数を確認できません"
-[ "$src_count" -eq "$dst_count" ] || stop "バックアップの件数が一致しません（$src_count / $dst_count）"
+[ "$src_count" -eq "$dst_count" ] || stop "バックアップの件数が一致しません（$src_count / ${dst_count}）"
 changed="バックアップ $backup/claude の作成"
 echo "バックアップ作成完了: $backup/claude"
 
@@ -563,7 +568,7 @@ mv "$src" "$dst" || stop "移動に失敗しました"
 changed="バックアップ $backup/claude の作成、~/.claude のリンクの削除、実体の移動"
 [ -d "$dst" ] && [ ! -L "$dst" ] && [ ! -e "$src" ] || stop "移動後の状態が想定と異なります"
 moved_count="$(find "$dst" | wc -l)" || stop "移動後の件数を確認できません"
-[ "$moved_count" -eq "$src_count" ] || stop "移動後の件数が一致しません（$src_count / $moved_count）"
+[ "$moved_count" -eq "$src_count" ] || stop "移動後の件数が一致しません（$src_count / ${moved_count}）"
 
 echo "移行完了: ~/.claude（$moved_count 件）"
 BASH

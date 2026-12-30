@@ -84,6 +84,8 @@ gpg はソケットを GNUPGHOME に置き、そのパスには約 100 文字の
 `TMPDIR` のパスが長いと、正しい公開鍵も取り込めない。
 `/tmp` に作れなければ、理由を示して失敗する。
 どの一時ファイルも、成功、失敗、途中の中断のいずれでも片付ける。
+検証に使ったディレクトリを消せなければ、残った場所を警告し、検証の結果は変えない。
+残るのは、公開鍵だけの鍵束と、取得したファイルで、秘密は無いためである。
 
 取り出す場所は、呼び出し元の一時ディレクトリの直下に限り、ファイルの名前だけを受け取る。
 パスを受け取ると、`..` やリンクを経由して、外に書けてしまうためである。
@@ -146,13 +148,21 @@ gpg は、最小の構成の Ubuntu には無いため、必須のパッケー�
 3. 専用の一時ディレクトリに鍵を取得し、主鍵の数、指紋、期限を、2 と比べる。
 
    ```bash
-   tmp="$(mktemp -d /tmp/key.XXXXXXXX)"
-   curl -fsSL -o "$tmp/gh.gpg" https://cli.github.com/packages/githubcli-archive-keyring.gpg
-   gpg --homedir "$tmp" --show-keys "$tmp/gh.gpg"
+   tmp="$(mktemp -d /tmp/key.XXXXXXXX)" &&
+     curl -fsSL -o "$tmp/gh.gpg" https://cli.github.com/packages/githubcli-archive-keyring.gpg &&
+     gpg --homedir "$tmp" --show-keys "$tmp/gh.gpg"
    ```
 
-4. 公式の文書と一致した場合だけ、`etc/lib/verify_source.sh` の `GH_APT_KEY_CURRENT` と `GH_APT_KEY_OLD`、`etc/test/init_helpers.sh` の `stub_gpg`、4 章の表を更新する。一致しなければ、更新しない。
-5. 一時ディレクトリを片付け（`rm -rf "$tmp"`）、`make test` を実行する。
+4. 公式の文書と一致した場合だけ、指紋が書かれている次のファイルを、すべて直す。一致しなければ、更新しない。
+
+   | ファイル | 直すところ |
+   |---|---|
+   | `docs/design/05b-sources.md` | 4 章の表 |
+   | `etc/lib/verify_source.sh` | `GH_APT_KEY_CURRENT` と `GH_APT_KEY_OLD` |
+   | `etc/test/init_helpers.sh` | `stub_gpg` の `gpg_gh_fprs` |
+   | `etc/test/init_linux_test.sh` | `lx35` の `new` と `old` |
+
+5. 一時ディレクトリを片付け（`rm -rf "${tmp:?}"`）、`make test` を実行する。`verify_source_test.sh` が、4 の一覧が実際と同じであることを確かめる。
 
 `GH_APT_KEY_CURRENT` には、**00 か 0A のバイトを含む指紋を使えない**。
 `make doctor` は、指紋をバイト列にして `grep` で探す（5.1 節）。
@@ -279,6 +289,8 @@ zinit の固定のテストは、9.10 節に書く。
 | VS-11 | 呼び出し元の一時ディレクトリのパスが 100 文字以上で、空白を含む | 成功する |
 | VS-12 | GNUPGHOME の場所と権限、作れない場合 | `/tmp` の直下に権限 0700 で作り、残さない。作れなければ、そのことを理由に失敗する |
 | VS-13 | `GH_APT_KEY_CURRENT` のバイト列 | 00 と 0A を含まない |
+| VS-14 | 作業用のディレクトリか GNUPGHOME を消せない（一般ユーザーだけ） | もう一方は消す。残った場所を 1 行ずつ警告する。検証の結果と、途中で終わったときの終了コードは変わらない |
+| VS-15 | 鍵を替える手順に書いた、直すファイルの一覧（mise と GitHub CLI） | 指紋を実際に含むファイルと同じである |
 
 ## 9. zinit の本体とプラグインの固定（PR-10B）
 
@@ -461,9 +473,10 @@ Dependabot は、この形式のファイルに対応していない。そのた
 
 ### 9.10 テスト
 
-`etc/test/zinit_test.sh`（ZL-01 〜 ZL-26）は、手元に作った git のリポジトリを取得元にする。
+`etc/test/zinit_test.sh`（ZL-01 〜 ZL-26。ZL-15 は欠番）は、手元に作った git のリポジトリを取得元にする。
 ネットワークに出るのは、ZL-16 の後半だけである。固定した本物の zinit を取得し、手元の取得元からプラグインを取得させる。`SKIP_NETWORK_TESTS=1`（CI を含む）では、この部分だけをスキップする。
 取得元は、テストの `PATH` の先頭に置いた `git` が URL を置き換えて差し替える。本体の設定に、取得元を変える経路は無い。
 対話シェルのほかのテストは、本物の zinit ではなく、`ice` と `light` の動作だけを写した代わりを使う。
 `make doctor` の確認のテストは、`etc/test/doctor_test.sh` の T-44 にある。
 本物の zinit での確認は、統合テストの段階 6 と 7 が行う。
+変数の直後の全角の文字の検査（以前の ZL-15）は、対象をリポジトリの全体に広げて、`etc/test/bash32_test.sh` に移した。

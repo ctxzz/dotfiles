@@ -2,6 +2,16 @@
 # ShellCheck / zsh -n のチェック対象の定義（shellcheck_test.sh と shellcheck_fix.sh で共有）。
 # source して使う（DOTPATH が設定済みであること）。
 
+# list_repo_files は git が追跡しているファイルを、リポジトリからの相対パスで 1 行ずつ出力する。
+# コンテナの中のように .git が無いときは、すべてのファイルを出力する（コミットの内容だけが写されている）
+list_repo_files() {
+    if [ -e "$DOTPATH/.git" ]; then
+        git -C "$DOTPATH" -c core.quotePath=false ls-files
+    else
+        (unset CDPATH; cd "$DOTPATH" && find . -type f | sed 's|^\./||')
+    fi
+}
+
 # list_shellcheck_targets は ShellCheck の対象（bash/sh スクリプト）を 1 行ずつ出力する
 list_shellcheck_targets() {
     local f
