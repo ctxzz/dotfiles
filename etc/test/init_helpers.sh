@@ -205,8 +205,8 @@ STUB
 
 # stub_curl: ネットワークには出ない。-o で指定された場所に、URL に応じた内容を書く。
 # 状態 curl_fail があれば失敗し、curl_empty があれば、何も書かずに成功する。Homebrew のインストーラは、疑似プレフィックスに
-# brew のスタブを置くスクリプトである。mise のインストーラ（標準出力に書く）は、
-# ~/.local/bin に mise のスタブを置くスクリプトである。
+# brew のスタブを置くスクリプトである。署名付きの mise のインストーラは、~/.local/bin に mise の
+# スタブを置くスクリプトである（署名は無く、検証の結果は stub_gpg が決める）。
 stub_curl() {
     mkdir -p "$SB/installer"
     stub_brew "$SB/installer"
@@ -226,16 +226,7 @@ if has_state curl_empty; then
     if [ -n "$out" ]; then : > "$out"; fi
     exit 0
 fi
-if [ -z "$out" ]; then
-    case "$url" in
-        https://mise.run)
-            printf 'mise_stub=%q\n' "${SB_STATE%/state}/installer/mise"
-            echo 'mkdir -p "$HOME/.local/bin" && cp "$mise_stub" "$HOME/.local/bin/mise"'
-            ;;
-        *) exit 1 ;;
-    esac
-    exit 0
-fi
+if [ -z "$out" ]; then exit 1; fi
 case "$url" in
     */Homebrew/install/*)
         {
@@ -245,8 +236,67 @@ case "$url" in
             echo 'mkdir -p "$prefix/bin" && cp "$brew_stub" "$prefix/bin/brew"'
         } > "$out"
         ;;
+    https://mise.jdx.dev/install.sh.sig)
+        {
+            printf 'record_to=%q\nmise_stub=%q\n' "$SB_LOG" "${SB_STATE%/state}/installer/mise"
+            echo 'printf "mise-installer MISE_VERSION=%s\t-\t%s\t%s\n" "${MISE_VERSION:-}" "$0" "$PATH" >> "$record_to"'
+            echo 'mkdir -p "$HOME/.local/bin" && cp "$mise_stub" "$HOME/.local/bin/mise"'
+        } > "$out"
+        ;;
     https://cli.github.com/packages/*) echo "stub-key" > "$out" ;;
     *) exit 1 ;;
+esac
+STUB
+}
+
+# stub_gpg: 鍵の一覧（--show-keys）、取り込み（--import）、検証（--decrypt）だけに答える。
+# 出力の形と終了コードは、実物に合わせる（本物の gpg での確認は verify_source_test.sh）。
+#   状態 gpg_mise_fprs、gpg_gh_fprs  mise と GitHub CLI の鍵のファイルにある主鍵の指紋（空白で区切る）
+#   状態 gpg_verify                  検証の結果。good（既定）、expired、unsigned、other
+# 実物と同じく、検証に失敗する場合も、中身を --output の場所に書く
+stub_gpg() {
+    set_state gpg_mise_fprs "24853EC9F655CE80B48E6C3A8B81C9D17413A06D"
+    set_state gpg_gh_fprs "2C6106201985B60E6C7AC87323F3D4EA75716059 7F38BBB59D064DBCB3D84D725612B36462313325"
+    set_state gpg_verify good
+    make_stub gpg <<'STUB'
+mode="" out="" file=""
+record "gpg-home ${GNUPGHOME:-未設定}"
+while [ "$#" -gt 0 ]; do
+    case "$1" in
+        --show-keys|--import|--decrypt) mode="$1" ;;
+        --output) out="$2"; shift ;;
+        --status-fd) shift ;;
+        -*) ;;
+        *) file="$1" ;;
+    esac
+    shift
+done
+case "$mode" in
+    --show-keys)
+        case "$file" in
+            */mise-release.asc) fprs="$(< "$SB_STATE/gpg_mise_fprs")" ;;
+            *) fprs="$(< "$SB_STATE/gpg_gh_fprs")" ;;
+        esac
+        for fpr in $fprs; do
+            echo "pub:-:4096:1:${fpr:24}:1704211734:::-:::scESC::::::23::0:"
+            echo "fpr:::::::::$fpr:"
+        done
+        ;;
+    --import) ;;
+    --decrypt)
+        printf '%s\n' "$(< "$file")" > "$out"
+        signer="$(< "$SB_STATE/gpg_mise_fprs")"
+        result="$(< "$SB_STATE/gpg_verify")"
+        good=GOODSIG
+        case "$result" in
+            unsigned) echo "[GNUPG:] PLAINTEXT 62 0 " >&3; exit 0 ;;
+            expired) good=EXPKEYSIG ;;
+            other) signer="0000000000000000000000000000000000000000" ;;
+        esac
+        echo "[GNUPG:] $good ${signer:24} stub" >&3
+        echo "[GNUPG:] VALIDSIG $signer 2026-01-01 0 0 4 0 1 10 00 $signer" >&3
+        ;;
+    *) exit 2 ;;
 esac
 STUB
 }

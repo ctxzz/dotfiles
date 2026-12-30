@@ -10,6 +10,7 @@ trap 'echo Error: $0:$LINENO stopped; exit 1' ERR INT
 set -eu
 
 . "$DOTPATH"/etc/lib/vital.sh
+. "$DOTPATH"/etc/lib/verify_source.sh
 
 if ! is_linux; then
     e_failure "error: this script is only supported on Linux"
@@ -37,6 +38,11 @@ case "$PM" in
     apt)    REQUIRED=(build-essential) ;;
     dnf)    REQUIRED=(gcc gcc-c++ make) ;;
     pacman) REQUIRED=(base-devel) ;;
+esac
+# 取得したものの検証に使う gpg（下の add_gh_apt_repo と 20_mise.sh）。最小の構成のイメージには無い
+case "$PM" in
+    apt|pacman) REQUIRED+=(gnupg) ;;
+    dnf)        REQUIRED+=(gnupg2) ;;
 esac
 # NOTE: neovim / ripgrep / fd / bat / eza / delta / fzf / zoxide は、ディストリ
 # 標準パッケージが古い・名前が違う（fdfind / batcat）ことが多いため、
@@ -166,20 +172,28 @@ install_pkgs() {
 }
 
 # add_gh_apt_repo: GitHub CLI の apt のリポジトリを、署名鍵とともに登録する。
-# 鍵は、一時ファイルに取得できたことを確かめてから置く。curl から sudo へ直接渡すと、取得の失敗が
+# 鍵は、一時ファイルに取得し、中の主鍵を確かめてから置く。curl から sudo へ直接渡すと、取得の失敗が
 # 見えず、空の鍵とリポジトリの設定が残って、以後の apt-get update が失敗し続ける。
-gh_key=""
-cleanup_gh_key() {
-    if [ -n "$gh_key" ]; then rm -f "$gh_key"; fi
+# 確認には gpg を使うため、必須のパッケージの導入のあとに呼ぶ。
+gh_tmp=""
+cleanup_gh_tmp() {
+    if [ -n "$gh_tmp" ]; then rm -rf "$gh_tmp"; fi
 }
-trap cleanup_gh_key EXIT
+trap cleanup_gh_tmp EXIT
 add_gh_apt_repo() {
-    local arch keyring="/usr/share/keyrings/githubcli-archive-keyring.gpg"
+    local arch gh_key keyring="/usr/share/keyrings/githubcli-archive-keyring.gpg"
     arch="$(dpkg --print-architecture)" || return 1
-    gh_key="$(mktemp "${TMPDIR:-/tmp}/dotfiles-gh-key.XXXXXXXX")" || return 1
+    gh_tmp="$(mktemp -d "${TMPDIR:-/tmp}/dotfiles-gh-key.XXXXXXXX")" || return 1
+    gh_key="$gh_tmp/keyring.gpg"
     if ! curl -fsSL -o "$gh_key" https://cli.github.com/packages/githubcli-archive-keyring.gpg \
         || [ ! -s "$gh_key" ]; then
         e_failure "GitHub CLI の署名鍵を取得できませんでした"
+        return 1
+    fi
+    # いまの鍵を含み、ほかの主鍵も許可した一覧にあること。一覧と出どころは etc/lib/verify_source.sh にある
+    if ! verify_key_set "$gh_key" "$gh_tmp" "$GH_APT_KEY_CURRENT" "$GH_APT_KEY_OLD"; then
+        e_failure "GitHub CLI の署名鍵を確認できないため、配置しません: $VERIFY_MESSAGE"
+        e_warning "対処: README.md の「取得元の検証に失敗したとき」"
         return 1
     fi
     # 一時ファイルは所有者しか読めないため、apt が読める権限を付けて置く

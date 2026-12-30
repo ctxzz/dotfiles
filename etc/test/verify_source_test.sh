@@ -1,0 +1,289 @@
+#!/bin/bash
+
+# -- START sh test
+#
+trap 'echo Error: $0: stopped; exit 1' ERR INT
+
+. "$DOTPATH"/etc/lib/vital.sh
+. "$DOTPATH"/etc/test/test_lib.sh
+. "$DOTPATH"/etc/test/deploy_helpers.sh
+. "$DOTPATH"/etc/lib/verify_source.sh
+
+ERR=0
+export ERR
+#
+# -- END
+
+# 取得したものの検証（etc/lib/verify_source.sh）のテスト。番号は docs/design/05b-sources.md 8 章に対応する。
+# 本物の gpg と、その場で作る使い捨ての鍵を使う。ネットワークには接続しない。
+# 初期化のスクリプトの流れは、gpg のスタブを使って init_linux_test.sh で確かめる。
+
+# 呼び出し元の鍵束を使わない
+unset GNUPGHOME
+
+ok() { e_success "$1"; }
+ng() { e_failure "$1"; ERR=1; }
+
+TEST_HOME="$(make_test_home)" || exit 1
+readonly TEST_HOME
+# 鍵を作るときの GNUPGHOME。gpg-agent のソケットのパスには約 100 文字の上限があるため、TMPDIR の下に置かない
+KEY_HOME="$(mktemp -d /tmp/dfkeys.XXXXXXXX)" || exit 1
+readonly KEY_HOME
+
+cleanup_verify_source_test() {
+    if has gpgconf; then GNUPGHOME="$KEY_HOME" gpgconf --kill all >/dev/null 2>&1 || true; fi
+    rm -rf "${KEY_HOME:?}" "${TEST_HOME:?}"
+}
+trap cleanup_verify_source_test EXIT
+
+# 利用者の HOME の代わり。~/.gnupg には、変わったことが分かるように、目印だけを置く
+HOME="$TEST_HOME/home"
+export HOME
+mkdir -m 0700 "$HOME" "$HOME/.gnupg"
+echo "sentinel" > "$HOME/.gnupg/gpg.conf"
+
+WORK="$TEST_HOME/work"
+mkdir "$WORK"
+
+# key_gpg ARGS...: 使い捨ての鍵束で gpg を実行する
+key_gpg() {
+    GNUPGHOME="$KEY_HOME" command gpg --no-options --batch --quiet --pinentry-mode loopback --passphrase '' \
+        "$@" < /dev/null 2>> "$WORK/key-gpg.log"
+}
+
+# make_key NAME EXPIRE [GPG_OPTION...]: 鍵を作り、公開鍵を WORK/NAME.asc に書き出し、指紋を FPR に入れる
+FPR=""
+make_key() {
+    local name="$1" expire="$2"; shift 2
+    key_gpg "$@" --quick-generate-key "$name <$name@example.invalid>" ed25519 sign "$expire" || return 1
+    FPR="$(key_gpg --with-colons --list-keys "$name@example.invalid" | awk -F: '$1 == "fpr" { print $10; exit }')"
+    [ -n "$FPR" ] || return 1
+    key_gpg --armor --output "$WORK/$name.asc" --export "$FPR"
+}
+
+prepare() {
+    PAST="20200101T000000!"
+    make_key good never || return 1; GOOD="$FPR"
+    make_key other never || return 1; OTHER="$FPR"
+    make_key expired 1y --faked-system-time "$PAST" || return 1; EXPIRED="$FPR"
+    key_gpg --armor --output "$WORK/two.asc" --export "$GOOD" "$OTHER" || return 1
+
+    # 途中で切れたファイルが、内容の途中で切れるように、ある程度の長さにする
+    local i
+    for i in 1 2 3 4 5 6 7 8 9 10; do echo "echo $i $RANDOM $RANDOM $RANDOM $RANDOM $RANDOM"; done > "$WORK/plain"
+    key_gpg --local-user "$GOOD" --output "$WORK/good.sig" --sign "$WORK/plain" || return 1
+    key_gpg --local-user "$OTHER" --output "$WORK/other.sig" --sign "$WORK/plain" || return 1
+    key_gpg --faked-system-time "$PAST" --local-user "$EXPIRED" --output "$WORK/expired.sig" \
+        --sign "$WORK/plain" || return 1
+    key_gpg --output "$WORK/unsigned.pgp" --store "$WORK/plain" || return 1
+    head -c "$(($(wc -c < "$WORK/good.sig") / 2))" "$WORK/good.sig" > "$WORK/truncated.sig"
+    : > "$WORK/empty"
+    # 圧縮せずに署名し、内容の途中の 1 バイトだけを変える
+    local size
+    key_gpg --compress-algo none --local-user "$GOOD" --output "$WORK/raw.sig" --sign "$WORK/plain" || return 1
+    size="$(($(wc -c < "$WORK/raw.sig") / 2))"
+    { head -c "$size" "$WORK/raw.sig"; printf 'X'; tail -c "+$((size + 2))" "$WORK/raw.sig"; } > "$WORK/tampered.sig"
+    cat "$WORK/good.sig" "$WORK/unsigned.pgp" > "$WORK/appended.pgp"
+    cat "$WORK/unsigned.pgp" "$WORK/good.sig" > "$WORK/prepended.pgp"
+}
+
+# expect_verify LABEL WANT KEY FINGERPRINT SIGNED: WANT は ok か、期待する VERIFY_ERROR（| で区切って複数）
+expect_verify() {
+    local label="$1" want="$2" key="$3" fpr="$4" signed="$5" tmp got=ok left
+    new_tmp_dir; tmp="$NEW_DIR/t m p"   # 空白を含む場所でも動くこと
+    mkdir "$tmp"
+    verify_signed_file "$key" "$fpr" "$signed" "$tmp" "$tmp/out" || got="$VERIFY_ERROR"
+    case "|$want|" in
+        *"|$got|"*) ok "$label: $got" ;;
+        *) ng "$label: 期待 $want / 実際 ${got}（$VERIFY_MESSAGE）" ;;
+    esac
+    left="$(ls -A "$tmp")"
+    if [ "$want" = ok ]; then
+        if cmp -s "$tmp/out" "$WORK/plain"; then ok "$label: 中身が取り出される"; else ng "$label: 中身が違う"; fi
+        if [ "$left" = out ]; then ok "$label: 作業用のファイルが残らない"; else ng "$label: 残っている: $left"; fi
+    else
+        if [ -z "$left" ]; then ok "$label: 中身も作業用のファイルも残らない"; else ng "$label: 残っている: $left"; fi
+        if [ -n "$VERIFY_MESSAGE" ]; then ok "$label: 理由がある"; else ng "$label: 理由が無い"; fi
+    fi
+}
+
+vs01() {
+    e_header "VS-01: 署名の検証"
+    expect_verify "正しい署名" ok "$WORK/good.asc" "$GOOD" "$WORK/good.sig"
+    expect_verify "署名の無い OpenPGP のファイル" not_signed "$WORK/good.asc" "$GOOD" "$WORK/unsigned.pgp"
+    expect_verify "別の鍵の署名（鍵束に無い）" wrong_signer "$WORK/good.asc" "$GOOD" "$WORK/other.sig"
+    expect_verify "ただのテキスト" not_signed "$WORK/good.asc" "$GOOD" "$WORK/plain"
+    expect_verify "空のファイル" "not_signed|gpg_failed" "$WORK/good.asc" "$GOOD" "$WORK/empty"
+    expect_verify "途中で切れたファイル" "not_signed|gpg_failed" "$WORK/good.asc" "$GOOD" "$WORK/truncated.sig"
+    expect_verify "改変したファイル" bad_signature "$WORK/good.asc" "$GOOD" "$WORK/tampered.sig"
+    expect_verify "期限の切れた鍵の署名" key_expired "$WORK/expired.asc" "$EXPIRED" "$WORK/expired.sig"
+    expect_verify "無いファイル" "not_signed|gpg_failed" "$WORK/good.asc" "$GOOD" "$WORK/missing"
+}
+
+vs02() {
+    e_header "VS-02: 別の鍵が鍵束にあっても、その鍵の署名では通らない"
+    # 取り込む前の確認があるため、ふつうは別の鍵が鍵束に入らない。入った場合を作り、署名者の確認を単独で確かめる
+    # shellcheck disable=SC2329
+    gpg() {
+        command gpg "$@" || return
+        case " $* " in *" --import "*) command gpg --batch --quiet --import "$WORK/other.asc" ;; esac
+    }
+    expect_verify "別の鍵の署名（鍵束にある）" wrong_signer "$WORK/good.asc" "$GOOD" "$WORK/other.sig"
+    unset -f gpg
+}
+
+vs03() {
+    e_header "VS-03: 署名が正しくても、gpg の終了コードが 0 でなければ失敗する"
+    # shellcheck disable=SC2329
+    gpg() {
+        command gpg "$@" || return
+        case " $* " in *" --decrypt "*) return 2 ;; esac
+    }
+    expect_verify "終了コード 2" gpg_failed "$WORK/good.asc" "$GOOD" "$WORK/good.sig"
+    unset -f gpg
+}
+
+vs04() {
+    e_header "VS-04: 公開鍵のファイルが期待と違えば、取り込む前に失敗する"
+    # shellcheck disable=SC2329
+    gpg() {
+        case " $* " in *" --import "*) echo import >> "$WORK/imported" ;; esac
+        command gpg "$@"
+    }
+    expect_verify "指紋が違う" key_mismatch "$WORK/other.asc" "$GOOD" "$WORK/good.sig"
+    expect_verify "主鍵が 2 つある" key_mismatch "$WORK/two.asc" "$GOOD" "$WORK/good.sig"
+    expect_verify "鍵のファイルではない" bad_key_file "$WORK/plain" "$GOOD" "$WORK/good.sig"
+    expect_verify "鍵のファイルが無い" bad_key_file "$WORK/missing" "$GOOD" "$WORK/good.sig"
+    if [ ! -e "$WORK/imported" ]; then ok "取り込みは行われない"; else ng "取り込みが行われた"; fi
+    expect_verify "正しい鍵（記録の確認）" ok "$WORK/good.asc" "$GOOD" "$WORK/good.sig"
+    if [ -e "$WORK/imported" ]; then ok "正しい鍵なら、取り込みが記録される"; else ng "取り込みが記録されない"; fi
+    unset -f gpg
+}
+
+vs05() {
+    e_header "VS-05: 署名の無い内容を足しても、署名された内容しか取り出さない"
+    expect_verify "後ろに足す" "ok" "$WORK/good.asc" "$GOOD" "$WORK/appended.pgp"
+    expect_verify "前に足す" "not_signed|gpg_failed" "$WORK/good.asc" "$GOOD" "$WORK/prepended.pgp"
+}
+
+vs06() {
+    e_header "VS-06: 取り出す場所の確認"
+    local tmp
+    new_tmp_dir; tmp="$NEW_DIR"
+    if verify_signed_file "$WORK/good.asc" "$GOOD" "$WORK/good.sig" "$tmp" "$WORK/outside"; then
+        ng "一時ディレクトリの外に取り出した"
+    elif [ "$VERIFY_ERROR" = tmp ] && is_absent "$WORK/outside"; then
+        ok "一時ディレクトリの外には取り出さない"
+    else
+        ng "理由が違うか、外にファイルがある: $VERIFY_ERROR"
+    fi
+    echo old > "$tmp/out"
+    if verify_signed_file "$WORK/good.asc" "$GOOD" "$WORK/good.sig" "$tmp" "$tmp/out"; then
+        ng "すでにあるファイルを上書きした"
+    elif has_content "$tmp/out" old; then
+        ok "すでにあるファイルは上書きしない"
+    else
+        ng "すでにあるファイルが変わった"
+    fi
+}
+
+# expect_key_set LABEL WANT FILE: 「other」を以前の鍵、「good」をいまの鍵とみなして確かめる
+expect_key_set() {
+    local got=ok
+    new_tmp_dir
+    verify_key_set "$3" "$NEW_DIR" "$GOOD" "$OTHER" || got="$VERIFY_ERROR"
+    if [ "$got" = "$2" ]; then ok "$1: $got"; else ng "$1: 期待 $2 / 実際 ${got}（$VERIFY_MESSAGE）"; fi
+    if [ -z "$(ls -A "$NEW_DIR")" ]; then ok "$1: 作業用のファイルが残らない"; else ng "$1: 作業用のファイルが残っている"; fi
+}
+
+vs07() {
+    e_header "VS-07: GitHub CLI の鍵の条件（許可した鍵だけで、いまの鍵を含む）"
+    key_gpg --output "$WORK/three.gpg" --export "$GOOD" "$OTHER" "$EXPIRED"
+    key_gpg --output "$WORK/good-unknown.gpg" --export "$GOOD" "$EXPIRED"
+    expect_key_set "2 つとも正しい" ok "$WORK/two.asc"
+    expect_key_set "いまの鍵だけ" ok "$WORK/good.asc"
+    expect_key_set "いまの鍵が無い" key_mismatch "$WORK/other.asc"
+    expect_key_set "一覧に無い鍵が混ざる（2 つに加えて）" key_mismatch "$WORK/three.gpg"
+    expect_key_set "一覧に無い鍵が混ざる（いまの鍵に加えて）" key_mismatch "$WORK/good-unknown.gpg"
+    expect_key_set "鍵のファイルではない" bad_key_file "$WORK/plain"
+}
+
+vs08() {
+    e_header "VS-08: リポジトリに置いた mise の公開鍵"
+    local want script="$DOTPATH/etc/init/linux/20_mise.sh"
+    want="$(sed -n 's/^MISE_KEY_FINGERPRINT="\([0-9A-F]\{40\}\)"$/\1/p' "$script")"
+    new_tmp_dir
+    if key_fingerprints "$DOTPATH/etc/init/linux/keys/mise-release.asc" "$NEW_DIR" \
+        && [ -n "$want" ] && [ "$KEY_FINGERPRINTS" = "$want" ]; then
+        ok "主鍵は 1 つで、20_mise.sh の指紋と一致する: $want"
+    else
+        ng "一致しない: 20_mise.sh は ${want:-無し}、鍵は ${KEY_FINGERPRINTS:-${VERIFY_MESSAGE}}"
+    fi
+    if grep -q "$want" "$DOTPATH/etc/init/linux/keys/README.md"; then
+        ok "keys/README.md にも同じ指紋がある"
+    else
+        ng "keys/README.md の指紋が違う"
+    fi
+}
+
+vs09() {
+    e_header "VS-09: gpg が無い"
+    local tmp empty got=ok saved="$PATH"
+    new_tmp_dir; empty="$NEW_DIR"
+    new_tmp_dir; tmp="$NEW_DIR"
+    PATH="$empty"
+    hash -r
+    verify_signed_file "$WORK/good.asc" "$GOOD" "$WORK/good.sig" "$tmp" "$tmp/out" || got="$VERIFY_ERROR"
+    PATH="$saved"
+    hash -r
+    if [ "$got" = no_gpg ] && [ -z "$(ls -A "$tmp")" ]; then
+        ok "gpg が無いことを理由に失敗する"
+    else
+        ng "期待 no_gpg / 実際 $got"
+    fi
+}
+
+# vs10: ほかのテストをすべて終えてから呼ぶ
+vs10() {
+    e_header "VS-10: 利用者の鍵束に触れない"
+    local env_home
+    new_tmp_dir; env_home="$NEW_DIR"
+    GNUPGHOME="$env_home"
+    export GNUPGHOME
+    expect_verify "GNUPGHOME がある環境" ok "$WORK/good.asc" "$GOOD" "$WORK/good.sig"
+    unset GNUPGHOME
+    if [ -z "$(ls -A "$env_home")" ]; then ok "GNUPGHOME の場所に書かない"; else ng "GNUPGHOME の場所に書いた"; fi
+    if [ "$(ls -A "$HOME")" = .gnupg ] && [ "$(ls -A "$HOME/.gnupg")" = gpg.conf ] \
+        && has_content "$HOME/.gnupg/gpg.conf" sentinel; then
+        ok "~/.gnupg が変わらない"
+    else
+        ng "~/.gnupg が変わった: $(ls -A "$HOME/.gnupg")"
+    fi
+}
+
+main() {
+    test_require gpg "取得したものの検証のテスト" || return 0
+    if ! prepare; then
+        ng "使い捨ての鍵を作れません"
+        e_indent < "$WORK/key-gpg.log"
+        return 0
+    fi
+    vs01
+    vs02
+    vs03
+    vs04
+    vs05
+    vs06
+    vs07
+    vs08
+    vs09
+    vs10
+    if [ "$ERR" -eq 0 ]; then
+        e_success "すべての取得元の検証のテストが成功しました"
+    else
+        e_failure "一部の取得元の検証のテストが失敗しました"
+    fi
+}
+
+main
+exit "$ERR"
