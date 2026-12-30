@@ -1,0 +1,12 @@
+# zinit の本体とプラグインを固定するコミット。
+# 形式は、1 行に「<owner>/<repo> <40 桁のコミット>」。# で始まる行と空行は読み飛ばす。
+# 対話シェル（60_zinit.zsh）、make init、make doctor が読む。
+# 上げるには make zinit-lock を使う（docs/design/05b-sources.md）。
+# 最後に取得した日付: 2026-12-30
+zdharma-continuum/zinit 36a5d29d7f95a31dbda7e4774210587ba7541586
+zsh-users/zsh-completions 5ba9d709dc8995a18e9c9e7278558e550c833496
+zsh-users/zsh-syntax-highlighting 018091c7374aaa1ff5dd352e9c180fbe3dcdab28
+zsh-users/zsh-history-substring-search a0bdb0d47dbaba31dba2db7af8c48a5d9c74049a
+zsh-users/zsh-autosuggestions 85919cd1ffa7d2d5412f6d3fe437ebdbeeec4fc5
+junegunn/fzf f344eab223f217f3ab2bad8005c4eedb19a96634
+sindresorhus/pure d88d3653f578f8223b6ab28ce23b90440af87a88

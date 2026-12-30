@@ -934,10 +934,15 @@ rs09() {
     fails "片方の設定からツールを読めなければ失敗する"
 }
 
-# plugin_dirs: zsh のスタブの中で、設定にあるプラグインのディレクトリを作る
+# zsh のスタブの中で、記録にある本体とプラグインを、そのコミットを取り出した状態にする（HEAD だけを使う）
 FIRST_ZSH='env > "$BOX/zsh.env"; printf "%s\n" "$@" > "$BOX/zsh.args"
-data="$HOME/.local/share/zinit"; mkdir -p "$data/zinit.git"; : > "$data/zinit.git/zinit.zsh"
-sed -n "s/^zinit light \"\(.*\)\"/\1/p" "$HOME/.dotfiles/.zsh/60_zinit.zsh" | while read -r p; do mkdir -p "$data/plugins/${p%%/*}---${p#*/}"; done
+data="$HOME/.local/share/zinit"
+grep -v "^#" "$HOME/.dotfiles/.zsh/zinit.lock" | while read -r p commit; do
+    dir="$data/plugins/${p%%/*}---${p#*/}"
+    [ "$p" != zdharma-continuum/zinit ] || dir="$data/zinit.git"
+    mkdir -p "$dir"; git init -q "$dir"; echo "$commit" > "$dir/.git/HEAD"
+done
+: > "$data/zinit.git/zinit.zsh"
 echo "cloning" >&2'
 rs10() {
     e_header "RS-10: 段階 6 は、zinit の取得が完全なことを確かめる"
@@ -945,17 +950,31 @@ rs10() {
     new_box
     mkdir -p "$FHOME/.dotfiles/etc/doctor" "$FHOME/.dotfiles/.zsh"
     cp -R "$DOTPATH/etc/doctor/checks" "$FHOME/.dotfiles/etc/doctor/checks"
-    cp "$DOTPATH/.zsh/60_zinit.zsh" "$FHOME/.dotfiles/.zsh/"
+    cp -R "$DOTPATH/etc/lib" "$FHOME/.dotfiles/etc/lib"
+    cp "$DOTPATH/.zsh/60_zinit.zsh" "$DOTPATH/.zsh/zinit.lock" "$FHOME/.dotfiles/.zsh/"
     stub zsh "$FIRST_ZSH"
     in_run merged stage_6
     passes "すべてあれば成功する（標準エラーに出力があってもよい）"
     check "対話シェルとして起動する" grep -qx -- '-i' "$BOX/zsh.args"
     check "PATH に、mise のディレクトリを足さない" not grep -qF "$FHOME/.local" "$BOX/zsh.env"
     check "渡す環境変数は、決めたものだけ" [ "$(sed 's/=.*//' "$BOX/zsh.env" | grep -vxE 'PWD|SHLVL|_|OLDPWD' | LC_ALL=C sort | tr '\n' ' ')" = "HOME LANG PATH TERM USER " ]
-    stub zsh "$FIRST_ZSH; rmdir \"\$data/plugins/sindresorhus---pure\""
+    stub zsh "$FIRST_ZSH; rm -r \"\$data/plugins/sindresorhus---pure\""
     in_run merged eval 'rm -r "$HOME/.local/share/zinit"; stage_6'
     fails "プラグインが 1 件足りなければ失敗する"
     check "足りないものの名前が出る" contains "$OUT" "sindresorhus/pure"
+    stub zsh "$FIRST_ZSH; echo 1111111111111111111111111111111111111111 > \"\$data/plugins/sindresorhus---pure/.git/HEAD\""
+    in_run merged stage_6
+    fails "プラグインの版が、記録と違えば失敗する"
+    check "違うものの名前が出る" contains "$OUT" "足りません: zinit の固定と違う版が入っています sindresorhus/pure"
+    stub zsh "$FIRST_ZSH; rm -r \"\$data/zinit.git/.git\""
+    in_run merged eval 'rm -r "$HOME/.local/share/zinit"; stage_6'
+    fails "本体の版を確かめられなければ失敗する"
+    # すべてを取得したあとで行を消し、記録の不足だけで失敗することを確かめる
+    stub zsh "$FIRST_ZSH; sed /^sindresorhus/d \"$DOTPATH/.zsh/zinit.lock\" > \"\$HOME/.dotfiles/.zsh/zinit.lock\""
+    in_run merged eval 'rm -r "$HOME/.local/share/zinit"; stage_6'
+    fails "記録に行が無ければ失敗する"
+    check "正しくない記録と示す" contains "$OUT" "正しくありません: zinit の固定の記録に、行がありません sindresorhus/pure"
+    cp "$DOTPATH/.zsh/zinit.lock" "$FHOME/.dotfiles/.zsh/"
     stub zsh "$FIRST_ZSH; rm \"\$data/zinit.git/zinit.zsh\""
     in_run merged stage_6
     fails "zinit の本体が無ければ失敗する"

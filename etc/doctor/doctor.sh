@@ -116,6 +116,7 @@ main() {
     . "$root/etc/lib/vital.sh"
     . "$root/etc/lib/link.sh"
     . "$root/etc/lib/mise.sh"
+    . "$root/etc/lib/zinit.sh"
     . "$root/etc/test/shellcheck_targets.sh"
     . "$root/etc/doctor/lib.sh"
     # DOCTOR_CHECKS_DIR はテスト専用（異常終了の分離を試すため）

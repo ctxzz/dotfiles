@@ -21,7 +21,7 @@
 ├── .tmux/             # tmuxプラグインディレクトリ
 ├── .tmux.conf         # tmux設定
 ├── nvim/              # Neovim設定（Lua + lazy.nvim、~/.config/nvim）
-├── .zsh/              # zsh設定ファイル群
+├── .zsh/              # zsh設定ファイル群（zinit.lock は、zinit とプラグインを固定するコミット）
 ├── .zshenv            # zsh環境変数（常に読み込まれる）
 ├── .zshrc             # zsh設定（インタラクティブシェル用）
 ├── bin/               # 個人用スクリプト
@@ -43,6 +43,8 @@ etc/init/
 ├── login_shell.sh          # ログインシェルを zsh に変更（make login-shell）
 ├── upgrade.sh              # Homebrew のパッケージと mise のツールを更新（make upgrade）
 ├── ws_setup.sh             # ワークスペース（ws）セットアップ
+├── zinit_lock.sh           # zinit の固定（.zsh/zinit.lock）を取得元の先頭に上げる（make zinit-lock）
+├── zinit_sync.sh           # 取得済みの zinit を固定したコミットに切り替える（osx / linux 共通。zsh の段階が呼ぶ）
 ├── linux/                  # Linux固有の初期化
 │   ├── 10_install.sh      # OSのパッケージの不足分を導入（apt / dnf / pacman）
 │   ├── 20_mise.sh         # miseセットアップ
@@ -109,6 +111,7 @@ etc/test/
 ├── shellcheck_targets.sh   # 上記のチェック対象定義
 ├── shellcheck_fix.sh       # ShellCheck 自動修正（make lint-fix）
 ├── update_test.sh          # make update のテスト（使い捨てのリポジトリを使用）
+├── zinit_test.sh           # zinit の固定のテスト（記録、make init、make zinit-lock、対話シェル。手元の git のリポジトリを使用）
 ├── zsh_fpath_test.sh       # zsh の更新で消えた FPATH を引き継がないことのテスト（一時 HOME と brew のスタブを使用）
 ├── zsh_fzf_test.sh         # fzf の入れ方と、端末があるときだけ統合スクリプトを読み込むことのテスト（一時 HOME と fzf のスタブを使用）
 └── osx/                    # macOS固有のテスト
@@ -141,7 +144,8 @@ etc/doctor/
 etc/lib/
 ├── vital.sh                # 共通関数（ログ出力、OS判別など）
 ├── link.sh                 # リンクと ~/.claude の状態の判定、uninstall の保護（読み取り専用）
-└── mise.sh                 # mise 設定のリンクと旧設定からの移行（osx / linux 共通）
+├── mise.sh                 # mise 設定のリンクと旧設定からの移行（osx / linux 共通）
+└── zinit.sh                # zinit の固定の記録と、取得済みのものの読み取り（読み取り専用）
 ```
 
 ## 主要ファイルの説明
@@ -156,6 +160,7 @@ etc/lib/
 - `make upgrade` - Homebrew のパッケージと mise のツールを更新（Linux の OS のパッケージは更新せず、コマンドの案内だけを行う。`make install` には含まれない）
 - `make macos-defaults` - macOS のシステム設定を書き込み、Finder、Dock、メニューバーを再起動
 - `make login-shell` - ログインシェルを zsh に変更（macOS と Linux）
+- `make zinit-lock` - zinit の本体とプラグインの固定（`.zsh/zinit.lock`）を、取得元の先頭に上げる（`PLUGIN=<owner>/<repo>` で 1 件だけ。コミットはしない）
 - `make test` - テストを実行
 - `make doctor` - 実マシンの構成を診断（読み取り専用。`make doctor-verbose` で詳細を表示）
 - `make update` - 現在のブランチの追跡先を早送りで取り込み、submodule を記録どおりのコミットに合わせる

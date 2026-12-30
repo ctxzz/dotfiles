@@ -243,6 +243,7 @@ zsh の導入と、ログインシェルの変更を分ける。
 - `/etc/shells` への追記と `chsh` は、新しいスクリプト `etc/init/login_shell.sh` に移す。macOS と Linux で共通にする。`make login-shell` からだけ実行する。
 - 現在のログインシェルの判定には、環境変数 `SHELL` を使わない。利用者の名前は `username="$(id -un)"` で取得し、macOS は `dscl . -read "/Users/$username" UserShell`、Linux は `getent passwd "$username"` の結果を使う。環境変数 `USER` は使わない。既に zsh なら、何もせずに終了コード 0 で終わる。
 - `70_zsh.sh` と `30_zsh.sh` は、最後に、ログインシェルを変えるには `make login-shell` を実行するよう 1 行表示する。ログインシェルの判定はここでは行わない。
+- そのあとで、取得済みの zinit を、固定したコミットにそろえる（`zinit_sync.sh`。PR-10B で追加。`05b-sources.md` 1.5 節）。
 
 macOS の既定のログインシェルは zsh であるため、Mac でこのターゲットが必要になる場面は少ない。
 

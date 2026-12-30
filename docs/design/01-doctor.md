@@ -440,7 +440,7 @@ N-1 と N-2 を守るため、doctor が実行してよい外部コマンドを�
 
 | コマンド | 許可する呼び出し | 禁止する呼び出しと理由 |
 |---|---|---|
-| git | `--version`、`config --global --includes --get <key>`、`config --global --includes --list`、`-C <DOTPATH> rev-parse`、`-C <DOTPATH> submodule status`、`-C <DOTPATH> status --porcelain`（`GIT_OPTIONAL_LOCKS=0` を付ける） | `fetch` `pull` `submodule update`（ネットワークと変更） |
+| git | `--version`、`config --global --includes --get <key>`、`config --global --includes --list`、`-C <DOTPATH> rev-parse`、`-C <DOTPATH> submodule status`、`-C <DOTPATH> status --porcelain`（`GIT_OPTIONAL_LOCKS=0` を付ける）、取得済みの zinit の本体とプラグインに対する `--git-dir=<dir>/.git --work-tree=<dir> rev-parse --verify --quiet HEAD`（`etc/lib/zinit.sh` の `zinit_git` を通し、`GIT_OPTIONAL_LOCKS=0` を付ける） | `fetch` `pull` `submodule update`（ネットワークと変更） |
 | make | `-s --no-print-directory -C <DOTPATH> list-links` | それ以外のターゲット |
 | zsh | `--version`、`-f -n <file>` | `-i` `-l` `-c`（zinit が初回起動時に `git clone` を実行し、`compinit` が `.zcompdump` を書く） |
 | tmux | `-V` | それ以外（サーバーを起動する） |
@@ -583,8 +583,10 @@ zsh が存在しない場合は、1 件の SKIP だけを発行する（不足�
 | ZSH-06 | `~/.zshrc.local` の有無。あれば PASS、なければ SKIP（理由「任意」） | なし | なし |
 | ZSH-07 | 環境変数 `FPATH` に、存在しない `…/Cellar/zsh/…` のディレクトリが含まれない。`FPATH` が無ければ何も出さない。DETAIL は存在しないもの | WARN | 「zsh の更新前の環境を引き継いでいる可能性があります。ターミナルを開き直してください（tmux を使っている場合は、サーバーの環境も確認してください）。解消しない場合は、~/.zprofile などの FPATH の設定を確認してください」 |
 | ZSH-08 | `.zsh/10_functions.zsh` の関数が使う `fzf-tmux` がある。zinit の `junegunn/fzf` のディレクトリがあれば、その `bin/fzf-tmux` が実行可能な通常のファイルであることを調べる。ディレクトリが無ければ、`PATH` に `fzf-tmux` があれば PASS、無ければ SKIP（理由「zinit のプラグインが未導入のため」）。DETAIL はディレクトリ | WARN | 「README の「fzf-tmux が無いとき」の手順でこのディレクトリを退避して、対話シェルを開き直してください」 |
+| ZSH-09 | 固定の記録（`.zsh/zinit.lock`）を読める。形式の違う行と重なる行が無く、本体と `60_zinit.zsh` のすべてのプラグインに行がある。導入済みの本体とプラグインの HEAD が、記録と同じである。すべて満たせば 1 件の PASS。zinit が未導入なら、HEAD の確認は SKIP（理由「zinit が未導入のため」） | 記録の誤り：FAIL。HEAD が違うか、git のリポジトリではない：WARN | 記録の誤り：直し方。HEAD が違う：「make init を実行してください。切り替わらなければ、README の「zinit の固定」を見てください」 |
 
 - ZSH-03 が WARN の場合、ZSH-04 は SKIP とする。
+- ZSH-09 は読み取るだけで、`git fetch` を実行しない。設計は `05b-sources.md` 1 章にある。
 - ZSH-08 が警告するのは、主に、以前の設定が取得した、fzf のリリースのバイナリだけのディレクトリが残っている場合である。取得が途中で終わったものや、壊れたものも警告する。手を加えた写しの可能性もあるので、対処は削除ではなく退避にする。zinit はディレクトリがあれば取得し直さないので、設定を変えただけでは直らない。zinit はこのディレクトリを `PATH` の先頭に入れるため、Linux では MIS-06 の「fzf が mise の管理外です」も同時に出る。別の `fzf-tmux`（Homebrew の fzf に付くものなど）が `PATH` にあっても、古い fzf が優先されるので、警告する。doctor はディレクトリを消さない。
 - ZSH-07 の対象を Homebrew の版ごとの場所（`Cellar/zsh`）に絞るのは、誤報を避けるためである。zsh は、`/usr/local/share/zsh/site-functions` のような場所を、存在しなくても `fpath` の既定値に入れることがある。任意のディレクトリ（`~/.zsh/Completion` など）を後から消した場合も対象にしない。
 - ZSH-07 が調べるのは、引き継いだ環境変数だけである。`.zsh/00_base.zsh` が export を外したシェルでは、そのシェル自身の `fpath` に消えた場所があっても、doctor からは見えない。
@@ -824,6 +826,7 @@ Intel Mac と Apple Silicon の違いは OSX-02 だけで扱う。
 | T-40 | 使い捨てのリポジトリで T-04、T-15、T-34 を実行し、リンクの削除だけを失敗させる（`rm` が失敗する、`rm` は成功を返すがリンクが残る） | 失敗として記録し、リンク先であるリポジトリのファイルに書き込まない |
 | T-41 | 使い捨てのリポジトリで T-06 を実行し、`git status` を実行前か実行後に失敗させる | 失敗として記録し、「変化しない」という成功を表示しない |
 | T-42 | zinit の `junegunn/fzf` のディレクトリが無い、`PATH` に別の `fzf-tmux` がある、リポジトリの写しがある、`bin/fzf-tmux` に実行権限が無い、`bin/fzf-tmux` がディレクトリである、バイナリだけがある、バイナリだけがあり `PATH` に別の `fzf-tmux` がある（ZSH-08） | 順に SKIP、PASS、PASS、WARN、WARN、WARN、WARN。WARN は場所と対処を示し、終了コードは 0。ディレクトリを消さない |
+| T-43 | zinit が未導入、すべて記録と同じ、本体とプラグインの HEAD が違う、git のリポジトリではない、記録に行が無いか 40 桁でない、記録のファイルが無い（ZSH-09） | 順に、SKIP、PASS（呼び出しは許可リストの範囲）、WARN（名前を示す）、WARN、FAIL、FAIL。WARN だけなら終了コード 0 |
 
 T-09、T-10、T-23、T-27、T-28、T-37 以外のテストは、実行環境の OS で結果が変わらないよう、スタブの `uname` で OS を Linux に固定する。
 T-23 は、CI の macos-latest で bash 3.2 による実行を保証するためのものである。

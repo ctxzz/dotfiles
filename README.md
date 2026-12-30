@@ -77,6 +77,7 @@ make install
 | `make upgrade` | Upgrades installed Homebrew packages and mise tools; see [Upgrade](#upgrade). |
 | `make macos-defaults` | Writes macOS system settings, then restarts Finder, Dock and the menu bar (macOS only). |
 | `make login-shell` | Changes the login shell to zsh with `chsh`; uses `sudo` only to add zsh to `/etc/shells`. |
+| `make zinit-lock` | Moves the pinned commits of zinit and its plugins (`.zsh/zinit.lock`) to upstream HEAD, without committing; see [zinit の固定](#zinit-の固定). |
 
 On macOS and Linux, whatever the state of the machine, the scripts run by `make init`:
 
@@ -96,6 +97,8 @@ replaced, even with `FORCE=1`.
 
 Not covered by these guarantees:
 
+- zinit and its plugins, if already installed, are switched to the commits in `.zsh/zinit.lock`.
+  This uses the network only when a pinned commit is not available locally.
 - Homebrew, Cask installers and the Mac App Store may ask for a password or sign-in
   while installing something that is missing, and may update its dependencies.
 - `node = "lts"` in the mise config installs a new major version once a new LTS is out.
@@ -350,6 +353,46 @@ backup="$(mktemp -d "$HOME/zinit-fzf-backup.XXXXXX")" && mv "${XDG_DATA_HOME:-$H
 
 `make doctor` の警告が消えたら、退避したディレクトリは削除してよい。
 fzf のリポジトリに自分で変更を加えていた場合は、削除する前に中身を確かめる。
+
+## zinit の固定
+
+zinit の本体とプラグインは、`.zsh/zinit.lock` に書いたコミットで固定している。
+新しい機械では、対話シェルの初回の起動で、そのコミットが取得される。
+
+### 固定を上げる
+
+```bash
+make zinit-lock
+```
+
+1 件だけを上げるときは、名前を指定する。
+
+```bash
+make zinit-lock PLUGIN=zsh-users/zsh-completions
+```
+
+表示された URL で取得元の差分を読み、`.zsh/zinit.lock` の変更をコミットする。
+そのあと `make init` を実行し、シェルを開き直すと反映される。
+
+### `make doctor` が「zinit の固定と違う版が入っています」と警告したとき
+
+```bash
+make init
+```
+
+導入済みのものが、記録のコミットに切り替わる。そのあと、シェルを開き直す。
+「補完のファイルが増えています」と表示されたら、案内された `zinit creinstall` を zsh で実行する。
+
+`make init` が切り替えずに警告したときは、理由に応じて次のようにする。
+
+| 警告 | 対処 |
+|---|---|
+| ファイルに変更がある、取得元に無いコミットがある | 表示されたディレクトリで `git status` と `git log` を見て、必要な変更を別の場所に残す。変更を元に戻してから、`make init` をやり直す |
+| git のリポジトリではない | そのディレクトリを別の場所に移し、対話シェルを開き直す。fzf の場合は、上の「fzf-tmux が無いとき」の手順を使う |
+| 取得元から取得できない | ネットワークを確かめて、`make init` をやり直す |
+| 記録のコミットが取得元に無い | `.zsh/zinit.lock` のコミットを確かめる。`make zinit-lock` で書き直せる |
+
+仕組みと残るリスクは、[docs/design/05b-sources.md](docs/design/05b-sources.md) にある。
 
 ## `~/.claude` の移行
 

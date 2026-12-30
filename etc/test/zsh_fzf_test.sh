@@ -68,7 +68,7 @@ fzf_ices() {
 zinit_checks() {
     e_header "FZ-01: zinit からは fzf-tmux だけを使う（Z-3）"
     check "junegunn/fzf は 1 回だけ、fzf-tmux のために読み込む" \
-        is_equal "$(fzf_ices "$ZINIT_FILE")" 'zinit ice as"program" pick"bin/fzf-tmux"'
+        is_equal "$(fzf_ices "$ZINIT_FILE")" 'zinit ice as"program" pick"bin/fzf-tmux" ver"${_zinit_lock[junegunn/fzf]-}"'
     check "リリースのバイナリを取得する指定（gh-r）が無い" \
         is_equal "$(grep -v '^[[:space:]]*#' "$ZINIT_FILE" | grep -c 'gh-r' || :)" 0
 }

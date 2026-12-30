@@ -214,17 +214,23 @@ stage_6() {
         return 1
     fi
     # プラグインの一覧と配置の決まりは、make doctor の確認を使う。警告もスキップも失敗にする
+    # あわせて、すべてが、固定の記録（.zsh/zinit.lock）のコミットで取り出されたことを確かめる
+    . "$INT_REPO/etc/lib/zinit.sh"
     . "$INT_REPO/etc/doctor/checks/40_zsh.sh"
+    DOC_NL=$'\n'
     doc_data_home() { echo "$HOME/.local/share"; }
     doc_pass() { echo "確認しました: $*"; }
     doc_warn() { echo "足りません: $*"; bad=1; }
+    doc_fail() { echo "正しくありません: $*"; bad=1; }
     doc_skip() { echo "確認できません: $*"; bad=1; }
     plugins="$(zinit_plugins "$INT_REPO/.zsh/60_zinit.zsh")"
     if [ -z "$plugins" ]; then
         echo "zinit のプラグインの一覧を読めません"
         return 1
     fi
-    DOTPATH="$INT_REPO" zsh_plugins
+    DOTPATH="$INT_REPO"
+    zsh_plugins
+    zsh_zinit_lock
     return "$bad"
 }
 

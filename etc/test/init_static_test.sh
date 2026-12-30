@@ -39,6 +39,8 @@ COMMON_SCRIPTS=(
     "$INIT/login_shell.sh"
     "$INIT/upgrade.sh"
     "$INIT/ws_setup.sh"
+    "$INIT/zinit_lock.sh"
+    "$INIT/zinit_sync.sh"
 )
 WIN_SCRIPTS=(
     "$INIT/win/10_install.ps1"

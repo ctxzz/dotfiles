@@ -15,6 +15,7 @@ This directory contains the Zsh configuration files for the dotfiles setup.
 ├── 50_setopt.zsh         # Shell options
 ├── 60_zinit.zsh          # Plugin manager (zinit) configuration
 ├── 70_misc.zsh           # Miscellaneous settings
+├── zinit.lock            # Pinned commits of zinit and its plugins
 └── README.md             # This documentation
 ```
 
@@ -29,6 +30,10 @@ This directory contains the Zsh configuration files for the dotfiles setup.
   fzf itself comes from Homebrew (macOS) or mise (Linux), and its key bindings and completion are loaded in `.zshrc` when a terminal is available
 - zoxide: Smarter `cd` (`z` / `zi`), initialised in `.zshrc` (installed via Homebrew / mise)
 - pure: Minimal and fast prompt theme
+
+zinit and the plugins are pinned to the commits in `zinit.lock` (one `<owner>/<repo> <commit>` per line).
+When adding a plugin, add a line there, and pass the commit with `ver` in the single `zinit ice` line right before `zinit light`.
+To move the pins, run `make zinit-lock`; see 「zinit の固定」 in the top-level `README.md`.
 
 ### Key Bindings
 - `^P`/`^N`: History navigation

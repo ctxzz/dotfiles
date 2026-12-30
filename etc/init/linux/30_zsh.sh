@@ -21,3 +21,6 @@ fi
 
 e_success "zsh: already installed"
 e_success "ログインシェルを zsh に変えるには、make login-shell を実行してください"
+
+# 取得済みの zinit を、固定したコミットにそろえる。警告は出すが、make init は失敗にしない
+bash "$DOTPATH"/etc/init/zinit_sync.sh || e_warning "zinit の確認が、途中で止まりました"
