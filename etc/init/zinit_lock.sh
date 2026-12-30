@@ -79,12 +79,13 @@ main() {
     printf '%s' "$out" > "$TMP_FILE"
     chmod 644 "$TMP_FILE"
     # 読み直して、対象の行が新しいコミットになり、ほかの行が変わっていないことを確かめる
-    want="$(while read -r repo old; do
+    want=""
+    while read -r repo old; do
         while read -r name _ new; do
             if [ "$name" = "$repo" ]; then old="$new"; fi
         done <<< "$changed"
-        printf '%s %s\n' "$repo" "$old"
-    done <<< "$rows")"
+        want="${want:+$want$'\n'}$repo $old"
+    done <<< "$rows"
     if [ -n "$(zinit_lock_errors "$TMP_FILE")" ] || [ "$(zinit_lock_rows "$TMP_FILE")" != "$want" ]; then
         fail "書き換えた内容が、期待したものと違うため、ファイルを置き換えません: $file"
     fi

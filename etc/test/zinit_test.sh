@@ -842,6 +842,16 @@ lack_checks() {
     run_script zinit_lock.sh
     check "make zinit-lock（すべて）: すべての行が書き換わる" is_equal \
         "$RC $(zinit_lock_rows "$LOCK")" "0 $(write_lock "$TMP/want" main; zinit_lock_rows "$TMP/want")"
+    # 書き換えの部分を壊した写しで、読み直しの確認を試す
+    write_lock "$LOCK" v1
+    indented="$(cat "$LOCK")"
+    sed 's/then line="$repo $new"; fi/then :; fi/' "$TMP/repo/etc/init/zinit_lock.sh" > "$TMP/repo/etc/init/broken.sh"
+    check "対照: 壊した写しである" is_equal "$(diff "$TMP/repo/etc/init/zinit_lock.sh" "$TMP/repo/etc/init/broken.sh" | grep -c '^>')" 1
+    run_script broken.sh
+    check "書き換えの漏れ: 失敗し、理由を示す" has_out "ファイルを置き換えません"
+    check "書き換えの漏れ: 終了コードが 0 でなく、記録も一時ファイルも残さない" is_equal \
+        "$([ "$RC" -ne 0 ] && echo NG) $(cat "$LOCK") $(find "$(dirname "$LOCK")" -name "zinit.lock.*")" "NG $indented "
+    rm "$TMP/repo/etc/init/broken.sh"
 
     e_header "ZL-22: 空の記録と、行の欠けた記録"
     new_home v1
