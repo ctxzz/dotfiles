@@ -121,6 +121,7 @@ Actions は SHA 固定、権限は `contents: read`、Dependabot が Actions と
 | T-12 | 低 | 【解消済み：`03c-integration-tests.md` 2.1 節】`make test-container-full` を `OS=` なしで実行すると、`--init` が OS の名前として扱われ、「不明な OS 指定」で止まっていた（PR #81 の作業中に判明） | `Makefile` が `$(OS) --init` を渡し、`etc/test/run_container.sh` が 1 つ目の引数を OS とみなしていた。オプションでない最初の引数を OS とし、知らないオプションと余分な引数はエラーにした |
 | T-13 | 低 | 【解消済み：`03b-test-runner.md` 4.3 節】`deploy_test.sh` の「リポジトリが変わらない」という検査（X-05 など）が、変化を見逃しうる状態だった（PR #82 の作業とレビューで判明）。`.git` が無いと直下の一覧しか比べず、スキップにも数えていなかった。`git status` が前後とも失敗すると、どちらも `git status failed` になって一致していた | `etc/test/deploy_test.sh` の `repo_status`。Git で調べられなければ失敗とし、`.git` か `git` が無ければ、すべてのファイルの種類、モード、リンク先、内容を比べるようにした |
 | T-14 | 中 | 【解消済み：`03b-test-runner.md` 3.8 節】テストが、呼び出し元の環境変数の値を使うことがあった。`INIT_ARGS` に `--separate-git-dir=<パス>` があると、`container_context_test.sh` がテストの外にファイルを作る。`GIT_DIR` があると、`deploy_test.sh` などが別のリポジトリを調べる。`CDPATH` があると、相対パスで起動したテストが別の場所を `DOTPATH` にする | PR #85 で `run_integration_test.sh` の `STORE` が見つかったあと、`etc/test/` の全体を調べた。使う前に消すか初期化し、外から値を与える回帰テストを足した |
+| T-15 | 低 | 【未対応】`TMPDIR` に `..` を含むと、`zsh_fzf_test.sh` の FZ-02 が失敗する。PR #89 より前からある問題で、PR #89 の Codex のレビューで判明し、`master` でも再現した | `etc/test/zsh_fzf_test.sh` の `TMP`（`..` を含むパスのまま使う） |
 
 ### 2.2 セットアップの冪等性と更新
 
@@ -162,7 +163,7 @@ Actions は SHA 固定、権限は `contents: read`、Dependabot が Actions と
 | S-1 | 高 | 【解消済み：`02a-claude-settings.md`、PR #75】Claude Code の hook がファイルパスを `sh -c` の文字列に埋め込む。空白を含むパスで誤動作し、細工されたファイル名でコマンドが実行されうる | `claude/settings.json` 105、109、113 行目の `xargs -I {} sh -c '... {}'` |
 | S-2 | 高 | 【解消済み：`02a-claude-settings.md`、PR-6】`Bash(make *)` の自動許可により、Claude Code が確認なしで `make uninstall`（リポジトリ削除）や `make install` を実行できる。`Bash(git *)` は `git push` 以外の破壊的操作（`reset --hard`、`clean -fdx`、`push` を伴わない履歴改変）を含む | `claude/settings.json` 33–55 行目 |
 | S-3 | 中 | 【一部解消：`05b-sources.md`、PR-10A】外部スクリプトをバージョン固定も検証もなしで実行する箇所がある。Linux の mise のインストーラは署名を検証し、GitHub CLI の apt の署名鍵は指紋を照合する。Homebrew と Windows は変えない（理由と残るリスクは `05b-sources.md` 6 章） | Homebrew `install/HEAD`（`10_brew.sh` 50 行目）、`curl https://mise.run \| sh`（`linux/20_mise.sh` 29 行目）、Chocolatey（`win/10_install.ps1`）、mise の `latest` zip（`win/20_mise.ps1`） |
-| S-4 | 中 | 対話シェルの初回起動時に zinit が、Neovim の初回起動時に lazy.nvim が、それぞれ `git clone` を実行する。zinit のプラグインはコミット固定なし | `.zsh/60_zinit.zsh` 4–10 行目、`nvim/lua/core/lazy.lua` 5–20 行目 |
+| S-4 | 中 | 【解消済み：lazy.nvim は I-11（PR #84）、zinit は `05b-sources.md` 9 章、PR-10B】対話シェルの初回起動時に zinit が、Neovim の初回起動時に lazy.nvim が、それぞれ `git clone` を実行する。zinit のプラグインはコミット固定なし | `.zsh/60_zinit.zsh` 4–10 行目、`nvim/lua/core/lazy.lua` 5–20 行目 |
 | S-5 | 低 | 【解消済み：`02a-claude-settings.md`、PR-6】`Bash(source *)` `Bash(find *)` `Bash(mv *)` `Bash(ln *)` `Bash(brew *)` は用途に対して範囲が広い。sandbox が有効なため実害は限定されるが、役割分担が文書化されていない | `claude/settings.json` |
 | S-6 | 中 | 【解消済み：`05a-init-upgrade.md`】`macos_defaults.sh` が `LSQuarantine` を変更し、ダウンロードしたファイルを初めて開くときの確認を無効にする | `etc/init/osx/macos_defaults.sh` 22 行目 |
 | S-7 | 中 | 【解消済み：`02a-claude-settings.md`、PR #75】Claude Code の hook が常に終了コード 0 で終わり、見つけた問題が Claude に伝わらない | `claude/settings.json` の `hooks.PostToolUse` |
@@ -351,7 +352,7 @@ flowchart TD
 | PR-7 | Phase 5a-1。`make init` から `brew update` `brew upgrade` を外し、明示的な更新ターゲットを新設。Brewfile のバックアップを廃止。macOS の初期化は PR #70（`05a-init-upgrade.md` の PR-A1）、更新ターゲットは PR #71（同 PR-A2。I-7 も解消）、Linux は PR #72（同 PR-B）、実機での確認で見つかった問題の修正は PR #73 | 中 | I-1、I-3、I-6、I-7、I-9、I-10 |
 | PR-8 | Phase 5a-2。`make update` の修正（現在のブランチを対象にし、submodule は記録済みコミットに合わせる）。PR #69（`05a-init-upgrade.md` の PR-C） | 小 | I-2、I-4 |
 | PR-9 | Phase 3b。コンテナでの冪等性テスト（init を 2 回実行して差分なし）、Neovim のヘッドレス起動、zsh の起動スモークテスト。CI で Ubuntu コンテナだけを定期実行。PR-9A（イメージに写すファイルをコミット済みの内容に限る）と PR-9B（統合テスト）に分ける（`03c-integration-tests.md`） | 中 | T-7（PR-9A）、Phase 3.2、3.3、3.5（PR-9B） |
-| PR-10 | Phase 5b。外部スクリプトの取得元をバージョン固定し、可能なものはチェックサムを検証。ツールごとの管理主体の表を作成。fzf などの重複を解消。PR-10A（Linux の取得元の検証と、取得元の一覧。`05b-sources.md`）と PR-10B（zinit の本体とプラグインの固定）に分ける | 中 | S-3、S-4、R-1 |
+| PR-10 | Phase 5b。外部スクリプトの取得元をバージョン固定し、可能なものはチェックサムを検証。ツールごとの管理主体の表を作成。fzf などの重複を解消。PR-10A（Linux の取得元の検証と、取得元の一覧。`05b-sources.md`）と PR-10B（zinit の本体とプラグインの固定。同 9 章）に分ける | 中 | S-3、S-4、R-1 |
 | PR-11 | Phase 4。計測スクリプトと計測結果。目標値を超える場合のみ最適化 | 小〜中 | R-2 |
 | PR-12 | Phase 6。README、`STRUCTURE.md` の全面更新、トラブルシューティング、デッドコードの削除 | 中 | X-1、X-3、R-3、R-4 |
 
@@ -469,7 +470,7 @@ flowchart TD
 
 **5b-1 取得元の固定と検証**
 
-状態：PR-10A（Linux の mise のインストーラの署名の検証、GitHub CLI の apt の署名鍵の照合、取得元の一覧）は実装した。PR-10B（zinit の固定）は未着手である。設計は `05b-sources.md` にあり、次の概要と違う点は、設計書を優先する。
+状態：PR-10A（Linux の mise のインストーラの署名の検証、GitHub CLI の apt の署名鍵の照合、取得元の一覧）は実装した。PR-10B（zinit の本体とプラグインを、コミットで固定する。9 章）も実装した。設計は `05b-sources.md` にあり、次の概要と違う点は、設計書を優先する。
 
 - 外部インストーラはコミットまたはバージョンを固定する。固定が難しいもの（Homebrew のインストーラ）は、その理由と残るリスクを文書に書く。
 - ツールごとに「どこから入るか、誰が管理するか、どう更新するか」の表を作り、重複を 1 経路に寄せる。

@@ -77,6 +77,7 @@ make install
 | `make upgrade` | Upgrades installed Homebrew packages and mise tools; see [Upgrade](#upgrade). |
 | `make macos-defaults` | Writes macOS system settings, then restarts Finder, Dock and the menu bar (macOS only). |
 | `make login-shell` | Changes the login shell to zsh with `chsh`; uses `sudo` only to add zsh to `/etc/shells`. |
+| `make zinit-lock` | Moves the pinned commits of zinit and its plugins (`.zsh/zinit.lock`) to upstream HEAD, without committing; see [zinit の固定](#zinit-の固定). |
 
 On macOS and Linux, whatever the state of the machine, the scripts run by `make init`:
 
@@ -96,6 +97,8 @@ replaced, even with `FORCE=1`.
 
 Not covered by these guarantees:
 
+- zinit and its plugins, if already installed, are switched to the commits in `.zsh/zinit.lock`.
+  This uses the network only when a pinned commit is not available locally.
 - Homebrew, Cask installers and the Mac App Store may ask for a password or sign-in
   while installing something that is missing, and may update its dependencies.
 - `node = "lts"` in the mise config installs a new major version once a new LTS is out.
@@ -401,6 +404,85 @@ backup="$(mktemp -d "$HOME/zinit-fzf-backup.XXXXXX")" && mv "${XDG_DATA_HOME:-$H
 
 `make doctor` の警告が消えたら、退避したディレクトリは削除してよい。
 fzf のリポジトリに自分で変更を加えていた場合は、削除する前に中身を確かめる。
+
+## zinit の固定
+
+zinit の本体とプラグインは、`.zsh/zinit.lock` に書いたコミットで固定している。
+新しい機械では、対話シェルの初回の起動で、そのコミットが取得される。
+
+### 固定を上げる
+
+```bash
+make zinit-lock
+```
+
+1 件だけを上げるときは、名前を指定する。
+
+```bash
+make zinit-lock PLUGIN=zsh-users/zsh-completions
+```
+
+表示された URL で取得元の差分を読み、`.zsh/zinit.lock` の変更をコミットする。
+そのあと `make init` を実行し、シェルを開き直すと反映される。
+
+### `make doctor` が「zinit の固定と違う版が入っています」と警告したとき
+
+```bash
+make init
+```
+
+導入済みのものが、記録のコミットに切り替わる。そのあと、シェルを開き直す。
+「補完のファイルが増えています」と表示されたら、案内された `zinit creinstall` を zsh で実行する。
+
+`make init` が切り替えずに警告したときは、理由に応じて次のようにする。
+
+| 警告 | 対処 |
+|---|---|
+| ファイルに変更がある、取得元に無いコミットがある | 表示されたディレクトリで `git status` と `git log` を見て、必要な変更を別の場所に残す。変更を元に戻してから、`make init` をやり直す |
+| git の操作が途中である | 表示されたディレクトリで `git status` を見て、操作を終えるか、`git rebase --abort` などでやめる。必要な変更は別の場所に残し、`make init` をやり直す |
+| 切り替えに失敗した（`would be overwritten` など） | git のメッセージにあるファイルを、別の場所に移す。`.gitignore` にあるファイルも、上書きしないように止めている。そのあと `make init` をやり直す |
+| 自分で管理している可能性がある（ディレクトリか `.git` がリンクである、`.git` がディレクトリではない、`.git` の中にリンクがある、`.git` の中を確かめられないなど） | 別のリポジトリや worktree を変えないよう、自動では切り替えない。下の「自分で管理しているもの」を見る |
+| 補完のディレクトリがリンクである | リンクの先は変えない。補完のエラー（`no such file or directory`）が出るときは、リンクの先にある、無くなったファイルを指すリンクを、自分で消す |
+| 通常のファイルではない `.zwc` がある、古い `.zwc` を消せない | 表示されたファイルを、別の場所に移す。そのあと `make init` をやり直す |
+| 固定の記録に、行が無い、正しい行が無い | `git diff .zsh/zinit.lock` で変更を見て、元に戻すか、行を足す |
+| git のリポジトリではない | そのディレクトリを別の場所に移し、対話シェルを開き直す。fzf の場合は、上の「fzf-tmux が無いとき」の手順を使う |
+| 取得元から取得できない | ネットワークを確かめて、`make init` をやり直す |
+| 記録のコミットが取得元に無い | `.zsh/zinit.lock` のコミットを確かめる。`make zinit-lock` で書き直せる |
+
+#### 自分で管理しているもの
+
+プラグインを、worktree やリンクなどで自分で管理しているなら、そのままでよい。
+
+- `make init` は、HEAD が記録と同じでも、実行のたびに警告する。管理を続けるなら、この警告は無視してよい。
+- `make doctor` は、HEAD が記録と同じなら警告しない。違えば警告し、`make init` を実行しても消えない。
+
+自分で管理しているつもりが無く、「`.git` の中を確かめられない」と表示されたら、表示されたディレクトリの `.git` の権限を確かめる。
+
+固定に戻すには、表示されたディレクトリ（またはリンク）を別の場所に移し、対話シェルを開き直す。
+ただし、git の worktree は、`mv` で動かさない。元のリポジトリが、場所を見失うためである。
+元のリポジトリで場所を確かめ、git のコマンドで移す。
+
+```bash
+git worktree list
+```
+
+```bash
+git worktree move <表示されたディレクトリ> <移す先>
+```
+
+`git worktree list` に、いまの場所が無ければ、worktree の写しか、手で動かした worktree の可能性がある。
+
+- もとの worktree が、一覧の場所にいまもあり、写しだと確かめられたら、`mv` で移してよい。
+- 手で動かした worktree なら、一覧に、動かす前の場所が `prunable` として残っていることが多い。先に、元のリポジトリで登録を直し、そのあと上の `git worktree move` で移す。
+
+```bash
+git worktree repair <いまの場所>
+```
+
+写しには `git worktree repair` を実行しない。登録が写しに付け替わり、もとの worktree が一覧から消える。
+どちらか確かめられなければ、動かさずに、そのままにしておく。
+
+仕組みと残るリスクは、[docs/design/05b-sources.md](docs/design/05b-sources.md) にある。
 
 ## `~/.claude` の移行
 

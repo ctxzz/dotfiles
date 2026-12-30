@@ -150,6 +150,7 @@ help:
 	@echo "make upgrade			#=> Upgrade Homebrew packages and mise tools (does not upgrade Linux OS packages)"
 	@echo "make macos-defaults		#=> Write macOS system settings, then restart Finder, Dock and the menu bar"
 	@echo "make login-shell		#=> Change the login shell to zsh"
+	@echo "make zinit-lock			#=> Move the zinit pins to upstream HEAD (PLUGIN=owner/repo for one; does not commit)"
 	@echo "make test			#=> Test dotfils and init scripts"
 	@echo "make doctor			#=> Diagnose this machine (read-only; DOCTOR_ARGS=\"--only mise --deep\")"
 	@echo "make doctor-verbose		#=> Same as doctor, with details"
@@ -220,6 +221,12 @@ upgrade:
 # make init から分けたもの。OS の設定を変えるため、明示的に頼まれたときだけ実行する。
 macos-defaults:
 	@DOTPATH="$(DOTPATH)" bash "$(DOTPATH)/etc/init/osx/macos_defaults.sh"
+
+# zinit の固定（.zsh/zinit.lock）を、取得元の先頭に上げる。PLUGIN=<owner>/<repo> で 1 件だけを上げる。
+# 値はレシピに展開せず、make が渡す環境変数で受け取る
+.PHONY: zinit-lock
+zinit-lock:
+	@DOTPATH="$(DOTPATH)" bash "$(DOTPATH)/etc/init/zinit_lock.sh" $${PLUGIN:+"$$PLUGIN"}
 
 login-shell:
 	@DOTPATH="$(DOTPATH)" bash "$(DOTPATH)/etc/init/login_shell.sh"

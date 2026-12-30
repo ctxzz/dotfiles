@@ -7,6 +7,7 @@ trap 'echo Error: $0: stopped; exit 1' ERR INT
 . "$DOTPATH"/etc/lib/vital.sh
 . "$DOTPATH"/etc/test/test_lib.sh
 . "$DOTPATH"/etc/lib/mise.sh
+. "$DOTPATH"/etc/lib/zinit.sh
 . "$DOTPATH"/etc/doctor/lib.sh
 . "$DOTPATH"/etc/test/deploy_helpers.sh
 
@@ -335,6 +336,9 @@ check_calls() {
             "git --version") ;;
             "git config --global --includes --get "*|"git config --global --includes --list") ;;
             "git -C $DOTPATH rev-parse "*|"git -C $DOTPATH submodule status") ;;
+            # 取得済みの zinit の HEAD を読む（ZSH-09）。設定の指定は etc/lib/zinit.sh の zinit_git のもの
+            "git -c core.hooksPath=/dev/null "*" --git-dir=$T_HOME/.local/share/zinit/"*" rev-parse --verify --quiet HEAD")
+                [ "$locks" = "GIT_OPTIONAL_LOCKS=0" ] || bad=1 ;;
             "git -C $DOTPATH status --porcelain")
                 [ "$locks" = "GIT_OPTIONAL_LOCKS=0" ] || bad=1 ;;
             "make -s --no-print-directory -C $DOTPATH list-links") ;;
@@ -544,6 +548,7 @@ count_plugins() {
 
 unit17() {
     e_header "T-17: 設定ファイルからの抽出と対応表"
+    . "$DOTPATH/etc/lib/zinit.sh"
     . "$DOTPATH/etc/doctor/checks/40_zsh.sh"
     . "$DOTPATH/etc/doctor/checks/50_tmux.sh"
     count_plugins tmux_plugins "$DOTPATH/.tmux.conf" ".tmux.conf のプラグイン"
@@ -1235,6 +1240,73 @@ unit47() {
     teardown
 }
 
+# fake_checkout DIR COMMIT: COMMIT を取り出した状態に見えるリポジトリを DIR に作る（HEAD だけを使う）
+fake_checkout() {
+    mkdir -p "$1" && git init -q "$1" && echo "$2" > "$1/.git/HEAD"
+}
+
+unit49() {
+    e_header "T-44: zinit の固定の記録と、取得済みのもの（ZSH-09）"
+    local repo="" zinit lock name commit before other="1111111111111111111111111111111111111111"
+    setup
+    # 記録を書き換えて試すので、診断の対象を使い捨てのリポジトリにする
+    repo="$TMP/repo"
+    zinit="$T_HOME/.local/share/zinit"
+    lock="$repo/.zsh/zinit.lock"
+    if ! make_fixture "$repo" || ! cp "$DOTPATH"/.zsh/*.zsh "$DOTPATH/.zsh/zinit.lock" "$repo/.zsh/"; then
+        ng "使い捨てのリポジトリを作れません"
+        teardown
+        return 0
+    fi
+
+    run_doctor DOTPATH="$repo" -- --only zsh
+    expect_rc 0 "未導入"
+    expect_out "- zinit の固定: zinit が未導入のため" "未導入なら SKIP"
+
+    while read -r name commit; do
+        fake_checkout "$(HOME="$T_HOME" XDG_DATA_HOME="" zinit_dir "$name")" "$commit"
+    done < <(zinit_lock_rows "$lock")
+    : > "$zinit/zinit.git/zinit.zsh"
+    before="$(list_tree "$zinit")"
+    : > "$TMP/calls.log"
+    run_doctor DOTPATH="$repo" GIT_DIR="$TMP/none" -- --only zsh
+    expect_rc 0 "すべて記録と同じ"
+    expect_out "✓ zinit の固定: $(zinit_lock_rows "$lock" | wc -l | tr -d ' ') 件が記録と同じ" "すべて記録と同じなら PASS"
+    check_calls "zinit の固定の診断"
+
+    echo "$other" > "$zinit/zinit.git/.git/HEAD"
+    echo "$other" > "$zinit/plugins/sindresorhus---pure/.git/HEAD"
+    run_doctor DOTPATH="$repo" -- --only zsh
+    expect_rc 0 "記録と違うだけでは失敗にならない"
+    expect_out "! zinit の固定と違う版が入っています: zdharma-continuum/zinit、sindresorhus/pure$" "違うものの名前を示して WARN"
+    expect_out "→ make init を実行してください" "対処を示す"
+    reject_out "✓ zinit の固定" "違うものがあれば PASS を出さない"
+
+    # git のリポジトリではないもの（以前の設定が取得した、fzf のバイナリだけのディレクトリなど）
+    rm -r "$zinit/plugins/junegunn---fzf/.git"
+    run_doctor DOTPATH="$repo" -- --only zsh
+    expect_rc 0 "リポジトリではないだけでは失敗にならない"
+    expect_out "! zinit が取得したものの版を確かめられません: junegunn/fzf$" "リポジトリではないものを WARN"
+    git init -q "$zinit/plugins/junegunn---fzf"
+    if [ "$(list_tree "$zinit" | grep -vc '/\.git/')" = "$(printf '%s\n' "$before" | grep -vc '/\.git/')" ]; then
+        ok "doctor は、取得済みのものを変えない"
+    else
+        ng "doctor が、取得済みのものを変えた"
+    fi
+
+    sed -e '/^sindresorhus\/pure /d' -e 's/^\(junegunn\/fzf .\{39\}\)./\1/' "$DOTPATH/.zsh/zinit.lock" > "$lock"
+    run_doctor DOTPATH="$repo" -- --only zsh
+    expect_rc 1 "記録が正しくない"
+    expect_out "✗ zinit の固定の記録に、行がありません: .*sindresorhus/pure" "行が無いプラグインを FAIL"
+    expect_out "✗ zinit の固定の記録に、正しくない行があります: [0-9]* 行目" "40 桁でないコミットを FAIL"
+
+    rm "$lock"
+    run_doctor DOTPATH="$repo" -- --only zsh
+    expect_rc 1 "記録が無い"
+    expect_out "✗ zinit の固定の記録を読めません" "記録が無ければ FAIL"
+    teardown
+}
+
 # setup_nested: 使い捨てのリポジトリ $TMP/repo を作り、その doctor_test.sh を実行できるようにする。
 # $TMP/fake は PATH の先頭に置くスタブ、$TMP/work は実行時の TMPDIR
 setup_nested() {
@@ -1447,6 +1519,7 @@ main() {
     unit46
     unit47
     unit48
+    unit49
 
     if [ "$ERR" -eq 0 ]; then
         e_success "すべての doctor テストが成功しました"
