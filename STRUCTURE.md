@@ -50,6 +50,9 @@ etc/init/
 │   ├── 20_mise.sh         # miseセットアップ
 │   ├── 30_zsh.sh          # zshがあることの確認（導入は10_install.sh、ログインシェルの変更はmake login-shell）
 │   ├── 40_settings.sh     # GNOMEの設定とワークスペースのディレクトリの作成
+│   ├── keys/              # 取得したものの検証に使う公開鍵
+│   │   ├── README.md      # 鍵の出どころ、指紋、期限、更新の手順
+│   │   └── mise-release.asc # miseのインストーラの署名の公開鍵
 │   └── mise-tools.toml    # Linuxで追加するmiseのツール
 ├── osx/                    # macOS固有の初期化
 │   ├── 10_brew.sh         # Homebrewが無ければ導入
@@ -111,6 +114,7 @@ etc/test/
 ├── shellcheck_targets.sh   # 上記のチェック対象定義
 ├── shellcheck_fix.sh       # ShellCheck 自動修正（make lint-fix）
 ├── update_test.sh          # make update のテスト（使い捨てのリポジトリを使用）
+├── verify_source_test.sh   # 取得したものの検証（etc/lib/verify_source.sh）のテスト（使い捨ての鍵を使用。gpg が必要）
 ├── zinit_test.sh           # zinit の固定のテスト（記録、make init、make zinit-lock、対話シェル。手元の git のリポジトリを使用）
 ├── zsh_fpath_test.sh       # zsh の更新で消えた FPATH を引き継がないことのテスト（一時 HOME と brew のスタブを使用）
 ├── zsh_fzf_test.sh         # fzf の入れ方と、端末があるときだけ統合スクリプトを読み込むことのテスト（一時 HOME と fzf のスタブを使用）
@@ -145,6 +149,7 @@ etc/lib/
 ├── vital.sh                # 共通関数（ログ出力、OS判別など）
 ├── link.sh                 # リンクと ~/.claude の状態の判定、uninstall の保護（読み取り専用）
 ├── mise.sh                 # mise 設定のリンクと旧設定からの移行（osx / linux 共通）
+├── verify_source.sh        # 取得したもの（署名付きのファイル、公開鍵）の検証
 └── zinit.sh                # zinit の固定の記録と、取得済みのものの読み取り（読み取り専用）
 ```
 

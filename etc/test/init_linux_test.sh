@@ -47,12 +47,13 @@ setup_linux() {
     stub_uname Linux x86_64
     "stub_$pm"
     case "$pm" in
-        apt)    build="build-essential" ;;
-        dnf)    build="gcc gcc-c++ make" ;;
-        pacman) build="base-devel" ;;
+        apt)    build="build-essential gnupg" ;;
+        dnf)    build="gcc gcc-c++ make gnupg2" ;;
+        pacman) build="base-devel gnupg" ;;
     esac
     for pkg in $build $COMMON_PKGS; do set_pkg "$pkg"; done
     stub_mise
+    stub_gpg
     stub_npm
     set_state ni
     stub_noop zsh gh gsettings
@@ -113,7 +114,7 @@ lx01() {
     echo "LX-01"
     expect_success
     expect_ran 10_install.sh 20_mise.sh 30_zsh.sh 40_settings.sh
-    expect_not_called "sudo" "apt-get" "curl" "chsh" "dpkg-query .* gh\$"
+    expect_not_called "sudo" "apt-get" "curl" "gpg" "chsh" "dpkg-query .* gh\$"
     expect_output "make login-shell"
     echo "LX-09"
     expect_calls 1 "npm ls -g --depth=0 @antfu/ni\$"
@@ -282,11 +283,148 @@ lx10() {
     clear_state ni
     run_target init
     expect_success
-    expect_calls 1 "curl .*https://mise.run\$"
+    expect_calls 1 "curl .*https://mise.jdx.dev/install.sh.sig\$"
+    expect_calls 0 "curl .*https://mise.run"
+    expect_installer_env
     expect_calls 1 "npm install -g @antfu/ni\$"
+    expect_gpg_home
+    expect_no_tmp
     run_target init
     expect_success
-    expect_not_called "curl" "npm install"
+    expect_not_called "curl" "gpg" "npm install"
+
+    e_header "LX-10 の補足: 呼び出し元の MISE_ の環境変数を、インストーラに渡さない（空白を含む場所）"
+    setup_linux apt "sand box"
+    remove_stub mise
+    stub_curl
+    run_target init MISE_VERSION=v1.0.0 MISE_MINIMUM_RELEASE_AGE=0h MISE_SELF_UPDATE_MINIMUM_RELEASE_AGE=0h \
+        MISE_INSTALL_PATH="$SB_HOME/elsewhere/mise" MISE_INSTALL_OS=other MISE_TARBALL_URL=https://example.invalid/
+    expect_success
+    expect_installer_env
+    if [ -x "$SB_HOME/.local/bin/mise" ] && is_absent "$SB_HOME/elsewhere"; then
+        ok "~/.local/bin/mise に入る"
+    else
+        ng "~/.local/bin/mise 以外に入った"
+    fi
+    expect_no_tmp
+}
+
+# expect_installer_env: インストーラが受け取る MISE_ の環境変数は、決めた 2 つだけである
+expect_installer_env() {
+    # スタブの中では sort を使えないため、受け取った順ではなく、ここで並べ替えて比べる
+    local got want="MISE_INSTALL_PATH=$SB_HOME/.local/bin/mise|MISE_SELF_UPDATE_MINIMUM_RELEASE_AGE=24h|"
+    got="$(calls | sed -n 's/^mise-installer //p' | awk '{ gsub(/ MISE_/, "\nMISE_"); sub(/ $/, ""); print }' \
+        | LC_ALL=C sort | tr '\n' '|')" || got=""
+    if [ "$got" = "$want" ]; then
+        ok "インストーラには、決めた環境変数だけが渡る"
+    else
+        ng "インストーラに渡った環境変数が違う: $got"
+        show_run
+    fi
+}
+
+# expect_gpg_home: gpg は、/tmp の直下の一時的な GNUPGHOME だけを使い、残さない。~/.gnupg も作らない
+expect_gpg_home() {
+    local home homes bad=""
+    homes="$(calls | sed -n 's/^gpg-home //p')"
+    while IFS= read -r home; do
+        case "$home" in
+            /tmp/dotfiles-gpg.*/*) bad="$bad $home" ;;
+            /tmp/dotfiles-gpg.*) if [ -e "$home" ]; then bad="$bad 残っている:$home"; fi ;;
+            *) bad="$bad ${home:-記録なし}" ;;
+        esac
+    done < <(printf '%s\n' "$homes")
+    if [ -z "$bad" ] && [ ! -e "$SB_HOME/.gnupg" ]; then
+        ok "gpg は、一時的な GNUPGHOME だけを使い、残さない"
+    else
+        ng "gpg の GNUPGHOME が違うか、残っている:$bad"
+        show_run
+    fi
+}
+
+lx34() {
+    local case_name text
+    while IFS='|' read -r case_name text; do
+        e_header "LX-34: mise のインストーラの検証に失敗する（${case_name}）"
+        setup_linux apt
+        remove_stub mise
+        stub_curl
+        case "$case_name" in
+            no_gpg) remove_stub gpg ;;
+            wrong_key_file) set_state gpg_mise_fprs "1111111111111111111111111111111111111111" ;;
+            *) set_state gpg_verify "$case_name" ;;
+        esac
+        run_target init
+        expect_failure
+        expect_failed_list 20_mise.sh
+        expect_not_called "mise-installer" "npm" "curl .*https://mise.run"
+        expect_output "$text"
+        if is_absent "$SB_HOME/.local/bin/mise"; then ok "mise が入らない"; else ng "mise が入った"; fi
+        expect_no_tmp
+    done < <(printf '%s\n' "unsigned|署名がありません" "other|期待した鍵" \
+        "expired|etc/init/linux/keys/README.md" "wrong_key_file|公開鍵のファイルの指紋が" "no_gpg|gnupg2")
+
+    e_header "LX-34 の補足: 検証の途中で中断されても、一時ファイルを残さない"
+    setup_linux apt
+    remove_stub mise
+    stub_curl
+    set_state gpg_interrupt
+    run_target init
+    expect_failure
+    expect_not_called "mise-installer"
+    expect_gpg_home
+    expect_no_tmp
+}
+
+lx35() {
+    local new="7F38BBB59D064DBCB3D84D725612B36462313325" old="2C6106201985B60E6C7AC87323F3D4EA75716059"
+    local other="1111111111111111111111111111111111111111" keys
+    for keys in "$old" "$new $other" "$old $new $other" ""; do
+        e_header "LX-35: GitHub CLI の鍵が条件を満たさない（主鍵: ${keys:-無し}）"
+        setup_without_gh
+        set_state gpg_gh_fprs "$keys"
+        run_target init
+        expect_failure
+        expect_output "GitHub CLI の署名鍵を確認できないため、配置しません"
+        expect_not_called "sudo"
+        expect_not_ran 20_mise.sh 30_zsh.sh 40_settings.sh
+        expect_no_tmp
+        expect_gpg_home
+    done
+    e_header "LX-35 の補足: 新しい鍵だけなら、置く"
+    setup_without_gh
+    set_state gpg_gh_fprs "$new"
+    run_target init
+    expect_success
+    expect_calls 1 "sudo install -m 0644"
+    expect_gpg_home
+}
+
+lx36() {
+    local pm pkg cmd
+    while read -r pm pkg cmd; do
+        e_header "LX-36: ${pkg} だけ未導入（${pm}）"
+        setup_linux "$pm"
+        stub_sudo
+        unset_pkg "$pkg"
+        run_target init
+        expect_success
+        expect_installs "$cmd $pkg"
+    done < <(printf '%s\n' "apt gnupg sudo apt-get install -y" "dnf gnupg2 sudo dnf install -y" \
+        "pacman gnupg sudo pacman -S --needed --noconfirm")
+
+    e_header "LX-36 の補足: gnupg と gh が未導入なら、gnupg の導入のあとに、鍵を確かめる"
+    setup_without_gh
+    unset_pkg gnupg
+    run_target init
+    expect_success
+    if [ "$(calls | grep -E '^(sudo apt-get install|gpg-home|sudo install)' | sed 's/^gpg-home.*/gpg/; s/^sudo install.*/key/' | tr '\n' ',')" \
+        = "sudo apt-get install -y gnupg,gpg,key,sudo apt-get install -y gh," ]; then
+        ok "gnupg、鍵の確認、鍵の配置、gh の順である"
+    else
+        ng "順番が違う"
+        show_run
+    fi
 }
 
 lx11() {
@@ -555,7 +693,7 @@ required_failure() {
 }
 
 main() {
-    # sh は、mise のインストーラを渡す先として使う
+    # sh は、mise のインストーラを実行するために使う
     init_harness sh
 
     lx01
@@ -581,6 +719,9 @@ main() {
     lx30
     lx31_lx32
     lx33
+    lx34
+    lx35
+    lx36
     required_failure
 
     if [ "$ERR" -eq 0 ]; then

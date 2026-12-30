@@ -100,6 +100,32 @@ platform_osx() {
     platform_sketchybar
 }
 
+# platform_gh_keyring KEYRING（LNX-04）
+# 以前の鍵しか無い機械では、apt が GitHub CLI の一覧を検証できず、gh が更新されなくなる。
+# make init は、gh があれば鍵を置き直さないため、ここで知らせる。
+# gpg は、鍵の一覧を出すだけでも鍵束の置き場所に書き込むため、使わない。代わりに、鍵の自己署名に
+# 入っている指紋（20 バイト）を探す。次の 2 つを前提にした目安なので、見つからなくても断定しない。
+#   - ファイルがバイナリの形式である（ASCII Armor の形式では、鍵があっても見つからない）
+#   - 自己署名に、発行者の指紋が入っている
+platform_gh_keyring() {
+    local keyring="$1" bytes="" hex="$GH_APT_KEY_CURRENT" rc=0
+    [ -f "$keyring" ] || return 0
+    while [ -n "$hex" ]; do
+        bytes="${bytes}\\x${hex:0:2}"
+        hex="${hex:2}"
+    done
+    # shellcheck disable=SC2059
+    LC_ALL=C grep -aqF -e "$(LC_ALL=C printf "$bytes")" "$keyring" 2>/dev/null || rc=$?
+    if [ "$rc" -eq 0 ]; then
+        doc_pass "GitHub CLI の apt の署名鍵"
+    elif [ "$rc" -eq 1 ]; then
+        doc_warn "GitHub CLI の現在の apt の署名鍵を確認できません" "$keyring" \
+            "以前の鍵だけが残っている可能性があります。README.md の「GitHub CLI の apt の署名鍵を置き直す」を見てください"
+    else
+        doc_warn "GitHub CLI の apt の署名鍵を読めません" "$keyring" "ファイルの権限を確認してください"
+    fi
+}
+
 platform_linux() {
     local pm found=""
     # LNX-01
@@ -127,6 +153,8 @@ platform_linux() {
                 "新しいシェルを開くか、.zshenv のリンクを確認してください"
         fi
     fi
+
+    platform_gh_keyring /usr/share/keyrings/githubcli-archive-keyring.gpg
 }
 
 platform_win() {

@@ -586,7 +586,7 @@ zsh が存在しない場合は、1 件の SKIP だけを発行する（不足�
 | ZSH-09 | 固定の記録（`.zsh/zinit.lock`）を読める。形式の違う行と重なる行が無く、本体と `60_zinit.zsh` のすべてのプラグインに行がある。導入済みの本体とプラグインの HEAD が、記録と同じである。すべて満たせば 1 件の PASS。zinit が未導入なら、HEAD の確認は SKIP（理由「zinit が未導入のため」） | 記録の誤り：FAIL。HEAD が違うか、git のリポジトリではない：WARN | 記録の誤り：直し方。HEAD が違う：「make init を実行してください。切り替わらなければ、README の「zinit の固定」を見てください」 |
 
 - ZSH-03 が WARN の場合、ZSH-04 は SKIP とする。
-- ZSH-09 は読み取るだけで、`git fetch` を実行しない。設計は `05b-sources.md` 1 章にある。
+- ZSH-09 は読み取るだけで、`git fetch` を実行しない。設計は `05b-sources.md` 9 章にある。
 - ZSH-08 が警告するのは、主に、以前の設定が取得した、fzf のリリースのバイナリだけのディレクトリが残っている場合である。取得が途中で終わったものや、壊れたものも警告する。手を加えた写しの可能性もあるので、対処は削除ではなく退避にする。zinit はディレクトリがあれば取得し直さないので、設定を変えただけでは直らない。zinit はこのディレクトリを `PATH` の先頭に入れるため、Linux では MIS-06 の「fzf が mise の管理外です」も同時に出る。別の `fzf-tmux`（Homebrew の fzf に付くものなど）が `PATH` にあっても、古い fzf が優先されるので、警告する。doctor はディレクトリを消さない。
 - ZSH-07 の対象を Homebrew の版ごとの場所（`Cellar/zsh`）に絞るのは、誤報を避けるためである。zsh は、`/usr/local/share/zsh/site-functions` のような場所を、存在しなくても `fpath` の既定値に入れることがある。任意のディレクトリ（`~/.zsh/Completion` など）を後から消した場合も対象にしない。
 - ZSH-07 が調べるのは、引き継いだ環境変数だけである。`.zsh/00_base.zsh` が export を外したシェルでは、そのシェル自身の `fpath` に消えた場所があっても、doctor からは見えない。
@@ -705,6 +705,7 @@ OSX-05 と OSX-06 で内容の不一致を WARN にする点は、`00-roadmap.md
 | LNX-01 | `apt-get` `dnf` `pacman` のいずれかが存在する。DETAIL に検出したものを表示 | WARN | 「`make init` は apt、dnf、pacman のいずれかを必要とします」 |
 | LNX-02 | WSL である（`/proc/version` に `microsoft` を含む） | V | なし |
 | LNX-03 | `~/.local/bin` が存在する場合、`PATH` に含まれる | WARN | 「新しいシェルを開くか、`.zshenv` のリンクを確認してください」 |
+| LNX-04 | `/usr/share/keyrings/githubcli-archive-keyring.gpg` が存在する場合、いまの署名鍵の指紋を含む。gpg は鍵束の置き場所に書き込むため使わず、`grep` で指紋の 20 バイトを探す。ファイルがバイナリの形式であることを前提にした目安なので、見つからなくても、鍵が古いとは断定しない（`05b-sources.md` 5.1 節） | WARN | README の「GitHub CLI の apt の署名鍵を置き直す」 |
 
 **Windows（Git Bash）**
 
@@ -731,7 +732,7 @@ OSX-05 と OSX-06 で内容の不一致を WARN にする点は、`00-roadmap.md
 | mise | 全項目 | 全項目（`linux-tools.toml` を含む） | MIS-01 のみ | 全項目 |
 | nvim | 全項目 | 全項目 | 全項目 | 全項目 |
 | claude | 全項目 | 全項目 | 全項目 | 全項目 |
-| platform | OSX-01 から OSX-07 | LNX-01 から LNX-03 | WIN-01、WIN-02 | SKIP |
+| platform | OSX-01 から OSX-07 | LNX-01 から LNX-04 | WIN-01、WIN-02 | SKIP |
 
 Intel Mac と Apple Silicon の違いは OSX-02 だけで扱う。
 ディストリビューションの違いは LNX-01 と対処方法の文言だけで扱う。
@@ -826,7 +827,8 @@ Intel Mac と Apple Silicon の違いは OSX-02 だけで扱う。
 | T-40 | 使い捨てのリポジトリで T-04、T-15、T-34 を実行し、リンクの削除だけを失敗させる（`rm` が失敗する、`rm` は成功を返すがリンクが残る） | 失敗として記録し、リンク先であるリポジトリのファイルに書き込まない |
 | T-41 | 使い捨てのリポジトリで T-06 を実行し、`git status` を実行前か実行後に失敗させる | 失敗として記録し、「変化しない」という成功を表示しない |
 | T-42 | zinit の `junegunn/fzf` のディレクトリが無い、`PATH` に別の `fzf-tmux` がある、リポジトリの写しがある、`bin/fzf-tmux` に実行権限が無い、`bin/fzf-tmux` がディレクトリである、バイナリだけがある、バイナリだけがあり `PATH` に別の `fzf-tmux` がある（ZSH-08） | 順に SKIP、PASS、PASS、WARN、WARN、WARN、WARN。WARN は場所と対処を示し、終了コードは 0。ディレクトリを消さない |
-| T-43 | zinit が未導入、すべて記録と同じ、本体とプラグインの HEAD が違う、git のリポジトリではない、記録に行が無いか 40 桁でない、記録のファイルが無い（ZSH-09） | 順に、SKIP、PASS（呼び出しは許可リストの範囲）、WARN（名前を示す）、WARN、FAIL、FAIL。WARN だけなら終了コード 0 |
+| T-43 | GitHub CLI の apt の署名鍵のファイルが無い、以前の鍵だけ、いまの鍵もある（LNX-04） | 診断の関数に鍵のファイルを渡して確かめる。順に、表示なし、WARN と README の手順の案内、PASS。鍵のファイルと `~/.gnupg` に書かない。本体は、環境変数で鍵のファイルの場所を変えられない |
+| T-44 | zinit が未導入、すべて記録と同じ、本体とプラグインの HEAD が違う、git のリポジトリではない、記録に行が無いか 40 桁でない、記録のファイルが無い（ZSH-09） | 順に、SKIP、PASS（呼び出しは許可リストの範囲）、WARN（名前を示す）、WARN、FAIL、FAIL。WARN だけなら終了コード 0 |
 
 T-09、T-10、T-23、T-27、T-28、T-37 以外のテストは、実行環境の OS で結果が変わらないよう、スタブの `uname` で OS を Linux に固定する。
 T-23 は、CI の macos-latest で bash 3.2 による実行を保証するためのものである。

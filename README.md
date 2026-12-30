@@ -112,6 +112,10 @@ On Linux:
 - mosh, git-lfs and shellcheck are optional: if the distribution does not provide one, it
   is skipped with a warning and without `sudo`.
 - If the package database cannot be read, `make init` stops before using `sudo`.
+- The mise installer is run only after its GPG signature is verified, and the GitHub CLI apt
+  key is installed only after its fingerprints are checked. `gnupg` (`gnupg2` on Fedora) is
+  installed for this if it is missing. If a check fails, see
+  [取得元の検証に失敗したとき](#取得元の検証に失敗したとき).
 - On Arch, the package lists are not refreshed (`pacman -Sy` would lead to a partial
   upgrade). If an install fails, run `sudo pacman -Syu` yourself and try again.
 - On Fedora, `gcc`, `gcc-c++` and `make` are installed instead of the whole
@@ -333,6 +337,53 @@ op signin                       # once per session
 Run the command yourself, with `!` in front in the Claude Code prompt or without it in a
 regular terminal. With the sandbox enabled, `op` could not read its own config when Claude
 ran it, so it failed.
+
+## 取得元の検証に失敗したとき
+
+Linux の `make init` は、mise のインストーラの署名と、GitHub CLI の apt の署名鍵の指紋を確かめる。
+確かめられなければ、実行も配置もせずに止まる。
+検証を飛ばして手で入れる前に、次を順に試す。
+
+1. `make update` でリポジトリを最新にし、`make init` を再実行する。鍵の交代に対応済みなら、これで直る。
+2. 「gpg が見つからない」と出たら、`gnupg`（Fedora では `gnupg2`）を入れる。
+3. 「署名がありません」「読めません」と出たら、プロキシなどが別の内容を返していないかを確かめ、時間をおいて再実行する。
+4. 「期限が切れています」「署名ではありません」「許可していない鍵」と出たら、鍵が替わった可能性がある。公式の文書で新しい指紋を確かめてから、鍵を更新する。
+   - mise：[etc/init/linux/keys/README.md](etc/init/linux/keys/README.md)
+   - GitHub CLI：[docs/design/05b-sources.md](docs/design/05b-sources.md) の 5 章
+
+公式の文書でも確かめられない場合は、取得元が改変された可能性があるため、導入しない。
+
+### GitHub CLI の apt の署名鍵を置き直す
+
+`make doctor` が「GitHub CLI の現在の apt の署名鍵を確認できません」と警告したときに行う。
+以前の鍵しか無い機械では、`gh` が更新されなくなる。
+以前に取得した一覧が残っていれば、`apt-get update` は警告だけで終わる場合がある。
+
+1. 専用の一時ディレクトリに、鍵を取得する。同じシェルのまま 4 まで進める。
+
+   ```bash
+   tmp="$(mktemp -d /tmp/key.XXXXXXXX)"
+   curl -fsSL -o "$tmp/gh.gpg" https://cli.github.com/packages/githubcli-archive-keyring.gpg
+   ```
+
+2. 鍵の内容を表示し、主鍵（`pub`）の数、指紋、期限を、[cli/cli の文書](https://github.com/cli/cli/blob/trunk/docs/install_linux.md)と見比べる。
+
+   ```bash
+   gpg --homedir "$tmp" --show-keys "$tmp/gh.gpg"
+   ```
+
+   文書に無い主鍵が 1 つでもあるか、期限の切れていない主鍵が無ければ、3 に進まず、4 で片付ける。
+3. 確かめられた場合だけ、正式な場所に置く。
+
+   ```bash
+   sudo install -m 0644 "$tmp/gh.gpg" /usr/share/keyrings/githubcli-archive-keyring.gpg
+   ```
+
+4. 一時ディレクトリを片付ける。
+
+   ```bash
+   rm -rf "$tmp"
+   ```
 
 ## fzf-tmux が無いとき
 
