@@ -91,14 +91,13 @@ code_blocks() {
 }
 
 # list_known_targets: ShellCheck と zsh -n の対象を出力する。まだ git に足していないファイルも入る。
-# どちらの一覧も、bin/ の中のファイルの 1 行目を head で読む。リンクの先を読まず、読めなかったものを
-# 見落とさないように、head を置き換える
+# どちらの一覧も、bin/ の中のファイルの 1 行目を head で読む。リンクの先を読まないように、
+# head を置き換える。1 行目が分からないものは ShellCheck の対象に入るので、読めないファイルも、あとで見つかる
 # shellcheck disable=SC2317,SC2329
 list_known_targets() (
     head() {
-        local file="${3#"$DOTPATH"/}"
-        is_repo_file "$file" || return 0
-        command head "$@" 2>/dev/null || printf '%s\0' "$file" >> "$TMP/unreadable"
+        is_repo_file "${3#"$DOTPATH"/}" || return 0
+        command head "$@"
     }
     list_shellcheck_targets
     list_zsh_targets
@@ -165,7 +164,6 @@ file_checks() {
     local file rc targets text hits blocks=0
     e_header "BV-02: 全角の文字の直前の変数は、波括弧で囲む"
     can_list_repo_files "BV-02" || return 0
-    : > "$TMP/unreadable"
     if ! write_repo_files "$TMP" || ! targets="$(list_known_targets)"; then
         e_failure "リポジトリのファイルの一覧を作れません"
         ERR=1
@@ -190,7 +188,6 @@ file_checks() {
             3) broken "$file" ;;
         esac
     done < <(printf '%s\n' "$targets")
-    while IFS= read -r -d '' file; do broken "$file"; done < "$TMP/unreadable"
     show_links "$TMP/links" | e_indent
     check "シェルの $TOTAL 個のファイルに、波括弧の無い書き方が無い" is_equal "$FOUND" ""
     check "調べるファイルがある" [ "$TOTAL" -gt 1 ]
@@ -432,11 +429,13 @@ failure_checks() {
 
     new_repo
     echo '# STUB_FAILS' > "$REPO/target.sh"
+    printf '%s\n' '```bash' '# STUB_FAILS' '```' > "$REPO/target.md"
     add_all
     make_failing grep
     run_inner PATH="$TOOLS:$TOOLS/next"
     check "grep が 2 を返す: 失敗する" rc_is 1
     check "grep が 2 を返す: 名前を示す" has_out "調べられません: target.sh"
+    check "grep が 2 を返す: 文書の名前を示す" has_out "調べられません: target.md"
 
     new_repo
     echo 'STUB_FAILS' > "$REPO/target.md"
