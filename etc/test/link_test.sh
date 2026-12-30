@@ -455,6 +455,132 @@ newline-dangling link/x -
 CASES
 }
 
+# make_link_src CASE: link_src_state に渡す状態を TMP の下に作り、SRC と DST に入れる。
+# DST は、TMP/home/dst.d（実ディレクトリ）か TMP/home/dst（実ファイル）
+SRC=""
+DST=""
+make_link_src() {
+    local home="$TMP/home" repo="$TMP/repo" nl=$'\n'
+    mkdir -p "$home/dst.d/sub" "$home/dst.d-old" "$home/a dir" "$repo" "$TMP/out"
+    echo mine > "$home/dst"
+    echo old > "$home/dst-old"
+    echo mine > "$home/dst.d/sub/file"
+    SRC="$repo/src"
+    DST="$home/dst"
+    case "$1" in *-dir) DST="$home/dst.d" ;; esac
+    case "$1" in
+        real-file) echo x > "$SRC" ;;
+        real-dir) mkdir "$SRC" ;;
+        absolute) ln -s "$DST" "$SRC" ;;
+        relative) ln -s ../home/dst "$SRC" ;;
+        dotdot) ln -s "$home/dst.d/sub/../../dst" "$SRC" ;;
+        chain) ln -s "$TMP/out/next" "$SRC"; ln -s ../home/dst "$TMP/out/next" ;;
+        newline) ln -s "$TMP/out/next$nl" "$SRC"; ln -s "$DST" "$TMP/out/next$nl" ;;
+        space) ln -s "$home/a dir/next" "$SRC"; ln -s ../dst "$home/a dir/next" ;;
+        parent) ln -s "$home" "$TMP/out/link"; ln -s "$TMP/out/link/dst" "$SRC" ;;
+        self-dir) ln -s "$DST" "$SRC" ;;
+        slash-dir) ln -s "$DST/" "$SRC" ;;
+        inside-dir) ln -s "$DST/sub/file" "$SRC" ;;
+        through-dir) ln -s "$TMP/out" "$DST/exit"; ln -s "$DST/exit" "$SRC" ;;
+        back-dir) ln -s "$DST/../dst-old" "$SRC" ;;
+        real-inside-dir) SRC="$DST/sub/file" ;;
+        dst-by-link) ln -s "$DST" "$SRC"; ln -s "$home" "$TMP/out/link"; DST="$TMP/out/link/dst" ;;
+        src-by-link) echo x > "$SRC"; ln -s "$repo" "$TMP/out/link"; SRC="$TMP/out/link/src" ;;
+        outside) echo x > "$TMP/out/file"; ln -s "$TMP/out/file" "$SRC" ;;
+        similar) ln -s "$home/dst-old" "$SRC" ;;
+        similar-dir) ln -s "$home/dst.d-old" "$SRC" ;;
+        hardlink) ln "$DST" "$TMP/out/hard"; ln -s "$TMP/out/hard" "$SRC" ;;
+        other-case) ln -s "$home/DST" "$SRC" ;;
+        dangling) ln -s "$home/none" "$SRC" ;;
+        loop) ln -s src "$SRC" ;;
+        many) make_link_chain "$TMP/out" 60 "$DST"; ln -s "$TMP/out/link" "$SRC" ;;
+        dst-absent) echo x > "$SRC"; DST="$home/none" ;;
+        dst-link) echo x > "$SRC"; ln -s "$TMP/out" "$home/link"; DST="$home/link" ;;
+        src-relative) echo x > "$SRC"; SRC=src ;;
+        dst-relative) echo x > "$SRC"; DST=dst ;;
+        readlink-fails) ln -s "$DST" "$SRC" ;;
+        locked) mkdir "$TMP/out/locked"; echo x > "$TMP/out/locked/file"; ln -s "$TMP/out/locked/file" "$SRC" ;;
+        *) e_failure "未定義の場面: $1"; ERR=1 ;;
+    esac
+}
+
+unit15() {
+    e_header "L-11: link_src_state"
+    local case want got rc before
+    while read -r case want; do
+        setup
+        make_link_src "$case"
+        if [ "$case" = other-case ] && [ ! -e "$SRC" ]; then
+            test_skip "L-11 $case" "このファイルシステムは、大文字と小文字を区別する"
+            teardown
+            continue
+        fi
+        # -a だと .. （共有の一時ディレクトリ）も出力され、他のプロセスの影響を受ける
+        before="$(ls -lAR "$TMP")"
+        [ "$case" != locked ] || lock_dir 0600 "$TMP/out/locked"
+        if [ -n "$LOCKED_DIR" ] && [ -x "$LOCKED_DIR" ]; then
+            test_skip "L-11 $case" "権限を外しても検索できる（root など）ため確認できない"
+            unlock_dir
+            teardown
+            continue
+        fi
+        rc=0
+        if [ "$case" = readlink-fails ]; then
+            # shellcheck disable=SC2329
+            got="$(readlink() { return 1; }; link_src_state "$SRC" "$DST")" || rc=$?
+        else
+            got="$(link_src_state "$SRC" "$DST")" || rc=$?
+        fi
+        unlock_dir
+        # 判定できない場合は、何も出力せずに 1 を返す
+        if [ "$want" = error ] && [ "$rc:$got" = "1:" ]; then
+            e_success "$case: 判定できない"
+        elif [ "$want" != error ] && [ "$rc:$got" = "0:$want" ]; then
+            e_success "$case: $want"
+        else
+            e_failure "$case: 期待 $want / 実際 [${got}]（戻り値 ${rc}）"
+            ERR=1
+        fi
+        if [ "$case" != locked ] && [ "$before" != "$(ls -lAR "$TMP")" ]; then
+            e_failure "$case: ファイルシステムが変わった"
+            ERR=1
+        fi
+        teardown
+    done <<'CASES'
+real-file clear
+real-dir clear
+absolute inside
+relative inside
+dotdot inside
+chain inside
+newline inside
+space inside
+parent inside
+self-dir inside
+slash-dir inside
+inside-dir inside
+through-dir inside
+back-dir inside
+real-inside-dir inside
+dst-by-link inside
+src-by-link clear
+outside clear
+similar clear
+similar-dir clear
+hardlink clear
+other-case inside
+dangling error
+loop error
+many error
+dst-absent error
+dst-link error
+src-relative error
+dst-relative error
+readlink-fails error
+locked error
+CASES
+}
+
 main() {
     unit1
     unit2
@@ -470,6 +596,7 @@ main() {
     unit12
     unit13
     unit14
+    unit15
 
     if [ "$ERR" -eq 0 ]; then
         e_success "すべての link.sh のテストが成功しました"

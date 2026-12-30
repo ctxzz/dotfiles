@@ -28,10 +28,14 @@ MISE_KEY_FILE="$DOTPATH/etc/init/linux/keys/mise-release.asc"
 MISE_KEY_FINGERPRINT="24853EC9F655CE80B48E6C3A8B81C9D17413A06D"
 MISE_KEY_DOC="etc/init/linux/keys/README.md"
 
+# 消せなくても警告にとどめ、終了コードを変えない。残るのは、取得したインストーラとその署名、
+# 検証の作業用のファイル（gpg の状態の出力など）だけで、秘密は無い
 mise_tmp=""
 cleanup_mise_tmp() {
     verify_end
-    if [ -n "$mise_tmp" ]; then rm -rf "$mise_tmp"; fi
+    if [ -n "$mise_tmp" ] && ! rm -rf "$mise_tmp" 2>/dev/null; then
+        e_warning "一時ディレクトリを消せませんでした: $mise_tmp" || :
+    fi
 }
 trap cleanup_mise_tmp EXIT
 

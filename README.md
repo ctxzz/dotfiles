@@ -201,6 +201,24 @@ zsh -lc 'env | grep "^FPATH="'
   `<path>.bak.<timestamp>` before linking — nothing is overwritten. If a file to
   link is missing from the repo, its target path is left alone, the rest are still
   linked, and `make deploy` fails at the end.
+- If `make deploy` fails with `リンク元が、配置先かその中を指しています`, a file in the repo is
+  a symlink to its own target path (or into it), for example `.tmux.conf` -> `~/.tmux.conf`.
+  Moving the target aside would break it, so neither was changed. Put the repo's file
+  back, then deploy again:
+
+  ```bash
+  git checkout -- .tmux.conf
+  make deploy
+  ```
+
+  Your own file is then moved to `~/.tmux.conf.bak.<timestamp>`. To keep its content in the
+  repo instead, run `cp ~/.tmux.conf .tmux.conf` between the two commands.
+- Older versions did not check this and left two symlinks pointing at each other: reading
+  `~/.tmux.conf` gives `Too many levels of symbolic links`, and `make deploy` now fails with
+  `リンク元がありません`. The two commands above fix that too. The original content is in
+  `~/.tmux.conf.bak.<timestamp>`; to use it, copy it over `.tmux.conf` in the repo.
+  If you staged or committed the symlink, `git checkout --` brings the symlink back; use
+  `git checkout <commit> -- .tmux.conf` with a commit from before the change.
 - `make clean` removes only symlinks that point into this repo; real files,
   backups and links owned by anything else are left alone. If a directory on the way
   to a link cannot be searched (no `x` permission), or a symlink on the way cannot be

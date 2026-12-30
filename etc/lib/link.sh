@@ -33,6 +33,56 @@ link_state() {
     return 0
 }
 
+# link_src_state SRC DST
+# DST（リンクではない実ファイルか実ディレクトリ）を別の名前に移しても、SRC が見えるかどうかを、
+# 1 語で標準出力に返す。どちらも絶対パスで渡す。ファイルシステムは変更しない。
+#   clear   SRC をたどる途中にも、たどった先にも、DST は無い
+#   inside  SRC をたどると、DST そのものか、その中を通る。DST を移すと、SRC は見えなくなる
+# 判定できなければ、何も出力せずに 1 を返す。呼び出し側は、clear のときだけ DST を移すこと。
+#
+# SRC を / から 1 要素ずつたどり、リンクはリンク先に読み替える。そのため dir は、いつもリンクを
+# 含まない物理的なパスである。最後の実体だけを比べると、DST の中のリンクを経て外に出る場合を見落とす。
+# 同じものかどうかは、文字列ではなく -ef で比べる。~/.zsh と ~/.zshrc のような似た名前を取り違えず、
+# 大文字と小文字を区別しないファイルシステム（macOS の既定）で、違う書き方のパスも見落とさない。
+link_src_state() {
+    local dst="$2" rest="${1#/}" dir="" path name target depth=0
+    case "$1" in /*) ;; *) return 1 ;; esac
+    case "$dst" in /*) ;; *) return 1 ;; esac
+    if [ ! -e "$dst" ] || [ -L "$dst" ]; then return 1; fi
+    while [ -n "$rest" ]; do
+        name="${rest%%/*}"
+        case "$rest" in
+            */*) rest="${rest#*/}" ;;
+            *) rest="" ;;
+        esac
+        case "$name" in
+            ""|.) continue ;;
+            ..) dir="${dir%/*}"; continue ;;
+        esac
+        path="$dir/$name"
+        if [ -L "$path" ]; then
+            depth=$((depth + 1))
+            [ "$depth" -le 40 ] || return 1
+            # 末尾の改行を失わないよう、目印を付けて読み取る（walk_parents と同じ）
+            target="$(readlink -n "$path" && printf x)" || return 1
+            target="${target%x}"
+            [ -n "$target" ] || return 1
+            case "$target" in /*) dir="" ;; esac
+            rest="$target/$rest"
+            continue
+        fi
+        [ -e "$path" ] || return 1
+        # ファイルは、親のディレクトリも同じときだけ、同じものとみなす。ほかのディレクトリにある
+        # ハードリンクは、DST を移しても残るためである
+        if [ "$path" -ef "$dst" ] && { [ -d "$path" ] || [ "$dir/." -ef "${dst%/*}/." ]; }; then
+            echo inside
+            return 0
+        fi
+        dir="$path"
+    done
+    echo clear
+}
+
 # claude_home_state PATH REPO
 # PATH（通常は $HOME/.claude）の状態を 1 語で標準出力に返す。
 # ファイルシステムは変更しない。戻り値は常に 0。
