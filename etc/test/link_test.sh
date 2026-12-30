@@ -368,6 +368,93 @@ file other
 CASES
 }
 
+# make_link_chain DIR COUNT TARGET: DIR/link から s2、s3 … と COUNT 段のリンクをたどって
+# TARGET に着くようにする。1 回にたどれる数は OS によって違う（Linux は 40、macOS は 32）
+make_link_chain() {
+    local dir="$1" count="$2" i=2
+    ln -s s2 "$dir/link"
+    while [ "$i" -lt "$count" ]; do
+        ln -s "s$((i + 1))" "$dir/s$i"
+        i=$((i + 1))
+    done
+    ln -s "$3" "$dir/s$count"
+}
+
+unit14() {
+    e_header "L-10: can_confirm_absence"
+    local case path want want_rc got rc nl=$'\n'
+    while read -r case path want; do
+        setup
+        mkdir -p "$TMP/ho me/dir/sub" "$TMP/out/locked/sub"
+        want_rc=1
+        [ "$want" != - ] || { want=""; want_rc=0; }
+        case "$case" in
+            visible|absent|file|to-file) ;;
+            dangling) ln -s "$TMP/none/sub" "$TMP/ho me/link" ;;
+            loop)     ln -s link "$TMP/ho me/link" ;;
+            leaf-*)   lock_dir "${case#leaf-}" "$TMP/ho me/dir/sub" ;;
+            home-*)   lock_dir "${case#home-}" "$TMP/ho me" ;;
+            mid-*)    lock_dir "${case#mid-}" "$TMP/ho me/dir" ;;
+            link)     ln -s "$TMP/out/locked/sub" "$TMP/ho me/link" ;;
+            relative) ln -s ../out/locked/sub "$TMP/ho me/link" ;;
+            chain)    ln -s ../out/link "$TMP/ho me/link"; ln -s locked/sub/x "$TMP/out/link" ;;
+            newline)  ln -s "alias$nl" "$TMP/ho me/link"; ln -s ../out/locked/sub "$TMP/ho me/alias$nl" ;;
+            newlines) ln -s "alias$nl$nl" "$TMP/ho me/link"; ln -s ../out/locked/sub "$TMP/ho me/alias$nl$nl" ;;
+            newline-dangling) ln -s "alias$nl" "$TMP/ho me/link"; ln -s none "$TMP/ho me/alias$nl" ;;
+            many-*)   make_link_chain "$TMP/ho me" 60 "$TMP/out/${case#many-}" ;;
+        esac
+        [ "$case" != file ] || echo x > "$TMP/ho me/file"
+        [ "$case" != to-file ] || ln -s "$TMP/src" "$TMP/ho me/link"
+        case "$case" in link|relative|chain|newline|newlines) lock_dir 0600 "$TMP/out/locked" ;; esac
+        if [ -n "$LOCKED_DIR" ] && [ -x "$LOCKED_DIR" ]; then
+            test_skip "L-10 $case" "権限を外しても検索できる（root など）ため確認できない"
+            unlock_dir
+            teardown
+            continue
+        fi
+        rc=0
+        got="$(can_confirm_absence "$TMP/ho me/$path")" || rc=$?
+        unlock_dir
+        if [ "$want" = "?" ]; then
+            # たどれないリンクは、途中のどれが出るかまでは決めない
+            [ ! -L "$got" ] || want="$got"
+        else
+            # リンクをたどった先は「..」を含むことがあるので、物理パスで比べる
+            [ -z "$got" ] || got="$(unset CDPATH; cd -P "$got" && pwd -P)"
+            [ -z "$want" ] || want="$(unset CDPATH; cd -P "$TMP/$(printf '%s' "$want" | tr '+' ' ')" && pwd -P)"
+        fi
+        if [ "$got" = "$want" ] && [ "$rc" -eq "$want_rc" ]; then
+            e_success "$case: ${want:-（無し）}"
+        else
+            e_failure "$case: 期待 [$want] / 実際 [$got]（戻り値 ${rc}）"
+            ERR=1
+        fi
+        teardown
+    done <<'CASES'
+visible dir/sub/x -
+absent none/sub/x -
+file file/x -
+to-file link/x -
+dangling link/x -
+loop link/x ?
+many-locked link/x ?
+many-none link/x ?
+leaf-0600 dir/sub/x ho+me/dir/sub
+leaf-0600 dir/sub -
+leaf-0000 dir/sub/x ho+me/dir/sub
+mid-0600 dir/sub/x ho+me/dir
+mid-0600 dir/none/x ho+me/dir
+home-0600 dir/x ho+me
+home-0600 x ho+me
+link link/x out/locked
+relative link/x out/locked
+chain link/x out/locked
+newline link/x out/locked
+newlines link/x out/locked
+newline-dangling link/x -
+CASES
+}
+
 main() {
     unit1
     unit2
@@ -382,6 +469,7 @@ main() {
     unit11
     unit12
     unit13
+    unit14
 
     if [ "$ERR" -eq 0 ]; then
         e_success "すべての link.sh のテストが成功しました"

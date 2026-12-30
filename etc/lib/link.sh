@@ -79,21 +79,83 @@ claude_hooks_state() {
     return 0
 }
 
+# is_searchable_dir DIR
+# DIR がディレクトリで（リンクはたどる）、検索の権限（x）があれば 0 を返す。
+# 検索の権限が無いディレクトリでは、中にあるものについて [ -e ] も [ -L ] も偽になる。
+# 中に「無い」ことを確かめたといえるのは、これが 0 を返すときだけである。
+is_searchable_dir() {
+    [ -d "$1" ] && [ -x "$1" ]
+}
+
+# can_confirm_absence PATH
+# PATH（絶対パス）が見えないとき、本当に無いといえるなら 0 を返す。確かめられなければ、
+# 原因のディレクトリかリンクを標準出力に返し、1 を返す。ファイルシステムは変更しない。
+#   0  親までのディレクトリをすべて検索できる。または、途中のディレクトリが本当に無い
+#   1  途中のディレクトリを検索できない。または、途中のリンクをたどれず、その先が
+#      本当に無いことも確かめられない（輪になっている、たどる回数が多すぎるなど）
+can_confirm_absence() {
+    local rc=0
+    walk_parents "$1" 0 || rc=$?
+    case "$rc" in
+        0|3) return 0 ;;
+        *) return 1 ;;
+    esac
+}
+
+# walk_parents PATH DEPTH
+# can_confirm_absence の本体。PATH の親までのディレクトリを / から順に調べる。
+# DEPTH は、これまでにたどったリンクの数。輪になったリンクで止まるために数える。
+#   0  すべて検索できる
+#   1  確かめられない（原因を標準出力に返す）
+#   3  途中のディレクトリが本当に無いか、ディレクトリではない
+walk_parents() {
+    local rest="${1#/}" depth="$2" dir="/" target rc
+    while :; do
+        if [ -d "$dir" ]; then
+            is_searchable_dir "$dir" || { printf '%s\n' "$dir"; return 1; }
+        elif [ -e "$dir" ] || [ ! -L "$dir" ]; then
+            return 3
+        else
+            # たどれないリンク。その先が本当に無いのか、確かめられないだけなのかを調べる
+            [ "$depth" -lt 40 ] || { printf '%s\n' "$dir"; return 1; }
+            # コマンド置換は末尾の改行をすべて取り除くので、目印を付けて読み取る。
+            # readlink が改行を加えるかどうかは、リンク先が改行で終わるときに OS によって違うので、
+            # -n で加えさせない
+            target="$(readlink -n "$dir" && printf x)" || { printf '%s\n' "$dir"; return 1; }
+            target="${target%x}"
+            case "$target" in
+                /*) ;;
+                *) target="${dir%/*}/$target" ;;
+            esac
+            # リンク先そのものも調べるよう、その中のものとして渡す
+            rc=0
+            walk_parents "$target/." "$((depth + 1))" || rc=$?
+            # 1 段ずつならたどれても、OS は dir をたどれなかったので、確かめられたとはみなさない
+            [ "$rc" -ne 0 ] || { printf '%s\n' "$dir"; return 1; }
+            return "$rc"
+        fi
+        # 最後の要素は PATH そのものなので、調べない
+        case "$rest" in
+            */*) dir="${dir%/}/${rest%%/*}"; rest="${rest#*/}" ;;
+            *) return 0 ;;
+        esac
+    done
+}
+
 # uninstall_guard HOME_DIR REPO
 # REPO を削除してよければ 0 を返す。Claude Code の状態を失うおそれがあれば、
 # 理由を標準エラーに出して 1 を返す。ファイルシステムは変更しない。
-# 確かめられなかったことを、「無い」とはみなさない。検索の権限が無いディレクトリでは、
-# 中にあるものについて [ -e ] も [ -L ] も偽になるので、先に検索できることを確かめる。
+# 確かめられなかったことを、「無い」とはみなさない。先に、検索できることを確かめる。
 uninstall_guard() {
     local home_dir="$1" repo="$2" state entries
-    if [ ! -d "$home_dir" ] || [ ! -x "$home_dir" ]; then
+    if ! is_searchable_dir "$home_dir"; then
         {
             echo "error: HOME（${home_dir}）を確認できないため、削除を中止します。"
             echo "       ディレクトリがあることと、検索の権限（x）があることを確認してください。"
         } >&2
         return 1
     fi
-    if [ ! -d "$repo" ] || [ ! -x "$repo" ]; then
+    if ! is_searchable_dir "$repo"; then
         {
             echo "error: リポジトリ（${repo}）を確認できないため、削除を中止します。"
             echo "       ディレクトリがあることと、検索の権限（x）があることを確認してください。"

@@ -1653,6 +1653,215 @@ unit36() {
     check "0700 で、保護する対象が無ければ、削除に進む" [ "$RC:$(cat "$RM_LOG")" = "0:-rf|--|$FIXTURE" ]
 }
 
+# dst_state PATH: PATH の種類、リンク先、ファイルの内容、ディレクトリの中身を出力する
+dst_state() {
+    if [ -L "$1" ]; then echo "link $(readlink "$1")"
+    elif [ -d "$1" ]; then echo "dir"; snapshot "$1"
+    elif [ -e "$1" ]; then echo "file"; cat "$1"
+    else echo "absent"
+    fi
+}
+
+unit38() {
+    e_header "D-22: リンク元が無いときは、リンク先に触れず、失敗として返す"
+    local name src source target label before
+    # DOTFILES の最初、途中、最後と、CLAUDE_FILES、nvim。リンク元は、無い場合（none）と、
+    # 先の無いリンクの場合（dangling）。リンク先は、すべての種類を両方の場合で確かめる
+    while read -r name src source target; do
+        label="${name}（リンク元 ${source}、リンク先 ${target}）"
+        setup_fixture
+        rm -r "${FIXTURE:?}/$src"
+        [ "$source" = none ] || ln -s "$FIXTURE/none" "$FIXTURE/$src"
+        mkdir -p "$(dirname "$FHOME/$name")"
+        case "$target" in
+            file) echo "mine" > "$FHOME/$name" ;;
+            dir) mkdir "$FHOME/$name"; echo "mine" > "$FHOME/$name/mark" ;;
+            own) ln -s "$FIXTURE/$src" "$FHOME/$name" ;;
+            other) ln -s /dev/null "$FHOME/$name" ;;
+            broken) ln -s "$FHOME/none" "$FHOME/$name" ;;
+        esac
+        before="$(dst_state "$FHOME/$name")"
+        make_target deploy
+        check "$label: 終了コードが 0 でない" [ "$RC" -ne 0 ]
+        check "$label: 無いリンク元が出る" contains "$OUT" "error: リンク元がありません: $FIXTURE/$src"
+        check "$label: 最後にまとめて知らせる" contains "$OUT" "error: リンクの一部を張れませんでした。"
+        check "$label: リンク先が変わらない" [ "$before" = "$(dst_state "$FHOME/$name")" ]
+        check "$label: .bak. を作らない" no_backup "$FHOME"
+        check "$label: 残りはすべて張る" deployed_except "$name"
+    done <<'EOF'
+.bash_profile .bash_profile none absent
+.zsh .zsh none dir
+bin bin none other
+.claude/settings.json claude/settings.json none file
+.claude/ai.env claude/ai.env none own
+.config/nvim nvim none broken
+.bash_profile .bash_profile dangling file
+.zsh .zsh dangling own
+bin bin dangling dir
+.claude/settings.json claude/settings.json dangling other
+.claude/ai.env claude/ai.env dangling broken
+.config/nvim nvim dangling absent
+EOF
+
+    # doctor も、同じリンク元を「ありません」と報告する（最後の場面は nvim）
+    add_doctor || { ng "doctor を写せない"; return; }
+    make_target doctor DOCTOR_ARGS="--only dotfiles"
+    check "doctor の表示と食い違わない" contains "$OUT" "リンク元がありません: "
+
+    # リンク元がリンクでも、その先があれば、これまでどおり張る
+    setup_fixture
+    mv "$FIXTURE/.bashrc" "$FIXTURE/real-bashrc"
+    ln -s real-bashrc "$FIXTURE/.bashrc"
+    make_target deploy
+    check "リンク元が、先のあるリンクなら、終了コード 0" [ "$RC" -eq 0 ]
+    check "リンク元が、先のあるリンクなら、すべて張る" deployed_except ""
+}
+
+# cleaned_outside DIR: 直前の make のあと、DIR の下のリンクだけが残り、ほかがすべて消えている。
+# HIDDEN に、残ったリンクを 1 行 1 件で入れる
+HIDDEN=""
+# shellcheck disable=SC2329
+cleaned_outside() {
+    local kind src dst bad=0
+    HIDDEN=""
+    while IFS=$'\t' read -r kind src dst; do
+        case "$dst" in
+            "$1"/*)
+                HIDDEN="$HIDDEN$dst"$'\n'
+                links_to "$dst" "$src" || { echo "残っていない: $dst"; bad=1; } ;;
+            *) is_absent "$dst" || { echo "消えていない（${kind}）: $dst"; bad=1; } ;;
+        esac
+    done < <(run_make "$FIXTURE" "$FHOME" list-links)
+    [ -n "$HIDDEN" ] || { echo "対象のリンクが無い: $1"; bad=1; }
+    return "$bad"
+}
+
+unit39() {
+    e_header "D-23: 検索できないディレクトリの中のリンクを、無いとみなさない"
+    local name mode probe dir dst missing flag outside i
+    while read -r mode name probe; do
+        setup_fixture
+        make_target deploy
+        check "前提: deploy の終了コード 0" [ "$RC" -eq 0 ]
+        dir="$FHOME"
+        [ "$name" = "~" ] || dir="$FHOME/$name"
+        make_rm_stub
+        lock_dir "$mode" "$dir"
+        if [ -L "$dir/$probe" ]; then
+            unlock_dir
+            test_skip "D-23 $name の権限 $mode" "権限を外しても検索できる（root など）ため確認できない"
+            continue
+        fi
+        make_stubbed "$FIXTURE" "$FHOME" clean
+        unlock_dir
+        check "$mode $name: clean の終了コードが 0 でない" [ "$RC" -ne 0 ]
+        check "$mode $name: 最後にまとめて知らせる" contains "$OUT" "error: リンクの一部を削除できませんでした。"
+        check "$mode $name: 検索できないところだけが残る" cleaned_outside "$dir"
+        missing=""
+        while IFS= read -r dst; do
+            contains "$OUT" "リンクの有無を確かめられません: ${dst}（${dir}）" || missing="$missing $dst"
+        done < <(printf '%s' "$HIDDEN")
+        check "$mode $name: 確かめられないリンクと、理由のディレクトリがすべて出る（出ないもの:${missing:- 無し}）" \
+            [ -z "$missing" ]
+
+        # make -k（失敗しても、ほかのターゲットを続ける指定）でも、削除には進まない
+        for flag in "" -k; do
+            lock_dir "$mode" "$dir"
+            # shellcheck disable=SC2086
+            make_stubbed "$FIXTURE" "$FHOME" $flag uninstall
+            unlock_dir
+            check "$mode $name: make $flag uninstall の終了コードが 0 でない" [ "$RC" -ne 0 ]
+            check "$mode $name: make $flag uninstall を実行した" [ "$RC" -ne 99 ]
+            check "$mode $name: make $flag uninstall は、リポジトリの削除に進まない" [ ! -s "$RM_LOG" ]
+        done
+
+        make_stubbed "$FIXTURE" "$FHOME" uninstall
+        check "$mode $name: 権限を戻せば、リンクを消して削除に進む" \
+            [ "$RC:$(find "$FHOME" -type l):$(cat "$RM_LOG")" = "0::-rf|--|$FIXTURE" ]
+    done <<'EOF'
+0600 .config nvim
+0000 .config nvim
+0600 .claude settings.json
+0600 .claude/skills commit
+0600 .claude/hooks check-shell.sh
+0600 ~ .zshrc
+EOF
+
+    # ~/.config がリンクで、その先への途中のディレクトリを検索できない
+    setup_fixture
+    new_tmp_dir; outside="$NEW_DIR"
+    mkdir -p "$outside/locked/config"
+    ln -s "$outside/locked/config" "$FHOME/.config"
+    make_target deploy
+    lock_dir 0600 "$outside/locked"
+    if [ -d "$FHOME/.config" ]; then
+        unlock_dir
+        test_skip "D-23 リンクの先" "権限を外しても検索できる（root など）ため確認できない"
+    else
+        make_target clean
+        unlock_dir
+        check "リンクの先を検索できない: 終了コードが 0 でない" [ "$RC" -ne 0 ]
+        check "リンクの先を検索できない: 理由のディレクトリが出る" \
+            contains "$OUT" "リンクの有無を確かめられません: $FHOME/.config/nvim（$outside/locked）"
+    fi
+
+    # ~/.config のリンクをたどれない理由が、権限の表示だけでは分からない場合。
+    # newline は、リンク先の名前が改行で終わる。long は、たどれる回数を超える。loop は、自分を指す
+    for name in newline long loop; do
+        setup_fixture
+        new_tmp_dir; outside="$NEW_DIR"
+        mkdir -p "$outside/locked/config"
+        ln -s "$FIXTURE/nvim" "$outside/locked/config/nvim"
+        case "$name" in
+            newline)
+                ln -s alias$'\n' "$FHOME/.config"
+                ln -s "$outside/locked/config" "$FHOME/alias"$'\n' ;;
+            long)
+                ln -s s1 "$FHOME/.config"
+                for ((i = 1; i < 60; i++)); do ln -s "s$((i + 1))" "$FHOME/s$i"; done
+                ln -s "$outside/locked/config" "$FHOME/s60" ;;
+            loop) ln -s .config "$FHOME/.config" ;;
+        esac
+        make_rm_stub
+        [ "$name" != newline ] || lock_dir 0600 "$outside/locked"
+        if [ -d "$FHOME/.config" ]; then
+            unlock_dir
+            test_skip "D-23 $name" "権限を外しても検索できる（root など）ため確認できない"
+            continue
+        fi
+        make_stubbed "$FIXTURE" "$FHOME" clean
+        check "~/.config をたどれない（${name}）: clean の終了コードが 0 でない" [ "$RC" -ne 0 ]
+        check "~/.config をたどれない（${name}）: 確かめられないリンクが出る" \
+            contains "$OUT" "リンクの有無を確かめられません: $FHOME/.config/nvim（"
+        make_stubbed "$FIXTURE" "$FHOME" uninstall
+        unlock_dir
+        check "~/.config をたどれない（${name}）: uninstall の終了コードが 0 でない" [ "$RC" -ne 0 ]
+        check "~/.config をたどれない（${name}）: uninstall を実行した" [ "$RC" -ne 99 ]
+        check "~/.config をたどれない（${name}）: uninstall は、リポジトリの削除に進まない" [ ! -s "$RM_LOG" ]
+        check "~/.config をたどれない（${name}）: 先にあるリンクが残る" \
+            links_to "$outside/locked/config/nvim" "$FIXTURE/nvim"
+    done
+
+    # 本当に無い場合は、これまでどおり成功する
+    for name in absent dangling file; do
+        setup_fixture
+        case "$name" in
+            dangling) ln -s "$FHOME/none" "$FHOME/.config" ;;
+            file) echo "mine" > "$FHOME/.config" ;;
+        esac
+        make_target clean
+        check "~/.config が無い（${name}）: 何も出さずに終了コード 0" \
+            [ "$RC:$OUT" = "0:Remove symlinks created by deploy from your home directory..." ]
+        make_rm_stub
+        make_stubbed "$FIXTURE" "$FHOME" uninstall
+        check "~/.config が無い（${name}）: uninstall は削除に進む" [ "$RC:$(cat "$RM_LOG")" = "0:-rf|--|$FIXTURE" ]
+    done
+    setup_fixture
+    printf '\ncan_confirm_absence() { return 1; }\n' >> "$FIXTURE/etc/lib/link.sh"
+    make_target clean
+    check "調べる処理そのものの失敗を、無いとみなさない" [ "$RC" -ne 0 ]
+}
+
 # make_failing CMD TARGET: 引数に TARGET があるときだけ失敗し、ほかは本物を実行する CMD を
 # 新しいディレクトリ FAIL_BIN に置く
 FAIL_BIN=""
@@ -1795,6 +2004,9 @@ main() {
     if [ -z "${DEPLOY_TEST_NESTED:-}" ]; then
         # 検査の部品のテスト。繰り返しても確かめることは増えず、時間がかかる
         unit37
+        # D-22 と D-23 は、場面が多く時間がかかる
+        unit38
+        unit39
         unit11
         unit12
         unit23

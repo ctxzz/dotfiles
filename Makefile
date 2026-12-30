@@ -82,7 +82,10 @@ CLAUDE_HOOKS  := claude/hooks/check-shell.sh
 # is moved aside to DST.bak.<timestamp> instead of being overwritten or, for a
 # directory, having the link created inside it. If it cannot be moved aside, link
 # fails and leaves it alone.
+# SRC が無ければ、DST に触れずに失敗する。SRC がリンクで、その先が無い場合も同じに扱う
+# （make doctor が使う link_state の src_missing と同じ条件）。
 LINK = link() { \
+	[ -e "$$1" ] || { echo "error: リンク元がありません: $$1" >&2; return 1; }; \
 	if [ -e "$$2" ] && [ ! -L "$$2" ]; then \
 		mv -v "$$2" "$$2.bak.$$(date +%Y%m%d%H%M%S)" || return 1; \
 	fi; \
@@ -92,6 +95,9 @@ LINK = link() { \
 # unlink DST: remove DST only if it is a symlink pointing into this repo, so
 # clean never touches real files or links owned by something else. If the link
 # cannot be read, fail instead of taking it for someone else's.
+# DST までの途中に検索できないディレクトリや、たどれないリンクがあると、DST にリンクが
+# あっても [ -L ] は偽になる。
+# DST が見えないときは、本当に無いことを link.sh の関数で確かめ、確かめられなければ失敗する。
 UNLINK = unlink_own() { \
 	if [ -L "$$1" ]; then \
 		target="$$(readlink "$$1")" \
@@ -100,6 +106,10 @@ UNLINK = unlink_own() { \
 			"$(DOTPATH)"/*) rm -v "$$1" ;; \
 			*) echo "skip (not linked to $(DOTPATH)): $$1" ;; \
 		esac; \
+	elif [ ! -e "$$1" ]; then \
+		reason="$$(bash -c '. "$$1/etc/lib/link.sh" && can_confirm_absence "$$2"' _ '$(DOTPATH)' "$$1")" || { \
+			echo "error: 途中を検索できないか、たどれないため、リンクの有無を確かめられません: $$1（$${reason:-原因は不明}）" >&2; \
+			return 1; }; \
 	fi; \
 }
 
