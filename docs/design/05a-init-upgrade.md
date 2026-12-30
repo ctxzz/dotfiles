@@ -313,6 +313,10 @@ pacman は、データベースの一部（`desc`）を読めないとき、エ�
 
 dnf で入るパッケージは、これまでより少なくなる。
 
+**検証に使うパッケージ**（PR-10A で追加）
+
+取得したものの検証に使う gpg のために、apt と pacman では `gnupg`、dnf では `gnupg2` を必須とする（`05b-sources.md` 4 章）。
+
 **導入の手順**
 
 - 不足しているパッケージが 1 つも無ければ、`sudo` もパッケージ一覧の更新も実行しない。
@@ -321,7 +325,7 @@ dnf で入るパッケージは、これまでより少なくなる。
 - 任意のパッケージ（`mosh`、`git-lfs`、`shellcheck`）は、`sudo` を使わない問い合わせ（`apt-cache show`、`dnf info`、`pacman -Si`）で候補があるかを先に確かめる。候補が無ければ、警告を表示して、`sudo` を呼ばない。候補が無い環境で、毎回 `sudo` を求めないためである。
 - GitHub CLI（91–111 行目）は、`gh` コマンドが無いときだけ処理する。pacman の分岐は、上と同じく `-S --needed` にする。
   - `gh` コマンドが無いときは、パッケージ（apt と dnf は `gh`、pacman は `github-cli`）が導入済みかも、はじめにまとめて問い合わせる。導入済みなら、警告を表示して、入れ直さない。`install` が更新になりうるためである。
-  - apt の署名鍵は、一時ファイル（`mktemp`）に取得し、取得に成功して空でないことを確かめてから、`/usr/share/keyrings/` に置く。取得できなければ、GitHub CLI のための `sudo` を呼ばずに失敗とする（ほかに不足している必須のパッケージがあれば、その導入は先に終わっている）。鍵を置けた場合だけ、リポジトリの設定を書く。一時ファイルは終了時に削除する。
+  - apt の署名鍵は、一時ファイル（`mktemp`）に取得し、取得に成功して空でないことと、中の主鍵の指紋（`05b-sources.md` 4 章）を確かめてから、`/usr/share/keyrings/` に置く。取得できなければ、GitHub CLI のための `sudo` を呼ばずに失敗とする（ほかに不足している必須のパッケージがあれば、その導入は先に終わっている）。鍵を置けた場合だけ、リポジトリの設定を書く。一時ファイルは終了時に削除する。
 
 ### 3.10 `ws_setup.sh`（I-7）
 
@@ -511,7 +515,7 @@ Brewfile に `cask "font-sketchybar-app-font"` と `brew "shellcheck"` がある
 
 ### 4.4 Linux の初期化（`etc/test/init_linux_test.sh`、PR-B）
 
-`apt-get`、`apt-cache`、`dpkg-query`、`sudo`、`mise`、`npm`、`zsh`、`gh`、`curl`、`gsettings` のスタブを使う。
+`apt-get`、`apt-cache`、`dpkg-query`、`sudo`、`mise`、`npm`、`zsh`、`gh`、`curl`、`gpg`、`gsettings` のスタブを使う。
 
 | ID | 条件 | 期待 |
 |---|---|---|
@@ -548,6 +552,9 @@ Brewfile に `cask "font-sketchybar-app-font"` と `brew "shellcheck"` がある
 | LX-31 | `gh` のスタブが無く、パッケージは導入済み（apt、dnf、pacman） | 終了コード 0。警告が出る。記録に `sudo` と `curl` が無い |
 | LX-32 | `gh` のスタブが無く、そのパッケージの問い合わせに失敗する（apt、dnf、pacman）。`tmux` が未導入 | 終了コードが 0 以外。記録に `sudo` が無い。`20_mise.sh` 以降が実行されない |
 | LX-33 | dnf として実行。`gcc` が未導入。`dnf check-update` の終了コードが 0、100、1 | 0 と 100 では `gcc` が入る。1 では、`install` を実行せずに失敗し、`20_mise.sh` 以降が実行されない |
+| LX-34 | `mise` が無く、インストーラの検証に失敗する（署名なし、別の鍵、期限切れ、公開鍵のファイルの指紋が違う、gpg が無い） | 終了コードが 0 以外で、理由が出る。インストーラは実行されず、一時ファイルが残らない（PR-10A） |
+| LX-35 | `gh` のスタブが無く、鍵の主鍵が条件を満たさない（以前の鍵だけ、一覧に無い鍵が混ざる、無い） | 終了コードが 0 以外。記録に `sudo` が無い。`20_mise.sh` 以降が実行されない（PR-10A） |
+| LX-36 | `gnupg`（dnf は `gnupg2`）だけ未導入 | そのパッケージだけが入る。`gh` も無い場合は、gnupg の導入、鍵の照合、鍵の配置の順になる（PR-10A） |
 
 LX-05 は、dnf と pacman でも確かめる。
 

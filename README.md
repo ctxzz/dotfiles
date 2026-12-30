@@ -109,6 +109,10 @@ On Linux:
 - mosh, git-lfs and shellcheck are optional: if the distribution does not provide one, it
   is skipped with a warning and without `sudo`.
 - If the package database cannot be read, `make init` stops before using `sudo`.
+- The mise installer is run only after its GPG signature is verified, and the GitHub CLI apt
+  key is installed only after its fingerprints are checked. `gnupg` (`gnupg2` on Fedora) is
+  installed for this if it is missing. If a check fails, see
+  [取得元の検証に失敗したとき](#取得元の検証に失敗したとき).
 - On Arch, the package lists are not refreshed (`pacman -Sy` would lead to a partial
   upgrade). If an install fails, run `sudo pacman -Syu` yourself and try again.
 - On Fedora, `gcc`, `gcc-c++` and `make` are installed instead of the whole
@@ -330,6 +334,24 @@ op signin                       # once per session
 Run the command yourself, with `!` in front in the Claude Code prompt or without it in a
 regular terminal. With the sandbox enabled, `op` could not read its own config when Claude
 ran it, so it failed.
+
+## 取得元の検証に失敗したとき
+
+Linux の `make init` は、mise のインストーラの署名と、GitHub CLI の apt の署名鍵の指紋を確かめる。
+確かめられなければ、実行も配置もせずに止まる。
+検証を飛ばして手で入れる前に、次を順に試す。
+
+1. `make update` でリポジトリを最新にし、`make init` を再実行する。鍵の交代に対応済みなら、これで直る。
+2. 「gpg が見つからない」と出たら、`gnupg`（Fedora では `gnupg2`）を入れる。
+3. 「署名がありません」「読めません」と出たら、プロキシなどが別の内容を返していないかを確かめ、時間をおいて再実行する。
+4. 「期限が切れています」「署名ではありません」「許可していない鍵」と出たら、鍵が替わった可能性がある。公式の文書で新しい指紋を確かめてから、鍵を更新する。
+   - mise：[etc/init/linux/keys/README.md](etc/init/linux/keys/README.md)
+   - GitHub CLI：[docs/design/05b-sources.md](docs/design/05b-sources.md) の 5 章
+
+公式の文書でも確かめられない場合は、取得元が改変された可能性があるため、導入しない。
+
+`make doctor` が「GitHub CLI の apt の署名鍵が古く」と警告したら、表示されたコマンドで鍵を置き直す。
+以前の鍵しか無い機械では、`apt-get update` が警告だけで終わり、`gh` が更新されなくなる。
 
 ## fzf-tmux が無いとき
 
