@@ -470,7 +470,17 @@ git worktree list
 git worktree move <表示されたディレクトリ> <移す先>
 ```
 
-`git worktree list` に表示されたディレクトリが無ければ、worktree の写しなので、`mv` で移してよい。
+`git worktree list` に、いまの場所が無ければ、worktree の写しか、手で動かした worktree の可能性がある。
+
+- もとの worktree が、一覧の場所にいまもあり、写しだと確かめられたら、`mv` で移してよい。
+- 手で動かした worktree なら、一覧に、動かす前の場所が `prunable` として残っていることが多い。先に、元のリポジトリで登録を直し、そのあと上の `git worktree move` で移す。
+
+```bash
+git worktree repair <いまの場所>
+```
+
+写しには `git worktree repair` を実行しない。登録が写しに付け替わり、もとの worktree が一覧から消える。
+どちらか確かめられなければ、動かさずに、そのままにしておく。
 
 仕組みと残るリスクは、[docs/design/05b-sources.md](docs/design/05b-sources.md) にある。
 

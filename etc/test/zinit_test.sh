@@ -920,6 +920,8 @@ refuse_case() {
     echo compiled > "$dir/main.zsh.zwc"
     mkdir "$links"
     ln -s "$dir/src/_none" "$links/_none"
+    # 実行のあとで 755 に戻すので、比べる前の状態も 755 にそろえる（はじめの権限は、umask で変わる）
+    [ -z "$mode" ] || chmod 755 "$locked"
     before="$(state_of "$out"; state_of "$dir")"
     for name in 記録と違う 記録と同じ; do
         [ "$name" = 記録と違う ] || set_lock "$p" "$(commit "$p" v1)"
