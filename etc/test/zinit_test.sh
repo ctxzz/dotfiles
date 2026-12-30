@@ -705,8 +705,8 @@ safe_checks() {
             echo keep > "$dir/src/foo.zsh.zwc"
             [ "$kind" = なし ] || echo stale > "$dir/lib/foo.zsh.zwc"
             run_script zinit_sync.sh
-            check "ディレクトリがリンクに変わる（$name、.zwc $kind）: 切り替わる" is_equal "$(head_of "$p")" "$(commit "$p" "$name")"
-            check "ディレクトリがリンクに変わる（$name、.zwc $kind）: リンクの先の .zwc が残る" \
+            check "ディレクトリがリンクに変わる（${name}、.zwc ${kind}）: 切り替わる" is_equal "$(head_of "$p")" "$(commit "$p" "$name")"
+            check "ディレクトリがリンクに変わる（${name}、.zwc ${kind}）: リンクの先の .zwc が残る" \
                 is_equal "$(cat "$out/foo.zsh.zwc" "$dir/src/foo.zsh.zwc" 2>&1)" "keep
 keep"
         done
@@ -810,7 +810,7 @@ keep"
         : > "$git_dir/$name"
         run_script zinit_sync.sh
         check "$name がある（.git はファイル）: 切り替えない" is_equal "$(g -C "$dir" rev-parse HEAD)" "$(commit "$p" v1)"
-        check "$name がある（.git はファイル）: 理由を示す" has_out "$p: git の操作が途中のため（$name）、切り替えません"
+        check "$name がある（.git はファイル）: 理由を示す" has_out "$p: git の操作が途中のため（${name}）、切り替えません"
         rm "$git_dir/$name"
     done
     run_script zinit_sync.sh
@@ -865,9 +865,9 @@ lack_checks() {
     cat "$TMP/lock.new" > "$LOCK"
     for indented in "1 回目" "2 回目"; do
         run_script zinit_sync.sh
-        check "行が欠けた記録（$indented）: 終了コードが 0 で、名前を警告する" has_out "$p: 固定の記録に行が無いため"
-        check "行が欠けた記録（$indented）: 記録と同じとは示さない" no_out "すべて記録と同じ"
-        check "行が欠けた記録（$indented）: ほかのものは切り替え、その 1 件は変えない" is_equal \
+        check "行が欠けた記録（${indented}）: 終了コードが 0 で、名前を警告する" has_out "$p: 固定の記録に行が無いため"
+        check "行が欠けた記録（${indented}）: 記録と同じとは示さない" no_out "すべて記録と同じ"
+        check "行が欠けた記録（${indented}）: ほかのものは切り替え、その 1 件は変えない" is_equal \
             "$RC $(head_of "$q") $(head_of "$p")" "0 $(commit "$q" v2) $(commit "$p" v1)"
     done
 }
@@ -883,12 +883,13 @@ zsh_compile_all() {
 wide_checks() {
     local file found="" total=0 re='\$[A-Za-z_][A-Za-z0-9_]*[^ -~'$'\t'']'
     e_header "ZL-15: 全角の文字の直前の変数は、波括弧で囲む"
-    check "対照: 波括弧の無い書き方を見つける" is_equal "$(echo 'a="$a、$b"' | LC_ALL=C grep -c "$re")" 1
+    check "対照: 波括弧の無い書き方を見つける" is_equal "$(printf 'a="$%s、$b"' a | LC_ALL=C grep -c "$re")" 1
     check "対照: 波括弧のある書き方は許す" is_equal "$(echo 'a="${a}、$b"' | LC_ALL=C grep -c "$re")" 0
     while IFS= read -r file; do
         total=$((total + 1))
         found="$found$(LC_ALL=C grep -n "$re" "$file" | sed "s#^#${file#"$DOTPATH"/}:#")"
-    done < <(find "$DOTPATH/etc/lib" "$DOTPATH/etc/init" "$DOTPATH/etc/doctor" "$DOTPATH/etc/test/integration" -name '*.sh')
+    done < <(find "$DOTPATH/etc/lib" "$DOTPATH/etc/init" "$DOTPATH/etc/doctor" "$DOTPATH/etc/test/integration" -name '*.sh'
+        echo "$DOTPATH/etc/test/zinit_test.sh")
     check "etc の $total 個のスクリプトに、波括弧の無い書き方が無い" is_equal "$found" ""
     check "調べるファイルがある" [ "$total" -gt 0 ]
 }
