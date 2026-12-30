@@ -189,7 +189,7 @@ run_doctor() {
     OUT="$(env -i HOME="$T_HOME" PATH="$TMP/stub:$TMP/base:$T_HOME/bin" LANG="en_US.UTF-8" \
         SHELL="/bin/zsh" EDITOR="nvim" DOTPATH="$DOTPATH" \
         DOCTOR_TEST_LOG="$TMP/calls.log" DOCTOR_TEST_REAL_PATH="$PATH" \
-        DOCTOR_TEST_MISE_TOOLS="$ALL_MISE_TOOLS" \
+        DOCTOR_TEST_MISE_TOOLS="$ALL_MISE_TOOLS" DOCTOR_GH_KEYRING="$TMP/no-keyring.gpg" \
         ${vars[@]+"${vars[@]}"} "$DOCTOR_BASH" "$DOCTOR" "$@" 2>&1)" || RC=$?
 }
 
@@ -1343,6 +1343,32 @@ STUB
     teardown
 }
 
+unit48() {
+    e_header "T-43: GitHub CLI の apt の署名鍵"
+    local keyring got before
+    setup_deployed
+    keyring="$TMP/gh keyring.gpg"
+    run_doctor DOCTOR_GH_KEYRING="$keyring" -- --only platform
+    reject_out "GitHub CLI の apt" "鍵が無ければ、何も表示しない"
+    # 自己署名に入る、発行者の指紋（形式の番号 4 と 20 バイト）の部分だけを真似る
+    printf 'old\0\x16\x21\x04\x2C\x61\x06\x20\x19\x85\xB6\x0E\x6C\x7A\xC8\x73\x23\xF3\xD4\xEA\x75\x71\x60\x59\n' > "$keyring"
+    before="$(cksum < "$keyring")"
+    run_doctor DOCTOR_GH_KEYRING="$keyring" -- --only platform
+    expect_rc 0 "以前の鍵しか無くても、WARN にとどめる"
+    expect_out "! GitHub CLI の apt の署名鍵が古く" "以前の鍵だけなら WARN"
+    expect_out "sudo install -m 0644" "対処のコマンドを示す"
+    printf '\0\x16\x21\x04\x7F\x38\xBB\xB5\x9D\x06\x4D\xBC\xB3\xD8\x4D\x72\x56\x12\xB3\x64\x62\x31\x33\x25\0' >> "$keyring"
+    got="$(cksum < "$keyring")"
+    run_doctor DOCTOR_GH_KEYRING="$keyring" -- --only platform
+    expect_out "✓ GitHub CLI の apt の署名鍵" "いまの鍵があれば PASS"
+    if [ "$before" != "$got" ] && [ "$(cksum < "$keyring")" = "$got" ] && [ ! -e "$T_HOME/.gnupg" ]; then
+        ok "鍵のファイルと ~/.gnupg に書かない"
+    else
+        ng "鍵のファイルか ~/.gnupg が変わった"
+    fi
+    teardown
+}
+
 # main [UNIT...]: 引数があれば、その検査だけを実行する（T-40、T-41 が使う）
 main() {
     local name
@@ -1397,6 +1423,7 @@ main() {
     unit45
     unit46
     unit47
+    unit48
 
     if [ "$ERR" -eq 0 ]; then
         e_success "すべての doctor テストが成功しました"
