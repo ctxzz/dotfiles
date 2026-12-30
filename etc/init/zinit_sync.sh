@@ -21,6 +21,7 @@ fi
 WARNINGS=0
 SWITCHED=0
 CHECKED=0
+LINKED_COMPLETIONS=0   # 補完のディレクトリがリンクだと、警告したか
 
 warn() {
     e_warning "$1"
@@ -78,11 +79,19 @@ remove_compiled() {
 }
 
 # remove_broken_links REPO DIR: 無くなったファイルを指す、補完のリンクを消す。残すと compinit がエラーを出す。
-# 前の実行が途中で止まっていても片付くよう、切り替えたかどうかにかかわらず行う
+# 前の実行が途中で止まっていても片付くよう、HEAD がすでに記録と同じ場合にも行う
 remove_broken_links() {
-    local repo="$1" dir="$2" link target
+    local repo="$1" dir="$2" links link target
     [ "$repo" != "$ZINIT_REPO" ] || return 0
-    for link in "${dir%/plugins/*}"/completions/*; do
+    links="${dir%/plugins/*}/completions"
+    # リンクなら、その先は zinit の外で、利用者のものかもしれない。警告は 1 度だけ出す
+    if [ -L "$links" ]; then
+        [ "$LINKED_COMPLETIONS" -eq 1 ] || warn "補完のディレクトリがリンクのため、壊れた補完のリンクを片付けません: $links"
+        LINKED_COMPLETIONS=1
+        return 0
+    fi
+    [ -d "$links" ] || return 0
+    for link in "$links"/*; do
         if [ ! -L "$link" ] || [ -e "$link" ]; then continue; fi
         target="$(readlink "$link")" || continue
         case "$target" in
@@ -114,59 +123,77 @@ in_progress() {
     done
 }
 
-# switch_repo REPO DIR COMMIT: 手を加えた跡が無ければ、DIR を COMMIT に切り替える
+# foreign_git DIR: DIR の git が、DIR の外の管理ディレクトリを使うなら、その理由を出力する。
+# zinit は、DIR と .git を実際のディレクトリとして作る。違えば、利用者が自分で管理している可能性がある。
+# そのまま切り替えると、別のリポジトリや worktree の HEAD や index を変えてしまう。git は実行しない
+foreign_git() {
+    local path
+    if [ -L "$1" ]; then echo "ディレクトリがリンク"; return 0; fi
+    if [ -L "$1/.git" ]; then echo ".git がリンク"; return 0; fi
+    [ -e "$1/.git" ] || return 0   # リポジトリではない。zinit_head が見つける
+    # git worktree と git init --separate-git-dir は、.git を、場所を書いたファイルにする
+    if [ ! -d "$1/.git" ]; then echo ".git がディレクトリではない"; return 0; fi
+    # commondir と、.git の中のリンク（git new-workdir が作る）も、別のリポジトリを指す
+    if [ -e "$1/.git/commondir" ]; then echo ".git の中の commondir が別の場所を指す"; return 0; fi
+    for path in "$1/.git"/*; do
+        if [ -L "$path" ]; then echo ".git の中の ${path##*/} がリンク"; return 0; fi
+    done
+}
+
+# switch_repo REPO DIR COMMIT: 手を加えた跡が無ければ、DIR を COMMIT に切り替える。
+# 切り替えたか、すでに COMMIT なら 0 を、切り替えを見送ったら 1 を返す
 switch_repo() {
-    local repo="$1" dir="$2" commit="$3" head changes own state message
+    local repo="$1" dir="$2" commit="$3" head changes own state message foreign
+    foreign="$(foreign_git "$dir")"
+    if [ -n "$foreign" ]; then
+        warn "$repo: 自分で管理している可能性があるため（${foreign}）、切り替えません。README の「zinit の固定」を見てください: $dir"
+        return 1
+    fi
     if ! head="$(zinit_head "$dir")"; then
         warn "$repo: git のリポジトリではないか、読めないため、切り替えません: $dir"
-        return 0
+        return 1
     fi
     CHECKED=$((CHECKED + 1))
     [ "$head" != "$commit" ] || return 0
 
-    # .git がリンクなら、別のリポジトリの HEAD を変えてしまう
-    if [ -L "$dir" ] || [ -L "$dir/.git" ]; then
-        warn "$repo: ディレクトリか、その中の .git がリンクのため、切り替えません: $dir"
-        return 0
-    fi
     if ! state="$(in_progress "$dir")"; then
         warn "$repo: 途中の操作の有無を調べられないため、切り替えません: $dir"
-        return 0
+        return 1
     fi
     if [ -n "$state" ]; then
         warn "$repo: git の操作が途中のため（${state}）、切り替えません: $dir"
-        return 0
+        return 1
     fi
     # zinit は .zwc などを作るので、追跡されていないファイルは見ない
     if ! changes="$(zinit_repo_git "$dir" status --porcelain --untracked-files=no 2>/dev/null)"; then
         warn "$repo: 変更の有無を調べられないため、切り替えません: $dir"
-        return 0
+        return 1
     fi
     if [ -n "$changes" ]; then
         warn "$repo: ファイルに変更があるため、切り替えません: $dir"
-        return 0
+        return 1
     fi
     # コミット済みの変更も、手を加えた跡である。取得元のどの枝にもタグにも無いコミットがあれば、切り替えない
     if ! own="$(zinit_repo_git "$dir" rev-list --max-count=1 HEAD --not --remotes --tags 2>/dev/null)"; then
         warn "$repo: 手元のコミットの有無を調べられないため、切り替えません: $dir"
-        return 0
+        return 1
     fi
     if [ -n "$own" ]; then
         warn "$repo: 取得元に無いコミットがあるため、切り替えません: $dir"
-        return 0
+        return 1
     fi
 
     if ! zinit_repo_git "$dir" cat-file -e "$commit^{commit}" 2>/dev/null; then
         if ! zinit_repo_git "$dir" fetch --quiet origin; then
             warn "$repo: 取得元から取得できないため、切り替えません"
-            return 0
+            return 1
         fi
         if ! zinit_repo_git "$dir" cat-file -e "$commit^{commit}" 2>/dev/null; then
             warn "$repo: 記録のコミットが取得元にありません: $commit"
-            return 0
+            return 1
         fi
     fi
-    remove_compiled "$repo" "$dir" "$head" "$commit" || return 0
+    remove_compiled "$repo" "$dir" "$head" "$commit" || return 1
     # git checkout は、無視対象のファイルを、既定では黙って上書きする。
     # Ctrl-C でファイルの書き換えの途中に止まると、変更がある状態になり、次の実行で切り替えられない。
     # git は自分でシグナルを受け取るので、無視するだけでは足りない。別のプロセスグループで動かす（set -m）
@@ -175,22 +202,21 @@ switch_repo() {
         wait "$!")"; then
         warn "$repo: 切り替えに失敗しました。妨げになっているものは、次の git のメッセージにあります: $dir"
         printf '%s\n' "$message" | e_indent
-        return 0
+        return 1
     fi
     e_success "$repo: 切り替えました（${head:0:12} -> ${commit:0:12}）"
     SWITCHED=$((SWITCHED + 1))
     [ "$repo" = "$ZINIT_REPO" ] || show_new_completions "$repo" "$dir" "$head" "$commit"
+    return 0
 }
 
-# sync_repo REPO COMMIT: REPO が取得済みなら、COMMIT にそろえて、壊れた補完のリンクを片付ける
+# sync_repo REPO COMMIT: REPO が取得済みなら、COMMIT にそろえて、壊れた補完のリンクを片付ける。
+# 切り替えを見送ったら、利用者が手を加えている途中かもしれないので、補完のリンクにも触れない
 sync_repo() {
     local dir
     dir="$(zinit_dir "$1")"
     if [ ! -e "$dir" ] && [ ! -L "$dir" ]; then return 0; fi
-    switch_repo "$1" "$dir" "$2"
-    # リンクの先が一時的に無いだけなら、補完のリンクも壊れて見えるので、触れない
-    if [ -L "$dir" ] || [ ! -d "$dir" ]; then return 0; fi
-    remove_broken_links "$1" "$dir"
+    if switch_repo "$1" "$dir" "$2"; then remove_broken_links "$1" "$dir"; fi
 }
 
 main() {

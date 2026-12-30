@@ -687,7 +687,7 @@ place() {
 }
 
 safe_checks() {
-    local p="zsh-users/zsh-autosuggestions" dir name kind links before out="$TMP/outer dir" git_dir
+    local p="zsh-users/zsh-autosuggestions" dir name kind links before out="$TMP/outer dir"
     dir="$(dir_of "$p")"
     links="$TMP/home/.local/share/zinit/completions"
 
@@ -731,7 +731,7 @@ keep"
     before="$(cd "$out" && find . -type f -exec cksum {} + | LC_ALL=C sort)"
     run_script zinit_sync.sh
     check "プラグインのディレクトリがリンク: 終了コードが 0 で、警告する" \
-        has_out "$p: ディレクトリか、その中の .git がリンクのため、切り替えません"
+        has_out "$p: 自分で管理している可能性があるため（ディレクトリがリンク）、切り替えません"
     check "プラグインのディレクトリがリンク: リンクの先が変わらず、補完のリンクも残る" \
         is_equal "$RC $(cd "$out" && find . -type f -exec cksum {} + | LC_ALL=C sort) $(ls "$links")" "0 $before _none"
     rm "$dir"
@@ -740,7 +740,7 @@ keep"
     ln -s "$out/moved.git" "$dir/.git"
     run_script zinit_sync.sh
     check ".git がリンク: 切り替えない" is_equal "$(head_of "$p")" "$(commit "$p" v1)"
-    check ".git がリンク: 理由を示す" has_out "$p: ディレクトリか、その中の .git がリンクのため"
+    check ".git がリンク: 理由を示す" has_out "$p: 自分で管理している可能性があるため（.git がリンク）、切り替えません"
     rm -rf "${out:?}/moved.git"
 
     e_header "ZL-18: 途中で強制的に終わっても、もう一度実行すれば直る"
@@ -802,19 +802,139 @@ keep"
     run_script zinit_sync.sh
     check "merge の途中: 切り替えない" is_equal "$RC $(head_of "$p")" "0 $(commit "$p" v1)"
     check "merge の途中: 理由を示す" has_out "$p: git の操作が途中のため（MERGE_HEAD）、切り替えません"
-    # .git がファイルのときは、状態のファイルが別の場所にある
-    git_dir="$TMP/separate.git"
     place "$p" v1 v2
-    g -C "$dir" init -q --separate-git-dir "$git_dir"
     for name in rebase-apply CHERRY_PICK_HEAD REVERT_HEAD BISECT_LOG sequencer; do
-        : > "$git_dir/$name"
+        : > "$dir/.git/$name"
         run_script zinit_sync.sh
-        check "$name がある（.git はファイル）: 切り替えない" is_equal "$(g -C "$dir" rev-parse HEAD)" "$(commit "$p" v1)"
-        check "$name がある（.git はファイル）: 理由を示す" has_out "$p: git の操作が途中のため（${name}）、切り替えません"
-        rm "$git_dir/$name"
+        check "$name がある: 切り替えない" is_equal "$(head_of "$p")" "$(commit "$p" v1)"
+        check "$name がある: 理由を示す" has_out "$p: git の操作が途中のため（${name}）、切り替えません"
+        rm "$dir/.git/$name"
     done
     run_script zinit_sync.sh
-    check "途中の操作が無ければ、.git がファイルでも切り替える" is_equal "$(g -C "$dir" rev-parse HEAD)" "$(commit "$p" v2)"
+    check "途中の操作が無ければ、切り替える" is_equal "$(head_of "$p")" "$(commit "$p" v2)"
+}
+
+# --- 別のリポジトリを使うプラグインと、補完のディレクトリ ----------------------------------
+
+# state_of DIR: DIR の中のすべての種類、時刻、リンク先と、ファイルの内容。HEAD、index、作業ツリーを含む
+state_of() {
+    (unset CDPATH; cd "$1" && LC_ALL=C ls -lAR . && find . -type f -exec cksum {} + | LC_ALL=C sort -k 3)
+}
+
+# foreign_case KIND: プラグインの git の管理ディレクトリを、$1 の形で、別のリポジトリに向ける
+foreign_case() {
+    local p="zsh-users/zsh-autosuggestions" kind="$1" out="$TMP/foreign dir" dir links before reason item name
+    dir="$(dir_of "$p")"
+    links="$TMP/home/.local/share/zinit/completions"
+    rm -rf "${out:?}"
+    mkdir "$out"
+    place "$p" v1 v2
+    g clone -q "$(origin "$p")" "$out/repo"
+    g -C "$out/repo" checkout -q --detach v1
+    mv "$dir/.git" "$out/original.git"
+    reason=".git がディレクトリではない"
+    case "$kind" in
+        別のリポジトリ) echo "gitdir: $out/repo/.git" > "$dir/.git" ;;
+        写した相対の指定)
+            echo "gitdir: ../../../../../../foreign dir/repo/.git" > "$dir/.git" ;;
+        写したworktree)
+            g -C "$out/repo" worktree add -q --detach "$out/worktree" v1
+            cp "$out/worktree/.git" "$dir/.git" ;;
+        separate-git-dir)
+            mv "$out/original.git" "$dir/.git"
+            g -C "$dir" init -q --separate-git-dir "$out/separate.git" ;;
+        new-workdir)
+            reason=".git の中の config がリンク"
+            mkdir "$dir/.git"
+            for item in config objects packed-refs refs; do ln -s "$out/repo/.git/$item" "$dir/.git/$item"; done
+            cp "$out/repo/.git/HEAD" "$out/repo/.git/index" "$dir/.git" ;;
+        commondir)
+            reason=".git の中の commondir が別の場所を指す"
+            mkdir "$dir/.git"
+            cp "$out/repo/.git/HEAD" "$out/repo/.git/index" "$dir/.git"
+            echo "$out/repo/.git" > "$dir/.git/commondir" ;;
+    esac
+    check "${kind}: 対照: git は、別の場所の HEAD を読む" is_equal "$(head_of "$p")" "$(commit "$p" v1)"
+    echo compiled > "$dir/main.zsh.zwc"
+    mkdir "$links"
+    ln -s "$dir/src/_none" "$links/_none"
+    # 記録のコミットが手元に無くても、取得に進まない
+    [ "$kind" != commondir ] || set_lock "$p" "$NONE"
+    before="$(state_of "$out"; state_of "$dir")"
+    for name in 記録と違う 記録と同じ; do
+        [ "$name" = 記録と違う ] || set_lock "$p" "$(commit "$p" v1)"
+        : > "$TMP/git.log"
+        run_script zinit_sync.sh
+        check "${kind}（${name}）: 終了コードが 0 で、外もプラグインも変わらない" \
+            is_equal "$RC $(state_of "$out"; state_of "$dir")" "0 $before"
+        check "${kind}（${name}）: 理由と、対処の場所を示す" \
+            has_out "$p: 自分で管理している可能性があるため（${reason}）、切り替えません。README の「zinit の固定」を見てください"
+        check "${kind}（${name}）: 補完のリンクが残る" is_equal "$(ls "$links")" _none
+        check "${kind}（${name}）: そのプラグインに git を実行しない" is_equal "$(grep -cF "${dir##*/}" "$TMP/git.log")" 0
+    done
+}
+
+foreign_checks() {
+    local p="zsh-users/zsh-autosuggestions" q="sindresorhus/pure" out="$TMP/links dir" kind state dir links from
+    e_header "ZL-23: 別のリポジトリを使うプラグインを、切り替えない"
+    for kind in 別のリポジトリ 写した相対の指定 写したworktree separate-git-dir new-workdir commondir; do foreign_case "$kind"; done
+
+    e_header "ZL-24: 補完のディレクトリがリンクなら、片付けない"
+    dir="$(dir_of "$p")"
+    links="$TMP/home/.local/share/zinit/completions"
+    mkdir "$out"
+    for kind in 絶対 相対; do
+        for from in v1 v2; do
+            place "$p" "$from" v2
+            ln -sf "$dir/src/_none" "$out/_none"
+            if [ "$kind" = 絶対 ]; then ln -s "$out" "$links"; else ln -s "../../../../links dir" "$links"; fi
+            check "${kind}のリンク、$from から: 対照: リンクの先が見える" is_equal "$(ls "$links/")" _none
+            run_script zinit_sync.sh
+            check "${kind}のリンク、$from から: 記録のコミットになり、外のリンクが残る" \
+                is_equal "$RC $(head_of "$p") $(ls "$out")" "0 $(commit "$p" v2) _none"
+            check "${kind}のリンク、$from から: 警告は 1 度だけ" \
+                is_equal "$(grep -c "補完のディレクトリがリンクのため" <<< "$OUT")" 1
+        done
+    done
+    for from in v1 v2; do
+        place "$p" "$from" v2
+        run_script zinit_sync.sh
+        check "ディレクトリが無い、$from から: 警告しない" is_equal "$RC $(grep -c "警告" <<< "$OUT")" "0 0"
+        echo mine > "$links"
+        run_script zinit_sync.sh
+        check "ディレクトリではない、$from から: 何もしない" is_equal "$RC $(cat "$links") $(grep -c "警告" <<< "$OUT")" "0 mine 0"
+        rm "$links"
+        place "$p" "$from" v2
+        mkdir "$links"
+        ln -s "$dir/src/_none" "$links/_none"
+        ln -s "$out/missing" "$links/_other"
+        run_script zinit_sync.sh
+        check "通常のディレクトリ、$from から: 壊れたリンクだけを片付け、ほかを指すものは残す" is_equal "$RC $(ls "$links")" "0 _other"
+    done
+
+    e_header "ZL-25: 切り替えを見送ったら、補完のリンクに触れない"
+    for state in 変更がある 手元のコミットがある 途中の操作がある 調べられない 取得元に無い 切り替えに失敗する; do
+        place "$p" v1 v2
+        place_state "$state" "$p" "$dir"
+        mkdir "$links"
+        ln -s "$dir/src/_none" "$links/_none"
+        ln -s "$(dir_of "$q")/src/_none" "$links/_done"
+        run_script zinit_sync.sh
+        check "${state}: 警告し、補完のリンクが残る。ほかのプラグインのものは片付ける" \
+            is_equal "$RC $(ls "$links") $(grep -c "$p: " <<< "$OUT")" "0 _none 1"
+    done
+}
+# place_state STATE REPO DIR: 切り替えを見送る状態にする
+place_state() {
+    case "$1" in
+        変更がある) echo mine >> "$3/main.zsh" ;;
+        手元のコミットがある) echo mine >> "$3/main.zsh"; g -C "$3" commit -qam mine ;;
+        途中の操作がある) : > "$3/.git/MERGE_HEAD" ;;
+        調べられない) echo broken > "$3/.git/index" ;;
+        取得元に無い) set_lock "$2" "$NONE" ;;
+        # v2 で増えるファイルを、利用者が先に置いている
+        切り替えに失敗する) echo mine > "$3/src/_new" ;;
+    esac
 }
 
 # --- 記録の空白と、行の欠落 ------------------------------------------------------------
@@ -879,7 +999,8 @@ zsh_compile_all() {
 }
 
 # 変数名の直後に全角の文字を書くと、macOS の bash 3.2 は、その先頭のバイトまでを名前と読む（set -u の
-# スクリプトは、そこで止まる）。Linux では起きないので、書き方を調べる。テストのファイルは対象にしない
+# スクリプトは、そこで止まる）。Linux では起きないので、書き方を調べる。
+# テストのファイルは、原則として対象にしない（全角の表示名が多い）。このファイル自身は対象にする
 wide_checks() {
     local file found="" total=0 re='\$[A-Za-z_][A-Za-z0-9_]*[^ -~'$'\t'']'
     e_header "ZL-15: 全角の文字の直前の変数は、波括弧で囲む"
@@ -897,13 +1018,14 @@ wide_checks() {
 lock_checks
 init_checks
 wide_checks
-if test_require git "ZL-03 〜 ZL-14、ZL-16 〜 ZL-22"; then
+if test_require git "ZL-03 〜 ZL-14、ZL-16 〜 ZL-25"; then
     prepare
     sync_checks
     bump_checks
     zsh_checks
     env_checks
     safe_checks
+    foreign_checks
     lack_checks
 fi
 
