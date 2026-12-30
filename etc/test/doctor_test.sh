@@ -1355,6 +1355,11 @@ unit48() {
     before="$(cksum < "$keyring")"
     run_doctor DOCTOR_GH_KEYRING="$keyring" -- --only platform
     expect_rc 0 "以前の鍵しか無くても、WARN にとどめる"
+    # 診断が異常終了したときは、その理由（bash のエラーなど）が --verbose にしか出ない
+    if out_has "診断が異常終了しました"; then
+        run_doctor DOCTOR_GH_KEYRING="$keyring" -- --only platform --verbose
+        printf '%s\n' "$OUT" | e_indent 6
+    fi
     expect_out "! GitHub CLI の apt の署名鍵が古く" "以前の鍵だけなら WARN"
     expect_out "sudo install -m 0644" "対処のコマンドを示す"
     printf '\0\x16\x21\x04\x7F\x38\xBB\xB5\x9D\x06\x4D\xBC\xB3\xD8\x4D\x72\x56\x12\xB3\x64\x62\x31\x33\x25\0' >> "$keyring"
