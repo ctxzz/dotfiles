@@ -14,6 +14,23 @@ typeset -gA _zinit_lock=()
     done < "$1"
 } "${${(%):-%x}:h}/zinit.lock"
 
+# git と zinit（git -C を使う）は、リポジトリの場所を指す環境変数があると、別のリポジトリを変えてしまう。
+# 本体とプラグインを取得し終わるまで、export だけを外す（値はそのまま残る）。always で必ず元に戻す。
+# どの変数を対象にするかは、docs/design/05b-sources.md 9.4 節にある
+typeset -ga _zinit_git_env=()
+() {
+    emulate -L zsh
+    local name
+    for name in GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR GIT_OBJECT_DIRECTORY \
+        GIT_ALTERNATE_OBJECT_DIRECTORIES GIT_NAMESPACE GIT_QUARANTINE_PATH; do
+        [[ ${(Pt)name} == *export* ]] || continue
+        _zinit_git_env+=($name)
+        typeset -g +x $name
+    done
+}
+
+{   # 行の形を変えないため、字下げしない。終わりは、下の always
+
 # zinitのインストール
 # 一時ディレクトリで固定したコミットを取り出し、できあがってから名前を変える。
 # 失敗しても、中途半端な本体や、固定と違う本体を、次の起動に残さない
@@ -31,13 +48,8 @@ if [[ ! -f $ZINIT_HOME/zinit.zsh ]]; then
         command mkdir -p -- "${ZINIT_HOME:h}" || return 1
         tmp="$(command mktemp -d "${ZINIT_HOME:h}/.zinit-XXXXXX")" || return 1
         {
-            (
-                # git -C は、これらの変数を上書きしない。残すと、別のリポジトリを変えてしまう
-                unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR \
-                    GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES
-                command git clone https://github.com/zdharma-continuum/zinit "$tmp/zinit.git" || exit 1
-                [[ -z $1 ]] || command git -C "$tmp/zinit.git" checkout --quiet --detach "$1"
-            ) || return 1
+            command git clone https://github.com/zdharma-continuum/zinit "$tmp/zinit.git" || return 1
+            [[ -z $1 ]] || command git -C "$tmp/zinit.git" checkout --quiet --detach "$1" || return 1
             # 取得の間に、別のシェルが先に入れていれば、それを使う
             [[ -e $ZINIT_HOME ]] || command mv -- "$tmp/zinit.git" "$ZINIT_HOME"
         } always {
@@ -49,10 +61,7 @@ if [[ ! -f $ZINIT_HOME/zinit.zsh ]]; then
 fi
 
 # 本体を取得できなかったときは、プラグインなしで続ける。次の起動で、もう一度取得する
-if [[ ! -f $ZINIT_HOME/zinit.zsh ]]; then
-    unset _zinit_lock
-    return 0
-fi
+[[ -f $ZINIT_HOME/zinit.zsh ]] || return 0
 
 source "$ZINIT_HOME/zinit.zsh"
 autoload -Uz _zinit
@@ -88,7 +97,14 @@ zinit light "junegunn/fzf"
 zinit ice pick"async.zsh" src"pure.zsh" ver"${_zinit_lock[sindresorhus/pure]-}"
 zinit light "sindresorhus/pure"
 
-unset _zinit_lock
+} always {
+    () {
+        emulate -L zsh
+        local name
+        for name in $_zinit_git_env; do typeset -gx $name; done
+    }
+    unset _zinit_lock _zinit_git_env
+}
 
 # 各設定ファイルは .zshrc が読み込む（ここで再読込すると全設定が二重になる）
 # compinit も .zshrc 側で一度だけ実行する

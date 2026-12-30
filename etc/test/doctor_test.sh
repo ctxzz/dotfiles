@@ -548,6 +548,7 @@ count_plugins() {
 
 unit17() {
     e_header "T-17: 設定ファイルからの抽出と対応表"
+    . "$DOTPATH/etc/lib/zinit.sh"
     . "$DOTPATH/etc/doctor/checks/40_zsh.sh"
     . "$DOTPATH/etc/doctor/checks/50_tmux.sh"
     count_plugins tmux_plugins "$DOTPATH/.tmux.conf" ".tmux.conf のプラグイン"

@@ -2,11 +2,6 @@
 # zsh: 構文と zinit のプラグイン（01-doctor.md 12.4 節）
 # zsh -i / -l / -c は使わない（zinit の git clone と .zcompdump の書き込みが起きる）。
 
-# zinit_plugins FILE: zinit light "<owner>/<repo>" の <owner>/<repo> を 1 行ずつ出力する
-zinit_plugins() {
-    sed -n 's/^[[:space:]]*zinit light "\([^"]*\)".*/\1/p' "$1" | sort -u
-}
-
 # ZSH-02
 zsh_syntax() {
     local file out rc total=0 bad=0
@@ -53,7 +48,7 @@ zsh_plugins() {
 # ZSH-09: 固定の記録（.zsh/zinit.lock）が正しく、導入済みの本体とプラグインが、そのコミットである。
 # 切り替えは make init が行う。ここでは読み取るだけで、取得元には接続しない
 zsh_zinit_lock() {
-    local file repo commit head dir rows errors missing="" differ="" broken="" total=0
+    local file repo commit head dir rows errors missing differ="" broken="" total=0
     file="$(zinit_lock_file)"
     if ! zinit_lock_readable "$file"; then
         doc_fail "zinit の固定の記録を読めません" ".zsh/zinit.lock" "git status で、ファイルの有無と変更を確認してください"
@@ -61,18 +56,13 @@ zsh_zinit_lock() {
     fi
     errors="$(zinit_lock_errors "$file")"
     rows="$(zinit_lock_rows "$file")"
-    while IFS= read -r repo; do
-        case "$DOC_NL$rows" in
-            *"$DOC_NL$repo "*) ;;
-            *) missing="${missing}、$repo" ;;
-        esac
-    done < <(echo "$ZINIT_REPO"; zinit_plugins "$DOTPATH/.zsh/60_zinit.zsh")
+    missing="$(zinit_lock_missing "$file")"
     if [ -n "$errors" ]; then
         doc_fail "zinit の固定の記録に、正しくない行があります" "${errors//$DOC_NL/、}" \
             ".zsh/zinit.lock を「<owner>/<repo> <40 桁のコミット>」の形に直してください"
     fi
     if [ -n "$missing" ]; then
-        doc_fail "zinit の固定の記録に、行がありません" "${missing#、}" ".zsh/zinit.lock に行を足してください"
+        doc_fail "zinit の固定の記録に、行がありません" "${missing//$DOC_NL/、}" ".zsh/zinit.lock に行を足してください"
     fi
 
     if [ ! -f "$(zinit_dir "$ZINIT_REPO")/zinit.zsh" ]; then

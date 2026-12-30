@@ -131,7 +131,12 @@ make_origin() {
     printf 'print -r -- "loaded %s v1" >> "$LOADED"\n' "$1" > "$dir/main.zsh"
     echo "#compdef gone" > "$dir/src/_gone"
     echo "#compdef keep" > "$dir/src/_keep"
-    [ "$1" != "$ZINIT_REPO" ] || printf '%s\n' "$FAKE_ZINIT" > "$dir/zinit.zsh"
+    # 本物の zinit は、60_zinit.zsh の ice が指すファイルが無いとエラーを出す
+    case "$1" in
+        "$ZINIT_REPO") printf '%s\n' "$FAKE_ZINIT" > "$dir/zinit.zsh" ;;
+        junegunn/fzf) mkdir "$dir/bin"; echo "#!/bin/sh" > "$dir/bin/fzf-tmux"; chmod +x "$dir/bin/fzf-tmux" ;;
+        sindresorhus/pure) : > "$dir/async.zsh"; : > "$dir/pure.zsh" ;;
+    esac
     g -C "$dir" add -A
     g -C "$dir" commit -qm v1
     g -C "$dir" tag v1
@@ -147,6 +152,19 @@ advance() {
     g -C "$dir" add -A
     g -C "$dir" commit -qm "$2"
     g -C "$dir" tag "$2"
+}
+
+# variant REPO TAG FROM COMMAND: 取得元の FROM の作業ツリーで COMMAND を実行し、TAG としてコミットする
+variant() {
+    local dir
+    dir="$(origin "$1")"
+    g -C "$dir" checkout -q --detach "$3"
+    (cd "$dir" && eval "$4")
+    printf 'print -r -- "loaded %s %s" >> "$LOADED"\n' "$1" "$2" > "$dir/main.zsh"
+    g -C "$dir" add -A -f
+    g -C "$dir" commit -qm "$2"
+    g -C "$dir" tag "$2"
+    g -C "$dir" checkout -q main
 }
 
 # zinit の代わり。本物の動作のうち、ice と light の、ここで使う部分だけを写したもの。
@@ -192,7 +210,7 @@ prepare() {
     local repo
     mkdir "$TMP/origins" "$TMP/bin" "$TMP/repo" "$TMP/repo/etc"
     {
-        printf '#!/bin/bash\nreal=%q\norigins=%q\nlog=%q\n' "$REAL_GIT" "$TMP/origins" "$TMP/git.log"
+        printf '#!/bin/bash\nreal=%q\norigins=%q\nlog=%q\nstop=%q\n' "$REAL_GIT" "$TMP/origins" "$TMP/git.log" "$TMP/stop"
         cat <<'STUB'
 printf '%s\n' "$*" >> "$log"
 args=()
@@ -203,6 +221,16 @@ for arg in "$@"; do
     esac
     args+=("$arg")
 done
+# $stop があれば、その名前の checkout の前か後で、呼び出し元のスクリプトを止める
+if [ -f "$stop" ]; then
+    read -r when name pid < "$stop"
+    case "$*" in
+        *"$name"*" checkout "*)
+            [ "$when" = before ] || "$real" "${args[@]}"
+            kill -9 "$pid"
+            exit 1 ;;
+    esac
+fi
 exec "$real" "${args[@]}"
 STUB
     } > "$TMP/bin/git"
@@ -245,6 +273,13 @@ run_script() {
     OUT="$(cd "$TMP" && env -i HOME="$TMP/home" PATH="$TMP/bin:$PATH" LANG=C DOTPATH="$TMP/repo" \
         GIT_DIR="$TMP/decoy/.git" GIT_WORK_TREE="$TMP/decoy" GIT_INDEX_FILE="$TMP/decoy/index" \
         "$SCRIPT_BASH" "$TMP/repo/etc/init/$name" "$@" 2>&1)" || RC=$?
+}
+# stop_script WHEN NAME: zinit_sync.sh を、NAME の checkout の前（before）か後（after）で強制的に終わらせる
+stop_script() {
+    { (cd "$TMP" && env -i HOME="$TMP/home" PATH="$TMP/bin:$PATH" LANG=C DOTPATH="$TMP/repo" "$SCRIPT_BASH" -c '
+        echo "$1 $2 $$" > "$3"
+        exec "$BASH" "$DOTPATH/etc/init/zinit_sync.sh"' - "$1" "$2" "$TMP/stop") || :; } > /dev/null 2>&1
+    rm "$TMP/stop"
 }
 
 # snapshot: 取得済みのものの、ファイルの内容と HEAD の一覧
@@ -391,7 +426,7 @@ $PLUGINS"
         if [ "$name" = 読めない記録 ]; then mv "$LOCK" "$TMP/lock.moved"; else set_lock "$p" broken; fi
         run_script zinit_sync.sh
         check "$name: 終了コードが 0" is_equal "$RC" 0
-        check "$name: 警告する" has_out "警告 1 件"
+        check "$name: 警告する" has_out "警告 $([ "$name" = 読めない記録 ] && echo 1 || echo 2) 件"
         check "$name: HEAD が変わらない" is_equal "$(head_of "$p")" "$(commit "$p" v1)"
         [ ! -f "$TMP/lock.moved" ] || mv "$TMP/lock.moved" "$LOCK"
     done
@@ -465,15 +500,20 @@ bump_checks() {
 # --- 対話シェル（.zsh/60_zinit.zsh） -------------------------------------------------
 
 # run_zsh: まっさらな環境の zsh -f で 60_zinit.zsh を読み込む。最後まで進めば、alive と出す。
-# 標準出力は $TMP/out、標準エラーは $TMP/err、読み込まれた版は $TMP/loaded に入る
+# 標準出力は $TMP/out、標準エラーは $TMP/err、読み込まれた版は $TMP/loaded に入る。
+# 引数は、足す環境変数（NAME=VALUE）。そのあとの GIT_* の状態を $TMP/env に書く
+ZSH_FLAGS=(-f)
 run_zsh() {
     : > "$TMP/loaded"
     : > "$TMP/git.log"
     RC=0
     (cd "$TMP" && env -i HOME="$TMP/home" ZDOTDIR="$TMP/home" PATH="$TMP/bin:$PATH" LANG=C LOADED="$TMP/loaded" \
-        ZINIT_HOME="$TMP/home/.local/share/zinit/zinit.git" GIT_DIR="${1:-}" "$ZSH_BIN" -f -c '
-            [[ -n $GIT_DIR ]] || unset GIT_DIR
+        ZINIT_HOME="$TMP/home/.local/share/zinit/zinit.git" ENV_FILE="$TMP/env" "$@" "$ZSH_BIN" "${ZSH_FLAGS[@]}" -c '
+            GIT_COMMON_DIR_COPY=${GIT_COMMON_DIR-}
+            [[ $GIT_COMMON_DIR_COPY != not-exported ]] || typeset +x GIT_COMMON_DIR
             source "$HOME/.zsh/60_zinit.zsh"
+            env | grep "^GIT_" | sort > "$ENV_FILE"
+            print -r -- "${GIT_COMMON_DIR-} ${(t)GIT_COMMON_DIR} $((${+_zinit_lock} + ${+_zinit_git_env}))" >> "$ENV_FILE"
             print -r -- alive' > "$TMP/out" 2> "$TMP/err" < /dev/null) || RC=$?
     OUT="$(cat "$TMP/out" "$TMP/err")"
 }
@@ -491,7 +531,7 @@ zsh_checks() {
     local repo p="sindresorhus/pure" wrong="" n name
     n="$(printf '%s\n' "$PLUGINS" | awk 'END { print NR }')"
     e_header "ZL-12: まっさらな HOME からの起動"
-    test_require zsh "ZL-12、ZL-13、ZL-14" || return 0
+    test_require zsh "ZL-12、ZL-13、ZL-14、ZL-16、ZL-18" || return 0
     # 既定の枝の先頭（v2 か v3）ではないコミットに固定する
     write_lock "$LOCK" v1
     new_home
@@ -548,7 +588,7 @@ $PLUGINS"
     write_lock "$LOCK" v1
     mkdir "$TMP/home/.local/share/zinit/zinit.git"
     g init -q "$TMP/user-repo"
-    run_zsh "$TMP/user-repo/.git"
+    run_zsh GIT_DIR="$TMP/user-repo/.git"
     check "次の起動で取得できる。空のディレクトリがあってもよい。GIT_DIR に影響されない" \
         is_equal "$(head_of "$ZINIT_REPO") $(data_names)" "$(commit "$ZINIT_REPO" v1) plugins zinit.git "
     rm "$TMP/home/.local/share/zinit/zinit.git/zinit.zsh"
@@ -557,6 +597,271 @@ $PLUGINS"
         is_equal "$RC $(tail -n 1 "$TMP/out") $(data_names)" "0 alive plugins zinit.git "
     check "中身のある、壊れた本体がある: 失敗を示す" has_out "既にあるため、取得しません"
 }
+
+# outside: 外のリポジトリの HEAD、index、作業ツリーを含む、$TMP/outside の中のすべて
+outside() { (unset CDPATH; cd "$TMP/outside" && find . | LC_ALL=C sort && find . -type f -exec cksum {} + | LC_ALL=C sort -k 3); }
+# env_case NAME ASSIGNMENT...: 環境変数がある状態で、まっさらな HOME から起動する
+env_case() {
+    local name="$1" repo before want wrong=""; shift
+    rm -rf "${TMP:?}/outside"
+    mkdir "$TMP/outside" "$TMP/outside/empty"
+    # 固定のコミットを持つリポジトリ（プラグインの写し）なら、HEAD まで変えられてしまう
+    g clone -q "$(origin sindresorhus/pure)" "$TMP/outside/repo"
+    before="$(outside)"
+    want="$(printf '%s\n' "$@" | grep -v '=not-exported$' | LC_ALL=C sort)"
+    new_home
+    ln -s "$TMP/repo/.zsh" "$TMP/home/.zsh"
+    run_zsh "$@"
+    # 本物の zinit は、同じ行の前に、カーソルを戻す制御文字を出す
+    check "$name: 最後まで進む" is_equal "$RC $(tail -n 1 "$TMP/out" | grep -o 'alive$')" "0 alive"
+    check "$name: 別のリポジトリも、外の場所も変わらない" is_equal "$(outside)" "$before"
+    while read -r repo before; do
+        [ "$(head_of "$repo")" = "$before" ] || wrong="$wrong $repo"
+    done <<< "$(zinit_lock_rows "$LOCK")"
+    check "$name: 本体とすべてのプラグインが、記録のコミットになる" is_equal "$wrong" ""
+    check "$name: 環境変数が元に戻る" is_equal "$(sed '$d' "$TMP/env")" "$want"
+}
+env_cases() {
+    env_case "$1、GIT_DIR が別のリポジトリ" GIT_DIR="$TMP/outside/repo/.git"
+    env_case "$1、GIT_INDEX_FILE だけが外" GIT_INDEX_FILE="$TMP/outside/empty/index"
+    env_case "$1、対象のすべて" GIT_DIR="$TMP/outside/repo/.git" GIT_WORK_TREE="$TMP/outside/repo" \
+        GIT_INDEX_FILE="$TMP/outside/empty/index" GIT_OBJECT_DIRECTORY="$TMP/outside/empty/objects" \
+        GIT_ALTERNATE_OBJECT_DIRECTORIES="$TMP/outside/repo/.git/objects" GIT_NAMESPACE= \
+        GIT_QUARANTINE_PATH="$TMP/outside/empty" GIT_COMMON_DIR=not-exported
+    check "$1: export されていない変数は、そのまま残る。途中で使った変数は残らない" \
+        is_equal "$(tail -n 1 "$TMP/env")" "not-exported scalar 0"
+}
+env_checks() {
+    local dir commit
+    has zsh || return 0
+    e_header "ZL-16: 取得のとき、GIT_* が指す別のリポジトリを変えない"
+    write_lock "$LOCK" v1
+    env_cases "代わりの zinit"
+    second_start "取得のあと"
+    set_lock "$ZINIT_REPO" "$NONE"
+    new_home
+    ln -s "$TMP/repo/.zsh" "$TMP/home/.zsh"
+    run_zsh GIT_DIR="$TMP/outside/repo/.git" GIT_INDEX_FILE=
+    check "本体を取得できず、途中で終わる: 環境変数が元に戻る" is_equal "$(cat "$TMP/env")" "GIT_DIR=$TMP/outside/repo/.git
+GIT_INDEX_FILE=
+  0"
+
+    # 固定した本物の zinit を取得する。プラグインの取得元は、手元のものを使う
+    if [ "${SKIP_NETWORK_TESTS:-0}" = 1 ]; then
+        test_skip "ZL-16（本物の zinit）" "SKIP_NETWORK_TESTS=1"
+        return 0
+    fi
+    commit="$(zinit_lock_rows "$DOTPATH/.zsh/zinit.lock" | sed -n "s|^$ZINIT_REPO ||p")"
+    dir="$(origin "$ZINIT_REPO")"
+    mv "$dir" "$TMP/origins/fake"
+    if zinit_git clone -q "https://github.com/$ZINIT_REPO" "$dir"; then
+        write_lock_real "$commit"
+        ZSH_FLAGS=(-f -i)
+        env_cases "本物の zinit"
+        run_zsh GIT_DIR="$TMP/outside/repo/.git"
+        check "本物の zinit: 2 回目は、何も出さない" is_equal "$RC $OUT" "0 alive"
+        ZSH_FLAGS=(-f)
+        rm -rf "${dir:?}"
+    else
+        check "本物の zinit を取得できる（ネットワークが無ければ SKIP_NETWORK_TESTS=1 にする）" false
+    fi
+    mv "$TMP/origins/fake" "$dir"
+}
+# write_lock_real COMMIT: 本体だけを COMMIT に、ほかを v1 に固定する
+write_lock_real() {
+    local repo
+    {
+        echo "$ZINIT_REPO $1"
+        while IFS= read -r repo; do echo "$repo $(commit "$repo" v1)"; done <<< "$PLUGINS"
+    } > "$LOCK"
+}
+
+# --- make init が、消してはいけないもの、切り替えてはいけないもの -------------------------
+
+# place REPO FROM TO: すべてを v1 で取得済みにし、REPO だけを FROM にして、記録を TO にする
+place() {
+    write_lock "$LOCK" v1
+    new_home v1
+    g -C "$(dir_of "$1")" reset -q --hard "$2"
+    set_lock "$1" "$(commit "$1" "$3")"
+}
+
+safe_checks() {
+    local p="zsh-users/zsh-autosuggestions" dir name kind links before out="$TMP/outer dir" git_dir
+    dir="$(dir_of "$p")"
+    links="$TMP/home/.local/share/zinit/completions"
+
+    e_header "ZL-17: .zwc を消すとき、リンクをたどらない"
+    mkdir "$out"
+    variant "$p" dir v1 'mkdir lib; echo a > lib/foo.zsh; echo a > src/foo.zsh'
+    variant "$p" absolute dir "rm -r lib; ln -s '$out' lib"
+    variant "$p" relative dir 'rm -r lib; ln -s "../../../../../../outer dir" lib'
+    variant "$p" inside dir 'rm -r lib; ln -s src lib'
+    for name in absolute relative inside; do
+        # 前のディレクトリに .zwc が無くても、リンクの先のものを消さない
+        for kind in あり なし; do
+            place "$p" dir "$name"
+            echo keep > "$out/foo.zsh.zwc"
+            echo keep > "$dir/src/foo.zsh.zwc"
+            [ "$kind" = なし ] || echo stale > "$dir/lib/foo.zsh.zwc"
+            run_script zinit_sync.sh
+            check "ディレクトリがリンクに変わる（$name、.zwc $kind）: 切り替わる" is_equal "$(head_of "$p")" "$(commit "$p" "$name")"
+            check "ディレクトリがリンクに変わる（$name、.zwc $kind）: リンクの先の .zwc が残る" \
+                is_equal "$(cat "$out/foo.zsh.zwc" "$dir/src/foo.zsh.zwc" 2>&1)" "keep
+keep"
+        done
+    done
+    place "$p" absolute dir
+    run_script zinit_sync.sh
+    check "リンクがディレクトリに変わる: 切り替わり、リンクの先の .zwc が残る" \
+        is_equal "$(head_of "$p") $(cat "$out/foo.zsh.zwc")" "$(commit "$p" dir) keep"
+    check "リンクがディレクトリに変わる: 残したことを示す" has_out "リンクの先にあるため、消さずに残します"
+    place "$p" v1 v2
+    ln -s "$out/foo.zsh.zwc" "$dir/main.zsh.zwc"
+    run_script zinit_sync.sh
+    check ".zwc がリンク: 警告して、切り替えない" has_out "$p: 通常のファイルではない .zwc があるため、切り替えません"
+    check ".zwc がリンク: リンクも、その先も残る" is_equal "$(head_of "$p") $(cat "$dir/main.zsh.zwc")" "$(commit "$p" v1) keep"
+
+    place "$p" v1 v2
+    echo compiled > "$dir/main.zsh.zwc"
+    mv "$dir" "$out/moved"
+    ln -s "$out/moved" "$dir"
+    mkdir "$links"
+    ln -s "$dir/none" "$links/_none"
+    before="$(cd "$out" && find . -type f -exec cksum {} + | LC_ALL=C sort)"
+    run_script zinit_sync.sh
+    check "プラグインのディレクトリがリンク: 終了コードが 0 で、警告する" \
+        has_out "$p: ディレクトリか、その中の .git がリンクのため、切り替えません"
+    check "プラグインのディレクトリがリンク: リンクの先が変わらず、補完のリンクも残る" \
+        is_equal "$RC $(cd "$out" && find . -type f -exec cksum {} + | LC_ALL=C sort) $(ls "$links")" "0 $before _none"
+    rm "$dir"
+    mv "$out/moved" "$dir"
+    mv "$dir/.git" "$out/moved.git"
+    ln -s "$out/moved.git" "$dir/.git"
+    run_script zinit_sync.sh
+    check ".git がリンク: 切り替えない" is_equal "$(head_of "$p")" "$(commit "$p" v1)"
+    check ".git がリンク: 理由を示す" has_out "$p: ディレクトリか、その中の .git がリンクのため"
+    rm -rf "${out:?}/moved.git"
+
+    e_header "ZL-18: 途中で強制的に終わっても、もう一度実行すれば直る"
+    for name in before after; do
+        write_lock "$LOCK" v2
+        new_home v1
+        ln -s "$TMP/repo/.zsh" "$TMP/home/.zsh"
+        mkdir "$links"
+        ln -s "$dir/src/_gone" "$links/_gone"
+        if has zsh; then zsh_compile_all; else echo stale > "$dir/main.zsh.zwc"; fi
+        # .zwc のほうが新しければ、zsh は .zwc を使う
+        touch -t 203001010000 "$dir/main.zsh.zwc"
+        stop_script "$name" "${dir##*/}"
+        check "checkout の $name で止まる: .zwc は、もう無い" is_missing "$dir/main.zsh.zwc"
+        check "checkout の $name で止まる: 対照: 途中で止まっている" is_equal "$(head_of "$p")" \
+            "$(commit "$p" "$([ "$name" = before ] && echo v1 || echo v2)")"
+        run_script zinit_sync.sh
+        check "checkout の $name で止まる: 次の実行で、記録のコミットになる" is_equal "$RC $(head_of "$p")" "0 $(commit "$p" v2)"
+        check "checkout の $name で止まる: 次の実行で、壊れた補完のリンクが片付く" is_missing "$links/_gone"
+        if has zsh; then
+            run_zsh
+            check "checkout の $name で止まる: zsh が、新しいコードを読む" is_equal "$(loaded_versions)" "v2 "
+        fi
+    done
+
+    e_header "ZL-19: 無視対象の、利用者のファイルを上書きしない"
+    variant "$p" ignored v1 'echo notes.txt > .gitignore'
+    variant "$p" tracked ignored 'echo upstream > notes.txt'
+    place "$p" ignored tracked
+    echo mine > "$dir/notes.txt"
+    echo compiled > "$dir/main.zsh.zwc"
+    for name in "1 回目" "2 回目"; do
+        run_script zinit_sync.sh
+        check "$name: 終了コードが 0 で、利用者の内容が残り、切り替えない" \
+            is_equal "$RC $(cat "$dir/notes.txt") $(head_of "$p")" "0 mine $(commit "$p" ignored)"
+        check "$name: 警告する" has_out "$p: 切り替えに失敗しました"
+        check "$name: 妨げになっているファイルの名前を示す" has_out "notes.txt"
+        check "$name: 追跡されているファイルは変わらない" \
+            is_equal "$(g -C "$dir" status --porcelain --untracked-files=no)" ""
+    done
+    mv "$dir/notes.txt" "$TMP/notes.txt"
+    run_script zinit_sync.sh
+    check "ファイルを移せば、切り替わる" is_equal "$(head_of "$p") $(cat "$dir/notes.txt")" "$(commit "$p" tracked) upstream"
+
+    e_header "ZL-20: 途中の操作があれば、切り替えない"
+    printf '#!/bin/sh\nsed "1s/^pick/edit/" "$1" > "$1.new" && mv "$1.new" "$1"\n' > "$TMP/bin/todo"
+    chmod +x "$TMP/bin/todo"
+    place "$p" v2 v1
+    GIT_SEQUENCE_EDITOR="\"$TMP/bin/todo\"" g -C "$dir" rebase -q -i "$(commit "$p" v1)" > /dev/null 2>&1
+    check "対照: rebase が途中で、変更は無い" is_equal \
+        "$([ -d "$dir/.git/rebase-merge" ] && echo rebase) $(head_of "$p") $(g -C "$dir" status --porcelain --untracked-files=no)" \
+        "rebase $(commit "$p" v2) "
+    run_script zinit_sync.sh
+    check "rebase の途中: 終了コードが 0 で、切り替えない" is_equal "$RC $(head_of "$p")" "0 $(commit "$p" v2)"
+    check "rebase の途中: 理由を示す" has_out "$p: git の操作が途中のため（rebase-merge）、切り替えません"
+    check "rebase の途中: rebase を続けられる" g -C "$dir" rebase --abort
+    place "$p" v1 v2
+    g -C "$dir" merge -q -s ours --no-ff --no-commit "$(commit "$p" v2)" > /dev/null 2>&1
+    run_script zinit_sync.sh
+    check "merge の途中: 切り替えない" is_equal "$RC $(head_of "$p")" "0 $(commit "$p" v1)"
+    check "merge の途中: 理由を示す" has_out "$p: git の操作が途中のため（MERGE_HEAD）、切り替えません"
+    # .git がファイルのときは、状態のファイルが別の場所にある
+    git_dir="$TMP/separate.git"
+    place "$p" v1 v2
+    g -C "$dir" init -q --separate-git-dir "$git_dir"
+    for name in rebase-apply CHERRY_PICK_HEAD REVERT_HEAD BISECT_LOG sequencer; do
+        : > "$git_dir/$name"
+        run_script zinit_sync.sh
+        check "$name がある（.git はファイル）: 切り替えない" is_equal "$(g -C "$dir" rev-parse HEAD)" "$(commit "$p" v1)"
+        check "$name がある（.git はファイル）: 理由を示す" has_out "$p: git の操作が途中のため（$name）、切り替えません"
+        rm "$git_dir/$name"
+    done
+    run_script zinit_sync.sh
+    check "途中の操作が無ければ、.git がファイルでも切り替える" is_equal "$(g -C "$dir" rev-parse HEAD)" "$(commit "$p" v2)"
+}
+
+# --- 記録の空白と、行の欠落 ------------------------------------------------------------
+
+lack_checks() {
+    local p="junegunn/fzf" q="sindresorhus/pure" indented
+    e_header "ZL-21: 行頭に空白がある記録"
+    write_lock "$LOCK" v1
+    sed "s|^$p |  $p |; s|^$q |$(printf '\t')$q  |" "$LOCK" > "$TMP/lock.new"
+    cat "$TMP/lock.new" > "$LOCK"
+    indented="$(cat "$LOCK")"
+    check "対照: 空白がある" is_equal "$(grep -c '^[[:space:]]' "$LOCK")" 2
+    check "正しい行として読む" is_equal "$(zinit_lock_errors "$LOCK")$(zinit_lock_rows "$LOCK" | grep -c .)" "$(grep -vc '^#' "$LOCK")"
+    if has zsh; then
+        new_home
+        ln -s "$TMP/repo/.zsh" "$TMP/home/.zsh"
+        run_zsh
+        check "対話シェルも、正しい行として読む" is_equal "$(head_of "$p") $(head_of "$q")" "$(commit "$p" v1) $(commit "$q" v1)"
+    fi
+    new_home
+    run_script zinit_lock.sh "$p"
+    check "make zinit-lock（1 件）: 書き換わる" is_equal \
+        "$RC $(zinit_lock_rows "$LOCK" | grep "^$p ")" "0 $p $(commit "$p" main)"
+    printf '%s\n' "$indented" > "$LOCK"
+    run_script zinit_lock.sh
+    check "make zinit-lock（すべて）: すべての行が書き換わる" is_equal \
+        "$RC $(zinit_lock_rows "$LOCK")" "0 $(write_lock "$TMP/want" main; zinit_lock_rows "$TMP/want")"
+
+    e_header "ZL-22: 空の記録と、行の欠けた記録"
+    new_home v1
+    printf '# コメントだけ\n' > "$LOCK"
+    run_script zinit_sync.sh
+    check "空の記録: 終了コードが 0 で、何も変えない" is_equal "$RC $(head_of "$p")" "0 $(commit "$p" v1)"
+    check "空の記録: 警告する" has_out "固定の記録に、正しい行が 1 つもありません"
+    check "空の記録: 記録と同じとは示さない" no_out "記録と同じ"
+    write_lock "$LOCK" v2
+    grep -v "^$p " "$LOCK" > "$TMP/lock.new"
+    cat "$TMP/lock.new" > "$LOCK"
+    for indented in "1 回目" "2 回目"; do
+        run_script zinit_sync.sh
+        check "行が欠けた記録（$indented）: 終了コードが 0 で、名前を警告する" has_out "$p: 固定の記録に行が無いため"
+        check "行が欠けた記録（$indented）: 記録と同じとは示さない" no_out "すべて記録と同じ"
+        check "行が欠けた記録（$indented）: ほかのものは切り替え、その 1 件は変えない" is_equal \
+            "$RC $(head_of "$q") $(head_of "$p")" "0 $(commit "$q" v2) $(commit "$p" v1)"
+    done
+}
+
 # zsh_compile_all: 取得済みのプラグインを、zinit と同じようにコンパイルする
 zsh_compile_all() {
     env -i HOME="$TMP/home" ZDOTDIR="$TMP/home" PATH="$PATH" "$ZSH_BIN" -f -c \
@@ -581,11 +886,14 @@ wide_checks() {
 lock_checks
 init_checks
 wide_checks
-if test_require git "ZL-03 〜 ZL-14"; then
+if test_require git "ZL-03 〜 ZL-14、ZL-16 〜 ZL-22"; then
     prepare
     sync_checks
     bump_checks
     zsh_checks
+    env_checks
+    safe_checks
+    lack_checks
 fi
 
 if [ "$ERR" -eq 0 ]; then

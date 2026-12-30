@@ -121,6 +121,7 @@ Actions は SHA 固定、権限は `contents: read`、Dependabot が Actions と
 | T-12 | 低 | 【解消済み：`03c-integration-tests.md` 2.1 節】`make test-container-full` を `OS=` なしで実行すると、`--init` が OS の名前として扱われ、「不明な OS 指定」で止まっていた（PR #81 の作業中に判明） | `Makefile` が `$(OS) --init` を渡し、`etc/test/run_container.sh` が 1 つ目の引数を OS とみなしていた。オプションでない最初の引数を OS とし、知らないオプションと余分な引数はエラーにした |
 | T-13 | 低 | 【解消済み：`03b-test-runner.md` 4.3 節】`deploy_test.sh` の「リポジトリが変わらない」という検査（X-05 など）が、変化を見逃しうる状態だった（PR #82 の作業とレビューで判明）。`.git` が無いと直下の一覧しか比べず、スキップにも数えていなかった。`git status` が前後とも失敗すると、どちらも `git status failed` になって一致していた | `etc/test/deploy_test.sh` の `repo_status`。Git で調べられなければ失敗とし、`.git` か `git` が無ければ、すべてのファイルの種類、モード、リンク先、内容を比べるようにした |
 | T-14 | 中 | 【解消済み：`03b-test-runner.md` 3.8 節】テストが、呼び出し元の環境変数の値を使うことがあった。`INIT_ARGS` に `--separate-git-dir=<パス>` があると、`container_context_test.sh` がテストの外にファイルを作る。`GIT_DIR` があると、`deploy_test.sh` などが別のリポジトリを調べる。`CDPATH` があると、相対パスで起動したテストが別の場所を `DOTPATH` にする | PR #85 で `run_integration_test.sh` の `STORE` が見つかったあと、`etc/test/` の全体を調べた。使う前に消すか初期化し、外から値を与える回帰テストを足した |
+| T-15 | 低 | 【未対応】`TMPDIR` に `..` を含むと、`zsh_fzf_test.sh` の FZ-02 が失敗する。PR #89 より前からある問題で、PR #89 の Codex のレビューで判明し、`master` でも再現した | `etc/test/zsh_fzf_test.sh` の `TMP`（`..` を含むパスのまま使う） |
 
 ### 2.2 セットアップの冪等性と更新
 

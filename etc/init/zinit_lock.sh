@@ -36,7 +36,7 @@ remote_head() {
 }
 
 main() {
-    local file rows repo old new line only="${1:-}" found=0 failed=0 changed="" out="" nl=$'\n'
+    local file rows repo old new line name want only="${1:-}" found=0 failed=0 changed="" out="" nl=$'\n'
     [ "$#" -le 1 ] || fail "使い方: zinit_lock.sh [<owner>/<repo>]"
     has git || fail "git がありません"
     file="$(zinit_lock_file)"
@@ -67,8 +67,10 @@ main() {
     # 書き換える行のほかは、コメントも並びも変えない
     while IFS= read -r line || [ -n "$line" ]; do
         case "$line" in "$DATE_PREFIX"*) line="$DATE_PREFIX$(date +%Y-%m-%d)" ;; esac
+        # 名前は、zinit_lock_rows と同じく read で取り出す（行頭の空白を取り除く）
+        read -r name _ <<< "$line" || :
         while read -r repo old new; do
-            if [ -n "$repo" ] && [ "${line%%[[:space:]]*}" = "$repo" ]; then line="$repo $new"; fi
+            if [ -n "$repo" ] && [ "$name" = "$repo" ]; then line="$repo $new"; fi
         done <<< "$changed"
         out="$out$line$nl"
     done < "$file"
@@ -76,6 +78,16 @@ main() {
     TMP_FILE="$(mktemp "$file.XXXXXX")"
     printf '%s' "$out" > "$TMP_FILE"
     chmod 644 "$TMP_FILE"
+    # 読み直して、対象の行が新しいコミットになり、ほかの行が変わっていないことを確かめる
+    want="$(while read -r repo old; do
+        while read -r name _ new; do
+            if [ "$name" = "$repo" ]; then old="$new"; fi
+        done <<< "$changed"
+        printf '%s %s\n' "$repo" "$old"
+    done <<< "$rows")"
+    if [ -n "$(zinit_lock_errors "$TMP_FILE")" ] || [ "$(zinit_lock_rows "$TMP_FILE")" != "$want" ]; then
+        fail "書き換えた内容が、期待したものと違うため、ファイルを置き換えません: $file"
+    fi
     mv -f "$TMP_FILE" "$file"
     TMP_FILE=""
 

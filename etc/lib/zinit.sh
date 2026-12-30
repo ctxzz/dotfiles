@@ -68,6 +68,21 @@ zinit_lock_errors() {
     done < "$1"
 }
 
+# zinit_plugins FILE: FILE（.zsh/60_zinit.zsh）の zinit light "<owner>/<repo>" の名前を 1 行ずつ出力する
+zinit_plugins() {
+    sed -n 's/^[[:space:]]*zinit light "\([^"]*\)".*/\1/p' "$1" | sort -u
+}
+
+# zinit_lock_missing FILE: 記録に行が要るのに、正しい行が無い名前（本体と、設定にあるプラグイン）を
+# 1 行ずつ出力する。make init と make doctor（ZSH-09）が使う
+zinit_lock_missing() {
+    local repo rows nl=$'\n'
+    rows="$nl$(zinit_lock_rows "$1")"
+    while IFS= read -r repo; do
+        case "$rows" in *"$nl$repo "*) ;; *) printf '%s\n' "$repo" ;; esac
+    done < <(printf '%s\n' "$ZINIT_REPO"; zinit_plugins "$DOTPATH/.zsh/60_zinit.zsh")
+}
+
 # zinit_dir REPO: REPO を取得する場所を出力する（.zshenv の ZINIT_HOME と、zinit の決まり）
 zinit_dir() {
     local base="${XDG_DATA_HOME:-$HOME/.local/share}/zinit"
