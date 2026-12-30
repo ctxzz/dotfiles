@@ -350,8 +350,37 @@ Linux の `make init` は、mise のインストーラの署名と、GitHub CLI 
 
 公式の文書でも確かめられない場合は、取得元が改変された可能性があるため、導入しない。
 
-`make doctor` が「GitHub CLI の apt の署名鍵が古く」と警告したら、表示されたコマンドで鍵を置き直す。
-以前の鍵しか無い機械では、`apt-get update` が警告だけで終わり、`gh` が更新されなくなる。
+### GitHub CLI の apt の署名鍵を置き直す
+
+`make doctor` が「GitHub CLI の現在の apt の署名鍵を確認できません」と警告したときに行う。
+以前の鍵しか無い機械では、`gh` が更新されなくなる。
+以前に取得した一覧が残っていれば、`apt-get update` は警告だけで終わる場合がある。
+
+1. 専用の一時ディレクトリに、鍵を取得する。同じシェルのまま 4 まで進める。
+
+   ```bash
+   tmp="$(mktemp -d /tmp/key.XXXXXXXX)"
+   curl -fsSL -o "$tmp/gh.gpg" https://cli.github.com/packages/githubcli-archive-keyring.gpg
+   ```
+
+2. 鍵の内容を表示し、主鍵（`pub`）の数、指紋、期限を、[cli/cli の文書](https://github.com/cli/cli/blob/trunk/docs/install_linux.md)と見比べる。
+
+   ```bash
+   gpg --homedir "$tmp" --show-keys "$tmp/gh.gpg"
+   ```
+
+   文書に無い主鍵が 1 つでもあるか、期限の切れていない主鍵が無ければ、3 に進まず、4 で片付ける。
+3. 確かめられた場合だけ、正式な場所に置く。
+
+   ```bash
+   sudo install -m 0644 "$tmp/gh.gpg" /usr/share/keyrings/githubcli-archive-keyring.gpg
+   ```
+
+4. 一時ディレクトリを片付ける。
+
+   ```bash
+   rm -rf "$tmp"
+   ```
 
 ## fzf-tmux が無いとき
 

@@ -189,7 +189,7 @@ run_doctor() {
     OUT="$(env -i HOME="$T_HOME" PATH="$TMP/stub:$TMP/base:$T_HOME/bin" LANG="en_US.UTF-8" \
         SHELL="/bin/zsh" EDITOR="nvim" DOTPATH="$DOTPATH" \
         DOCTOR_TEST_LOG="$TMP/calls.log" DOCTOR_TEST_REAL_PATH="$PATH" \
-        DOCTOR_TEST_MISE_TOOLS="$ALL_MISE_TOOLS" DOCTOR_GH_KEYRING="$TMP/no-keyring.gpg" \
+        DOCTOR_TEST_MISE_TOOLS="$ALL_MISE_TOOLS" \
         ${vars[@]+"${vars[@]}"} "$DOCTOR_BASH" "$DOCTOR" "$@" 2>&1)" || RC=$?
 }
 
@@ -1343,34 +1343,52 @@ STUB
     teardown
 }
 
+# run_gh_keyring KEYRING: LNX-04 の関数に鍵のファイルを渡して呼ぶ。本体は固定のパスしか渡さない。
+# 途中で止まれば、その理由（bash のエラーなど）が OUT に入り、RC が 0 以外になる
+run_gh_keyring() {
+    RC=0
+    # shellcheck disable=SC2016
+    OUT="$(env -i HOME="$T_HOME" PATH="$TMP/stub:$TMP/base" LANG="en_US.UTF-8" DOTPATH="$DOTPATH" \
+        "$DOCTOR_BASH" -c 'set -u
+            . "$DOTPATH/etc/lib/vital.sh"
+            . "$DOTPATH/etc/lib/verify_source.sh"
+            . "$DOTPATH/etc/doctor/lib.sh"
+            . "$DOTPATH/etc/doctor/checks/90_platform.sh"
+            platform_gh_keyring "$1"' bash "$1" 2>&1)" || RC=$?
+    OUT="$(printf '%s\n' "$OUT" | tr '\037' '|')"
+}
+
 unit48() {
     e_header "T-43: GitHub CLI の apt の署名鍵"
-    local keyring got before
+    local keyring before
     setup_deployed
     keyring="$TMP/gh keyring.gpg"
-    run_doctor DOCTOR_GH_KEYRING="$keyring" -- --only platform
-    reject_out "GitHub CLI の apt" "鍵が無ければ、何も表示しない"
+    run_gh_keyring "$keyring"
+    expect_rc 0 "鍵が無い"
+    if [ -z "$OUT" ]; then ok "鍵が無ければ、何も表示しない"; else ng "鍵が無いのに表示した: $OUT"; fi
     # 自己署名に入る、発行者の指紋（形式の番号 4 と 20 バイト）の部分だけを真似る
     printf 'old\0\x16\x21\x04\x2C\x61\x06\x20\x19\x85\xB6\x0E\x6C\x7A\xC8\x73\x23\xF3\xD4\xEA\x75\x71\x60\x59\n' > "$keyring"
     before="$(cksum < "$keyring")"
-    run_doctor DOCTOR_GH_KEYRING="$keyring" -- --only platform
-    expect_rc 0 "以前の鍵しか無くても、WARN にとどめる"
-    # 診断が異常終了したときは、その理由（bash のエラーなど）が --verbose にしか出ない
-    if out_has "診断が異常終了しました"; then
-        run_doctor DOCTOR_GH_KEYRING="$keyring" -- --only platform --verbose
-        printf '%s\n' "$OUT" | e_indent 6
-    fi
-    expect_out "! GitHub CLI の apt の署名鍵が古く" "以前の鍵だけなら WARN"
-    expect_out "sudo install -m 0644" "対処のコマンドを示す"
-    printf '\0\x16\x21\x04\x7F\x38\xBB\xB5\x9D\x06\x4D\xBC\xB3\xD8\x4D\x72\x56\x12\xB3\x64\x62\x31\x33\x25\0' >> "$keyring"
-    got="$(cksum < "$keyring")"
-    run_doctor DOCTOR_GH_KEYRING="$keyring" -- --only platform
-    expect_out "✓ GitHub CLI の apt の署名鍵" "いまの鍵があれば PASS"
-    if [ "$before" != "$got" ] && [ "$(cksum < "$keyring")" = "$got" ] && [ ! -e "$T_HOME/.gnupg" ]; then
-        ok "鍵のファイルと ~/.gnupg に書かない"
+    run_gh_keyring "$keyring"
+    expect_rc 0 "以前の鍵だけ"
+    expect_out "^WARN|GitHub CLI の現在の apt の署名鍵を確認できません|$keyring|" "以前の鍵だけなら WARN"
+    expect_out "README.md の「GitHub CLI の apt の署名鍵を置き直す」" "対処の手順の場所を示す"
+    if [ "$(cksum < "$keyring")" = "$before" ]; then ok "鍵のファイルが変わらない"; else ng "鍵のファイルが変わった"; fi
+    if grep -q '^#* *GitHub CLI の apt の署名鍵を置き直す$' "$DOTPATH/README.md"; then
+        ok "README.md に、案内した見出しがある"
     else
-        ng "鍵のファイルか ~/.gnupg が変わった"
+        ng "README.md に、案内した見出しが無い"
     fi
+
+    # 本体は、環境変数で鍵のファイルを変えられない
+    run_doctor DOCTOR_GH_KEYRING="$keyring" -- --only platform --verbose
+    reject_out "$keyring" "環境変数の鍵のファイルを読まない"
+
+    printf '\0\x16\x21\x04\x7F\x38\xBB\xB5\x9D\x06\x4D\xBC\xB3\xD8\x4D\x72\x56\x12\xB3\x64\x62\x31\x33\x25\0' >> "$keyring"
+    run_gh_keyring "$keyring"
+    expect_rc 0 "いまの鍵がある"
+    expect_out "^PASS|GitHub CLI の apt の署名鍵" "いまの鍵があれば PASS"
+    if [ ! -e "$T_HOME/.gnupg" ]; then ok "~/.gnupg を作らない"; else ng "~/.gnupg を作った"; fi
     teardown
 }
 
