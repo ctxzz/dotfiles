@@ -350,7 +350,8 @@ zinit が未導入なら何もせず、新しく取得することもない。
 | ディレクトリが無い | 何もしない |
 | ディレクトリか、その中の `.git` がリンクである | 切り替えずに警告（HEAD が記録と同じでも警告する） |
 | `.git` がディレクトリではない（`git worktree`、`git init --separate-git-dir`） | 同上 |
-| `.git` の中に、`commondir` かリンクがある（`git new-workdir` など） | 同上 |
+| `.git` に `commondir` があるか、`.git` の中のどこかに、リンクが 1 つでもある（`git new-workdir` など） | 同上 |
+| `.git` の中を確かめられない（読めないディレクトリがある、`find` が失敗する） | 同上 |
 | git のリポジトリではない（リリースのバイナリだけの `junegunn---fzf` など） | 警告 |
 | HEAD が記録と同じ | 切り替えない（警告もしない） |
 | git の操作が途中である（rebase、merge、cherry-pick、revert、bisect、`git am`） | 切り替えずに警告 |
@@ -363,6 +364,10 @@ zinit が未導入なら何もせず、新しく取得することもない。
 - 途中の操作は、`git rev-parse --git-path` で求めた場所に、`rebase-merge`、`rebase-apply`、`MERGE_HEAD`、`CHERRY_PICK_HEAD`、`REVERT_HEAD`、`BISECT_LOG`、`sequencer` があるかで調べる。rebase の `edit` で止まっているときなどは、変更が無く、HEAD が取得元にあることもある。
 - `git checkout` は、既定では、無視対象（`.gitignore`）のファイルを黙って上書きする。利用者がその名前で保存した内容を失わないよう、`--no-overwrite-ignore` を付ける。
 - zinit は、プラグインのディレクトリと `.git` を、実際のディレクトリとして作る。`.git` がリンクや、場所を書いたファイル（`gitdir: ...`）なら、利用者が自分で管理している可能性がある。切り替えると、その先のリポジトリや worktree の HEAD と index が変わる。`.git` の中のリンクと `commondir` でも、index や参照が別のリポジトリに書かれることを確かめた。そのため、git を 1 度も実行する前に調べる。
+- `.git` の中は、下の階層まで、リンクをたどらずに調べる（`find <場所>/.git -type l`）。`.git/refs/remotes` がリンクなら、`git fetch` が別のリポジトリの参照を書き換え、そのオブジェクトが無いので、リポジトリを壊す。`.git/logs/HEAD` がリンクなら、別のリポジトリの reflog に書かれる。
+- 切り替えるのは、`.git` の中の全体を調べ切れて、リンクが 1 つも無い場合だけである。git は、名前を知っているファイルを使うので、ディレクトリの一覧を読めなくても動く。「確かめられない」を「問題なし」として扱わない。
+- 個別の hook をリンクで置いている場合（`.git/hooks/pre-commit` がリンク）も、見送る。hook は切り替えで書き換わらないが、利用者が手を加えた跡なので、例外を作らない。
+- 本物の zinit が取得した 7 件と、通常の clone、浅い clone、`git clone --shared`、サブモジュールを持つものには、リンクが無く、見送らないことを確かめた。
 - Ctrl-C で `git checkout` が途中で止まると、ファイルに変更がある状態になり、次の実行で切り替えられない。そのため、別のプロセスグループで実行し、終わるまで待つ。
 - コミット済みの変更も手を加えた跡なので、切り替えない。detached HEAD の上のコミットは、切り替えると、どの枝からも見えなくなる。
 - 利用者の git の設定（`~/.gitconfig` など）と `GIT_*` の環境変数は使わない。`GIT_DIR` があると別のリポジトリを変えてしまい、`core.hooksPath` があると利用者の hook が動くためである。証明書の指定（`GIT_SSL_CAINFO` と `GIT_SSL_CAPATH`）だけは残す。`~/.gitconfig` の `http.proxy` も使わないので、プロキシが要る環境では、環境変数（`https_proxy`）で指定する。
@@ -449,12 +454,14 @@ Dependabot は、この形式のファイルに対応していない。そのた
 - `GIT_CONFIG_GLOBAL` は Git 2.32 からである。それより古い Git では、`make init` などが利用者の `~/.gitconfig` を読む。`-c` で打ち消しているのは、`core.hooksPath`、`core.fsmonitor`、`submodule.recurse` だけなので、`url.<base>.insteadOf` による取得元の置き換えなどは残る。
 - 対話シェルの取得は、もとから利用者の git の設定を使う。環境変数の無効化も、初回の起動の間だけである。あとで `GIT_DIR` などがある状態で `zinit update` を実行した場合は、防げない。
 - `git checkout` が、強制終了（`kill -9`、電源の断）で途中で止まると、ファイルに変更がある状態になる。`make init` は、利用者の変更と区別できないので、警告して残す。README の手順で直す。
+- `.git` の中のハードリンクは、調べていない。`.git/logs/` の中のファイルや `.git/FETCH_HEAD` が、別のリポジトリのものと同じ実体なら、git がそのまま書き足すので、別のリポジトリのものも変わることを確かめた。`HEAD`、index、`config`、`packed-refs`、個別の参照は、git が新しいファイルに置き換えるので、変わらなかった。`git clone --local` が `objects` をハードリンクにするので、リンク数だけで一律に見送ることはできない。
+- `.git/config` の設定は、調べていない。`core.hooksPath` と `core.worktree` は、`include.path` で読み込んだものも含めて、コマンドの引数で打ち消すので、外は変わらなかった。しかし、`filter.<名前>.smudge` や `remote.origin.uploadpack` のように、コマンドを指定するものは実行される。そのコマンドが外を変えるものなら、外が変わる。これらは、利用者が自分で書いた場合にだけ入る。取得元の内容からは入らない。
 - `git checkout` が終わるのを待つ処理に、時間の制限は無い。ファイルシステムの応答が止まるなどして `git checkout` が終わらない場合は、`make init` も終わらない。途中で止めると、上と同じ状態になるため、制限を設けていない。
 - 利用者が手で取り出し直すなどして、記録と違う版になっても、対話シェルは何も示さない。`make doctor` が警告し、`make init` で記録に戻る。なお、先頭より古いコミットに固定した本体で `zinit self-update` を実行しても、「Already up to date.」と表示され、コミットは動かなかった。
 
 ### 9.10 テスト
 
-`etc/test/zinit_test.sh`（ZL-01 〜 ZL-25）は、手元に作った git のリポジトリを取得元にする。
+`etc/test/zinit_test.sh`（ZL-01 〜 ZL-26）は、手元に作った git のリポジトリを取得元にする。
 ネットワークに出るのは、ZL-16 の後半だけである。固定した本物の zinit を取得し、手元の取得元からプラグインを取得させる。`SKIP_NETWORK_TESTS=1`（CI を含む）では、この部分だけをスキップする。
 取得元は、テストの `PATH` の先頭に置いた `git` が URL を置き換えて差し替える。本体の設定に、取得元を変える経路は無い。
 対話シェルのほかのテストは、本物の zinit ではなく、`ice` と `light` の動作だけを写した代わりを使う。

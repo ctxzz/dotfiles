@@ -125,19 +125,24 @@ in_progress() {
 
 # foreign_git DIR: DIR の git が、DIR の外の管理ディレクトリを使うなら、その理由を出力する。
 # zinit は、DIR と .git を実際のディレクトリとして作る。違えば、利用者が自分で管理している可能性がある。
-# そのまま切り替えると、別のリポジトリや worktree の HEAD や index を変えてしまう。git は実行しない
+# そのまま切り替えると、別のリポジトリや worktree の HEAD や index、参照、reflog を変えてしまう。
+# .git の中の全体を調べ切れて、リンクが 1 つも無い場合だけ、何も出力しない。git は実行しない
 foreign_git() {
-    local path
+    local links
     if [ -L "$1" ]; then echo "ディレクトリがリンク"; return 0; fi
     if [ -L "$1/.git" ]; then echo ".git がリンク"; return 0; fi
     [ -e "$1/.git" ] || return 0   # リポジトリではない。zinit_head が見つける
     # git worktree と git init --separate-git-dir は、.git を、場所を書いたファイルにする
     if [ ! -d "$1/.git" ]; then echo ".git がディレクトリではない"; return 0; fi
-    # commondir と、.git の中のリンク（git new-workdir が作る）も、別のリポジトリを指す
+    # commondir と、.git の中のリンク（git new-workdir が作る）も、別のリポジトリを指す。
+    # git は名前を知っているファイルを使うので、一覧を読めなくても動く。調べ切れなければ見送る
     if [ -e "$1/.git/commondir" ]; then echo ".git の中の commondir が別の場所を指す"; return 0; fi
-    for path in "$1/.git"/*; do
-        if [ -L "$path" ]; then echo ".git の中の ${path##*/} がリンク"; return 0; fi
-    done
+    if ! links="$(find "$1/.git" -type l -print 2>/dev/null)"; then echo ".git の中を確かめられない"; return 0; fi
+    [ -n "$links" ] || return 0
+    # find の順は決まっていないので、並べ替えて、最初の 1 件を示す
+    links="$(printf '%s\n' "$links" | LC_ALL=C sort)" || :
+    links="${links#"$1/.git/"}"
+    echo ".git の中の ${links%%$'\n'*} がリンク"
 }
 
 # switch_repo REPO DIR COMMIT: 手を加えた跡が無ければ、DIR を COMMIT に切り替える。

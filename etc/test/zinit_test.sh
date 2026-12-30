@@ -40,7 +40,8 @@ PLUGINS="$(zinit_plugins "$DOTPATH/.zsh/60_zinit.zsh")"
 # 名前に空白を含め、パスが分割されないことも、すべての検査で確かめる
 TMP="$(mktemp -d "${TMPDIR:-/tmp}/zinit test.XXXXXX")"
 TMP="$(unset CDPATH; cd "$TMP" && pwd -P)"
-trap 'rm -rf "${TMP:?}"' EXIT
+# 権限を外したまま止まっても、消せるように戻す（chmod -R は、中のリンクをたどらない）
+trap 'chmod -R u+rwx "$TMP" 2>/dev/null; rm -rf "${TMP:?}"' EXIT
 RC=0
 OUT=""
 
@@ -823,9 +824,8 @@ state_of() {
 
 # foreign_case KIND: プラグインの git の管理ディレクトリを、$1 の形で、別のリポジトリに向ける
 foreign_case() {
-    local p="zsh-users/zsh-autosuggestions" kind="$1" out="$TMP/foreign dir" dir links before reason item name
+    local p="zsh-users/zsh-autosuggestions" kind="$1" out="$TMP/foreign dir" dir reason item
     dir="$(dir_of "$p")"
-    links="$TMP/home/.local/share/zinit/completions"
     rm -rf "${out:?}"
     mkdir "$out"
     place "$p" v1 v2
@@ -855,16 +855,77 @@ foreign_case() {
             echo "$out/repo/.git" > "$dir/.git/commondir" ;;
     esac
     check "${kind}: 対照: git は、別の場所の HEAD を読む" is_equal "$(head_of "$p")" "$(commit "$p" v1)"
+    # 記録のコミットが手元に無くても、取得に進まない
+    [ "$kind" != commondir ] || set_lock "$p" "$NONE"
+    refuse_case "$kind" "$p" "$reason"
+}
+
+# late REPO: 取得元に新しい枝を作り、記録をそのコミットにする。取得済みのものは、fetch が要る
+late() {
+    local dir
+    dir="$(origin "$1")"
+    g -C "$dir" checkout -q -B late v2
+    g -C "$dir" commit -q --allow-empty -m late
+    g -C "$dir" checkout -q main
+    set_lock "$1" "$(commit "$1" late)"
+}
+
+# inner_case KIND [REPO]: 取得済みの REPO の .git の中を、KIND の状態にする
+inner_case() {
+    local kind="$1" p="${2:-zsh-users/zsh-autosuggestions}" out="$TMP/foreign dir" git reason="" mode="" locked=""
+    git="$(dir_of "$p")/.git"
+    rm -rf "${out:?}"
+    mkdir "$out"
+    place "$p" v1 v2
+    g clone -q "$(origin "$p")" "$out/repo"
+    g -C "$out/repo" checkout -q --detach v1
+    case "$kind" in
+        refs/remotes)
+            late "$p"
+            check "${kind}: 対照: 記録のコミットは、手元に無い" is_equal \
+                "$(g --git-dir="$git" cat-file -e "$(commit "$p" late)" 2>/dev/null || echo none)" none
+            mv "$git/refs/remotes" "$out/original"
+            ln -s "$out/repo/.git/refs/remotes" "$git/refs/remotes" ;;
+        logs/HEAD)
+            mv "$git/logs/HEAD" "$out/original"
+            ln -s "$out/repo/.git/logs/HEAD" "$git/logs/HEAD" ;;
+        hooks/*)
+            mkdir -p "$git/${kind%/*}"
+            echo mine > "$out/hook"
+            ln -s "$out/hook" "$git/$kind" ;;
+        一覧を読めない.git)
+            mv "$git/logs" "$out/original"
+            ln -s "$out/repo/.git/logs" "$git/logs"
+            mode=300 locked="$git" ;;
+        読めないrefs) mode=000 locked="$git/refs" ;;
+        読めないhooks) mkdir -p "$git/hooks"; mode=000 locked="$git/hooks" ;;
+        findが失敗する) printf '#!/bin/sh\nexit 1\n' > "$TMP/bin/find" ;;
+        findが無い) printf '#!/bin/sh\nexit 127\n' > "$TMP/bin/find" ;;
+    esac
+    case "$kind" in
+        */*) reason=".git の中の $kind がリンク" ;;
+        *) reason=".git の中を確かめられない" ;;
+    esac
+    [ ! -e "$TMP/bin/find" ] || chmod +x "$TMP/bin/find"
+    refuse_case "$kind" "$p" "$reason" "$mode" "$locked"
+    rm -f "$TMP/bin/find"
+}
+
+# refuse_case KIND REPO REASON [MODE LOCKED]: 切り替えを見送り、$TMP/foreign dir も REPO も変えない。
+# MODE があれば、スクリプトを実行する間だけ、LOCKED の権限を MODE にする
+refuse_case() {
+    local kind="$1" p="$2" reason="$3" mode="${4:-}" locked="${5:-}" out="$TMP/foreign dir" dir links before name
+    dir="$(dir_of "$p")"
+    links="$TMP/home/.local/share/zinit/completions"
     echo compiled > "$dir/main.zsh.zwc"
     mkdir "$links"
     ln -s "$dir/src/_none" "$links/_none"
-    # 記録のコミットが手元に無くても、取得に進まない
-    [ "$kind" != commondir ] || set_lock "$p" "$NONE"
     before="$(state_of "$out"; state_of "$dir")"
     for name in 記録と違う 記録と同じ; do
         [ "$name" = 記録と違う ] || set_lock "$p" "$(commit "$p" v1)"
-        : > "$TMP/git.log"
+        [ -z "$mode" ] || chmod "$mode" "$locked"
         run_script zinit_sync.sh
+        [ -z "$mode" ] || chmod 755 "$locked"
         check "${kind}（${name}）: 終了コードが 0 で、外もプラグインも変わらない" \
             is_equal "$RC $(state_of "$out"; state_of "$dir")" "0 $before"
         check "${kind}（${name}）: 理由と、対処の場所を示す" \
@@ -878,6 +939,17 @@ foreign_checks() {
     local p="zsh-users/zsh-autosuggestions" q="sindresorhus/pure" out="$TMP/links dir" kind state dir links from
     e_header "ZL-23: 別のリポジトリを使うプラグインを、切り替えない"
     for kind in 別のリポジトリ 写した相対の指定 写したworktree separate-git-dir new-workdir commondir; do foreign_case "$kind"; done
+    for kind in refs/remotes logs/HEAD hooks/pre-commit "hooks/a b/c/pre-commit" findが失敗する findが無い; do inner_case "$kind"; done
+    inner_case logs/HEAD "$ZINIT_REPO"
+    mkdir "$TMP/locked"
+    chmod 300 "$TMP/locked"
+    for kind in 一覧を読めない.git 読めないrefs 読めないhooks; do
+        if ls "$TMP/locked" > /dev/null 2>&1; then
+            test_skip "ZL-23 $kind" "権限を外しても読める（root など）ため確認できない"
+        else
+            inner_case "$kind"
+        fi
+    done
 
     e_header "ZL-24: 補完のディレクトリがリンクなら、片付けない"
     dir="$(dir_of "$p")"
@@ -924,6 +996,46 @@ foreign_checks() {
             is_equal "$RC $(ls "$links") $(grep -c "$p: " <<< "$OUT")" "0 _none 1"
     done
 }
+
+# accept_checks: 切り替えてよい形のリポジトリを、誤って見送らない
+accept_checks() {
+    local p="zsh-users/zsh-autosuggestions" dir from kind lib="$TMP/library"
+    e_header "ZL-26: リンクの無い .git は、形が違っても切り替える"
+    dir="$(dir_of "$p")"
+    from="$(origin "$p")"
+    g init -q "$lib"
+    echo lib > "$lib/file"
+    g -C "$lib" add -A
+    g -C "$lib" commit -qm lib
+    variant "$p" module1 v1 'g -c protocol.file.allow=always submodule --quiet add "$lib" module' 2> /dev/null
+    variant "$p" module2 module1 'echo 2 > src/two' 2> /dev/null
+    for kind in 通常 浅い 共有 サブモジュール; do
+        place "$p" v1 v2
+        mv "$dir" "$TMP/home/original"
+        case "$kind" in
+            通常) g clone -q "$from" "$dir"; g -C "$dir" checkout -q --detach v1; late "$p" ;;
+            浅い) g clone -q --depth 1 --no-single-branch "file://$from" "$dir"; late "$p" ;;
+            共有) g clone -q --shared "$from" "$dir"; g -C "$dir" checkout -q --detach v1 ;;
+            サブモジュール)
+                g clone -q "$from" "$dir"
+                g -C "$dir" checkout -q --detach module1
+                g -C "$dir" -c protocol.file.allow=always submodule --quiet update --init
+                set_lock "$p" "$(commit "$p" module2)" ;;
+        esac
+        case "$kind" in
+            通常) check "${kind}: 対照: リンクが無い" is_equal "$(find "$dir/.git" -type l)" "" ;;
+            浅い) check "${kind}: 対照: 浅い" [ -f "$dir/.git/shallow" ] ;;
+            共有) check "${kind}: 対照: alternates がある" [ -s "$dir/.git/objects/info/alternates" ] ;;
+            サブモジュール) check "${kind}: 対照: modules があり、中身も取り出してある" [ -d "$dir/.git/modules/module" -a -f "$dir/module/file" ] ;;
+        esac
+        check "${kind}: 対照: 記録と違う" [ "$(head_of "$p")" != "$(lock_of "$p")" ]
+        run_script zinit_sync.sh
+        check "${kind}: 切り替わり、警告しない" is_equal "$RC $(head_of "$p") $(grep -c 警告 <<< "$OUT")" "0 $(lock_of "$p") 0"
+    done
+}
+# lock_of REPO: 記録のコミット
+lock_of() { zinit_lock_rows "$LOCK" | sed -n "s|^$1 ||p"; }
+
 # place_state STATE REPO DIR: 切り替えを見送る状態にする
 place_state() {
     case "$1" in
@@ -1018,7 +1130,7 @@ wide_checks() {
 lock_checks
 init_checks
 wide_checks
-if test_require git "ZL-03 〜 ZL-14、ZL-16 〜 ZL-25"; then
+if test_require git "ZL-03 〜 ZL-14、ZL-16 〜 ZL-26"; then
     prepare
     sync_checks
     bump_checks
@@ -1026,6 +1138,7 @@ if test_require git "ZL-03 〜 ZL-14、ZL-16 〜 ZL-25"; then
     env_checks
     safe_checks
     foreign_checks
+    accept_checks
     lack_checks
 fi
 
