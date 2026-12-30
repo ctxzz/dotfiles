@@ -374,6 +374,28 @@ BODY
     check "調べる行がある" [ "$found" -gt 0 ]
 }
 
+# listed_times: 集計の「時間のかかったファイル」に並ぶ名前を、順に空白で区切って出力する
+listed_times() {
+    printf '%s\n' "$SUMMARY" | sed -n '/時間のかかったファイル/,$s/^    - \([a-z]*_test\.sh\): [0-9][0-9]* 秒$/\1/p' | tr '\n' ' '
+}
+
+unit14() {
+    e_header "N-17: ファイルごとの所要時間"
+    local name
+    setup_dirs
+    for name in a b c d f; do put_pass "${name}_test.sh"; done
+    # ほかより確実に長くなるように、2 秒待つ
+    echo "sleep 2" | put e_test.sh
+    printf '%s\n' 'sleep 4' 'exit 1' | put g_test.sh
+    run_runner
+    check "成功したファイルの結果の行に、秒数が出る" [ "$(printf '%s\n' "$OUT" | grep -c '_test\.sh: 失敗なし（[0-9][0-9]* 秒）')" -eq 6 ]
+    check "失敗したファイルの結果の行に、秒数が出る" \
+        [ "$(printf '%s\n' "$OUT" | grep -c 'g_test\.sh: テストが失敗しました（[1-9][0-9]* 秒）')" -eq 1 ]
+    name="$(listed_times)"
+    check "集計に 5 件だけ出る" [ "$(printf '%s' "$name" | wc -w)" -eq 5 ]
+    check "長い順に並び、失敗したファイルも入る" [ "${name#g_test.sh e_test.sh }" != "$name" ]
+}
+
 # テストの実行
 main() {
     unit1
@@ -389,6 +411,7 @@ main() {
     unit11
     unit12
     unit13
+    unit14
 
     if [ "$ERR" -eq 0 ]; then
         e_success "すべてのランナーのテストが成功しました"

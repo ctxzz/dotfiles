@@ -82,11 +82,18 @@ verify_begin() {
     fi
 }
 
+# verify_end: 作業用のディレクトリを片付ける。常に 0 を返し、検証の結果も変えない。
+# 残るのは、公開鍵だけの鍵束と、取得したファイルで、秘密は無い。そのため、消せなくても、警告にとどめる
 verify_end() {
-    if [ -n "$VERIFY_WORK" ]; then rm -rf "$VERIFY_WORK"; fi
-    if [ -n "$VERIFY_HOME" ]; then rm -rf "$VERIFY_HOME"; fi
+    local dir
+    for dir in "$VERIFY_WORK" "$VERIFY_HOME"; do
+        if [ -n "$dir" ] && ! rm -rf "$dir" 2>/dev/null; then
+            e_warning "検証に使った一時ディレクトリを消せませんでした: $dir" || :
+        fi
+    done
     VERIFY_WORK=""
     VERIFY_HOME=""
+    return 0
 }
 
 # read_fingerprints KEYFILE: KEY_FINGERPRINTS に、KEYFILE の主鍵の指紋を入れる（鍵束には取り込まない）。

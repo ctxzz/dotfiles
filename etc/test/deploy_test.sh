@@ -1044,7 +1044,7 @@ deployed_except() {
     local kind src dst bad=0
     while IFS=$'\t' read -r kind src dst; do
         [ "$dst" != "$FHOME/$1" ] || continue
-        links_to "$dst" "$src" || { echo "張られていない（$kind）: $dst"; bad=1; }
+        links_to "$dst" "$src" || { echo "張られていない（${kind}）: $dst"; bad=1; }
     done < <(run_make "$FIXTURE" "$FHOME" list-links)
     return "$bad"
 }
@@ -1056,7 +1056,7 @@ cleaned_except() {
         if [ "$dst" = "$FHOME/$1" ]; then
             links_to "$dst" "$src" || { echo "残っていない: $dst"; bad=1; }
         else
-            is_absent "$dst" || { echo "消えていない（$kind）: $dst"; bad=1; }
+            is_absent "$dst" || { echo "消えていない（${kind}）: $dst"; bad=1; }
         fi
     done < <(run_make "$FIXTURE" "$FHOME" list-links)
     return "$bad"

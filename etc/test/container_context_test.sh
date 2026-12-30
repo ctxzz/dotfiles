@@ -417,7 +417,7 @@ cc10() {
         new_tmp_dir
         RC=0
         OUT="$(list_and_check "$REPO" "$NEW_DIR" 2>&1)" || RC=$?
-        check "リンク元の確認が失敗する（$target）" [ "$RC" -ne 0 ]
+        check "リンク元の確認が失敗する（${target}）" [ "$RC" -ne 0 ]
         check "実体が外にあると伝える" contains "$OUT" "リンク元の実体が外にある: .zshrc"
         g add -A; g commit -q -m 'outside link'
         rejected .zshrc
@@ -549,7 +549,7 @@ cc14() {
 
     local target
     for target in "$outside/Containerfile" etc/Containerfile.real; do
-        e_header "CC-14: Containerfile がリンクならビルドしない（$target）"
+        e_header "CC-14: Containerfile がリンクならビルドしない（${target}）"
         new_repo
         echo 'FROM scratch' > "$REPO/etc/Containerfile.real"
         rm "$REPO/Containerfile"; ln -s "$target" "$REPO/Containerfile"
@@ -732,7 +732,7 @@ rc02() {
     check "対象に含まれないと伝える" contains "$OUT" "含まれません"
     local name
     for name in plain.txt renamed removed memo secret notes; do
-        check "名前と中身が出ない（$name）" not contains "$OUT" "$name"
+        check "名前と中身が出ない（${name}）" not contains "$OUT" "$name"
     done
     check "追跡していないファイルがビルドの対象に無い" not grep -qF memo "$LOG.tree"
 }

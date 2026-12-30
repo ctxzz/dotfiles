@@ -31,15 +31,17 @@
 
    ```bash
    FPR=24853EC9F655CE80B48E6C3A8B81C9D17413A06D
-   tmp="$(mktemp -d /tmp/key.XXXXXXXX)"
-   curl -fsSL -o "$tmp/new.asc" "https://keys.openpgp.org/vks/v1/by-fingerprint/$FPR"
+   tmp="$(mktemp -d /tmp/key.XXXXXXXX)" &&
+     curl -fsSL -o "$tmp/new.asc" "https://keys.openpgp.org/vks/v1/by-fingerprint/$FPR"
    ```
+
+   ここで失敗したら、先に進まず、6 で片付けてからやり直す。一時ディレクトリを作れなかった場合は、このあとのコマンドも、`tmp` が空だと表示して何もしない。
 
 4. いまの鍵と新しい鍵の内容を表示する。`--homedir` は、`~/.gnupg` を使わないための指定である。
 
    ```bash
-   gpg --homedir "$tmp" --show-keys --with-subkey-fingerprint etc/init/linux/keys/mise-release.asc
-   gpg --homedir "$tmp" --show-keys --with-subkey-fingerprint "$tmp/new.asc"
+   gpg --homedir "${tmp:?}" --show-keys --with-subkey-fingerprint etc/init/linux/keys/mise-release.asc
+   gpg --homedir "${tmp:?}" --show-keys --with-subkey-fingerprint "$tmp/new.asc"
    ```
 
    新しい鍵について、次のすべてを確かめる。1 つでも満たさなければ、5 に進まず、6 で片付ける。
@@ -50,14 +52,22 @@
 5. 確かめられた場合だけ、正式な場所に置く。
 
    ```bash
-   cp "$tmp/new.asc" etc/init/linux/keys/mise-release.asc
+   cp "${tmp:?}/new.asc" etc/init/linux/keys/mise-release.asc
    ```
 
 6. 一時ディレクトリを片付ける。
 
    ```bash
-   rm -rf "$tmp"
+   rm -rf "${tmp:?}"
    ```
 
 7. 鍵が替わった場合は、`etc/init/linux/20_mise.sh` の `MISE_KEY_FINGERPRINT` も変える。
-8. この文書の表を更新し、`make test` を実行する。`verify_source_test.sh` が、鍵のファイルと指紋の一致を確かめる。
+8. この文書を更新する。鍵が替わった場合は、指紋が書かれている次のファイルを、すべて直す。
+
+   | ファイル | 直すところ |
+   |---|---|
+   | `etc/init/linux/20_mise.sh` | `MISE_KEY_FINGERPRINT`（7 で変えたもの） |
+   | `etc/init/linux/keys/README.md` | この文書の表と、手順 3 の `FPR` |
+   | `etc/test/init_helpers.sh` | `stub_gpg` の `gpg_mise_fprs` |
+
+   最後に `make test` を実行する。`verify_source_test.sh` が、鍵のファイルと指紋の一致と、この一覧が実際と同じであることを確かめる。

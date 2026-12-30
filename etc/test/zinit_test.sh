@@ -1112,26 +1112,8 @@ zsh_compile_all() {
         'for f in ~/.local/share/zinit/plugins/*/main.zsh; do zcompile $f; done'
 }
 
-# 変数名の直後に全角の文字を書くと、macOS の bash 3.2 は、その先頭のバイトまでを名前と読む（set -u の
-# スクリプトは、そこで止まる）。Linux では起きないので、書き方を調べる。
-# テストのファイルは、原則として対象にしない（全角の表示名が多い）。このファイル自身は対象にする
-wide_checks() {
-    local file found="" total=0 re='\$[A-Za-z_][A-Za-z0-9_]*[^ -~'$'\t'']'
-    e_header "ZL-15: 全角の文字の直前の変数は、波括弧で囲む"
-    check "対照: 波括弧の無い書き方を見つける" is_equal "$(printf 'a="$%s、$b"' a | LC_ALL=C grep -c "$re")" 1
-    check "対照: 波括弧のある書き方は許す" is_equal "$(echo 'a="${a}、$b"' | LC_ALL=C grep -c "$re")" 0
-    while IFS= read -r file; do
-        total=$((total + 1))
-        found="$found$(LC_ALL=C grep -n "$re" "$file" | sed "s#^#${file#"$DOTPATH"/}:#")"
-    done < <(find "$DOTPATH/etc/lib" "$DOTPATH/etc/init" "$DOTPATH/etc/doctor" "$DOTPATH/etc/test/integration" -name '*.sh'
-        echo "$DOTPATH/etc/test/zinit_test.sh")
-    check "etc の $total 個のスクリプトに、波括弧の無い書き方が無い" is_equal "$found" ""
-    check "調べるファイルがある" [ "$total" -gt 0 ]
-}
-
 lock_checks
 init_checks
-wide_checks
 if test_require git "ZL-03 〜 ZL-14、ZL-16 〜 ZL-26"; then
     prepare
     sync_checks

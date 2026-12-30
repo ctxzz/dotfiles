@@ -315,7 +315,7 @@ unit13() {
         if [ "$rc" -eq 1 ] && contains "$msg" "$want"; then
             e_success "$case: 理由を出して 1 を返す"
         else
-            e_failure "$case: 期待 1（${want}）/ 実際 $rc（${msg}）"
+            e_failure "$case: 期待 1（${want}）/ 実際 ${rc}（${msg}）"
             ERR=1
         fi
         teardown
