@@ -703,6 +703,7 @@ OSX-05 と OSX-06 で内容の不一致を WARN にする点は、`00-roadmap.md
 | LNX-01 | `apt-get` `dnf` `pacman` のいずれかが存在する。DETAIL に検出したものを表示 | WARN | 「`make init` は apt、dnf、pacman のいずれかを必要とします」 |
 | LNX-02 | WSL である（`/proc/version` に `microsoft` を含む） | V | なし |
 | LNX-03 | `~/.local/bin` が存在する場合、`PATH` に含まれる | WARN | 「新しいシェルを開くか、`.zshenv` のリンクを確認してください」 |
+| LNX-04 | `/usr/share/keyrings/githubcli-archive-keyring.gpg` が存在する場合、いまの署名鍵の指紋を含む。gpg は鍵束の置き場所に書き込むため使わず、`grep` で指紋の 20 バイトを探す。ファイルがバイナリの形式であることを前提にした目安なので、見つからなくても、鍵が古いとは断定しない（`05b-sources.md` 5.1 節） | WARN | README の「GitHub CLI の apt の署名鍵を置き直す」 |
 
 **Windows（Git Bash）**
 
@@ -729,7 +730,7 @@ OSX-05 と OSX-06 で内容の不一致を WARN にする点は、`00-roadmap.md
 | mise | 全項目 | 全項目（`linux-tools.toml` を含む） | MIS-01 のみ | 全項目 |
 | nvim | 全項目 | 全項目 | 全項目 | 全項目 |
 | claude | 全項目 | 全項目 | 全項目 | 全項目 |
-| platform | OSX-01 から OSX-07 | LNX-01 から LNX-03 | WIN-01、WIN-02 | SKIP |
+| platform | OSX-01 から OSX-07 | LNX-01 から LNX-04 | WIN-01、WIN-02 | SKIP |
 
 Intel Mac と Apple Silicon の違いは OSX-02 だけで扱う。
 ディストリビューションの違いは LNX-01 と対処方法の文言だけで扱う。
@@ -824,6 +825,7 @@ Intel Mac と Apple Silicon の違いは OSX-02 だけで扱う。
 | T-40 | 使い捨てのリポジトリで T-04、T-15、T-34 を実行し、リンクの削除だけを失敗させる（`rm` が失敗する、`rm` は成功を返すがリンクが残る） | 失敗として記録し、リンク先であるリポジトリのファイルに書き込まない |
 | T-41 | 使い捨てのリポジトリで T-06 を実行し、`git status` を実行前か実行後に失敗させる | 失敗として記録し、「変化しない」という成功を表示しない |
 | T-42 | zinit の `junegunn/fzf` のディレクトリが無い、`PATH` に別の `fzf-tmux` がある、リポジトリの写しがある、`bin/fzf-tmux` に実行権限が無い、`bin/fzf-tmux` がディレクトリである、バイナリだけがある、バイナリだけがあり `PATH` に別の `fzf-tmux` がある（ZSH-08） | 順に SKIP、PASS、PASS、WARN、WARN、WARN、WARN。WARN は場所と対処を示し、終了コードは 0。ディレクトリを消さない |
+| T-43 | GitHub CLI の apt の署名鍵のファイルが無い、以前の鍵だけ、いまの鍵もある（LNX-04） | 診断の関数に鍵のファイルを渡して確かめる。順に、表示なし、WARN と README の手順の案内、PASS。鍵のファイルと `~/.gnupg` に書かない。本体は、環境変数で鍵のファイルの場所を変えられない |
 
 T-09、T-10、T-23、T-27、T-28、T-37 以外のテストは、実行環境の OS で結果が変わらないよう、スタブの `uname` で OS を Linux に固定する。
 T-23 は、CI の macos-latest で bash 3.2 による実行を保証するためのものである。

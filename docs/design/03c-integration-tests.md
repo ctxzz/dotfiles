@@ -44,7 +44,7 @@ CI（`.github/workflows/test.yml`）は、この仕組みを使っていない�
 | スクリプト | 行うこと | 外部への接続 |
 |---|---|---|
 | `10_install.sh` | 不足しているパッケージだけを `sudo` で導入する。不足が無ければ `sudo` も一覧の更新も実行しない。GitHub CLI のために、`/usr/share/keyrings/githubcli-archive-keyring.gpg` と `/etc/apt/sources.list.d/github-cli.list` を置く | パッケージのリポジトリ、cli.github.com |
-| `20_mise.sh` | mise が無ければ `https://mise.run` のインストーラを実行する。設定 2 つを `~/.config/mise/conf.d/` にリンクし、`mise install` を実行する。`ni` が無ければ `npm install -g` で入れる | mise.run、GitHub のリリース、npm |
+| `20_mise.sh` | mise が無ければ、`https://mise.jdx.dev/install.sh.sig` を取得し、署名を検証してから実行する。設定 2 つを `~/.config/mise/conf.d/` にリンクし、`mise install` を実行する。`ni` が無ければ `npm install -g` で入れる | mise.jdx.dev、GitHub のリリース、npm |
 | `30_zsh.sh` | zsh があることを確かめるだけ | なし |
 | `40_settings.sh` | `gsettings` があれば GNOME の設定を変える。`~/ws/local/sandbox` と `~/ws/local/work` を作る | なし |
 
@@ -487,7 +487,7 @@ lazy.nvim は、プラグインの設定の関数で起きたエラーを受け�
 ### 3.9 ネットワーク、トークン、Podman の引数
 
 統合テストは、ネットワークに接続する。
-接続先は、パッケージのリポジトリ、cli.github.com、mise.run、GitHub、npm である。
+接続先は、パッケージのリポジトリ、cli.github.com、mise.jdx.dev、GitHub、npm である。
 
 **CI の `GITHUB_TOKEN` は、コンテナに渡さない（利用者の決定 2）。**
 個人のアクセストークンも使わない。
