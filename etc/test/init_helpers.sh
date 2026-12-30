@@ -239,8 +239,10 @@ case "$url" in
     https://mise.jdx.dev/install.sh.sig)
         {
             printf 'record_to=%q\nmise_stub=%q\n' "$SB_LOG" "${SB_STATE%/state}/installer/mise"
-            echo 'printf "mise-installer MISE_VERSION=%s\t-\t%s\t%s\n" "${MISE_VERSION:-}" "$0" "$PATH" >> "$record_to"'
-            echo 'mkdir -p "$HOME/.local/bin" && cp "$mise_stub" "$HOME/.local/bin/mise"'
+            echo 'given="$(awk "BEGIN { for (k in ENVIRON) if (k ~ /^MISE_/) printf \"%s=%s \", k, ENVIRON[k] }")"'
+            echo 'printf "mise-installer %s\t-\t%s\t%s\n" "$given" "$0" "$PATH" >> "$record_to"'
+            echo 'to="${MISE_INSTALL_PATH:-$HOME/.local/bin/mise}"'
+            echo 'mkdir -p "${to%/*}" && cp "$mise_stub" "$to"'
         } > "$out"
         ;;
     https://cli.github.com/packages/*) echo "stub-key" > "$out" ;;
@@ -253,6 +255,7 @@ STUB
 # 出力の形と終了コードは、実物に合わせる（本物の gpg での確認は verify_source_test.sh）。
 #   状態 gpg_mise_fprs、gpg_gh_fprs  mise と GitHub CLI の鍵のファイルにある主鍵の指紋（空白で区切る）
 #   状態 gpg_verify                  検証の結果。good（既定）、expired、unsigned、other
+#   状態 gpg_interrupt               鍵を取り込む間に、呼び出し元のスクリプトを止める
 # 実物と同じく、検証に失敗する場合も、中身を --output の場所に書く
 stub_gpg() {
     set_state gpg_mise_fprs "24853EC9F655CE80B48E6C3A8B81C9D17413A06D"
@@ -282,7 +285,7 @@ case "$mode" in
             echo "fpr:::::::::$fpr:"
         done
         ;;
-    --import) ;;
+    --import) if has_state gpg_interrupt; then kill -TERM "$PPID"; fi ;;
     --decrypt)
         printf '%s\n' "$(< "$file")" > "$out"
         signer="$(< "$SB_STATE/gpg_mise_fprs")"

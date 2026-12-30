@@ -30,9 +30,24 @@ MISE_KEY_DOC="etc/init/linux/keys/README.md"
 
 mise_tmp=""
 cleanup_mise_tmp() {
+    verify_end
     if [ -n "$mise_tmp" ]; then rm -rf "$mise_tmp"; fi
 }
 trap cleanup_mise_tmp EXIT
+
+# run_mise_installer FILE: インストーラを、決めた環境変数だけを渡して実行する。
+# インストーラは、版、待機の長さ、導入先、OS、取得元などを MISE_ で始まる環境変数で変えられる。普段の
+# シェルの設定に左右されないよう、すべて消してから、必要なものだけを設定する。サブシェルの中なので、
+# このあとの mise には影響しない。
+#   MISE_SELF_UPDATE_MINIMUM_RELEASE_AGE  公開から 24 時間たった版を選ぶ（版は固定しない）
+#   MISE_INSTALL_PATH                     dotfiles が PATH に入れる場所に導入する
+run_mise_installer() (
+    # shellcheck disable=SC2086
+    unset ${!MISE_@}
+    export MISE_SELF_UPDATE_MINIMUM_RELEASE_AGE=24h
+    export MISE_INSTALL_PATH="$HOME/.local/bin/mise"
+    exec sh "$1" < /dev/null
+)
 
 # install_mise: 公式のインストーラを、署名を検証してから実行する（docs/design/05b-sources.md 3 章）。
 # 検証できなければ、何も実行せずに失敗する。検証なしの方法（curl https://mise.run | sh）には切り替えない
@@ -46,7 +61,7 @@ install_mise() {
         return 1
     fi
     if ! verify_signed_file "$MISE_KEY_FILE" "$MISE_KEY_FINGERPRINT" \
-        "$mise_tmp/install.sh.sig" "$mise_tmp" "$mise_tmp/install.sh"; then
+        "$mise_tmp/install.sh.sig" "$mise_tmp" install.sh; then
         e_failure "mise のインストーラを検証できないため、実行しません: $VERIFY_MESSAGE"
         case "$VERIFY_ERROR" in
             no_gpg) e_warning "gnupg（dnf では gnupg2）を導入してから、make init を再実行してください" ;;
@@ -57,8 +72,7 @@ install_mise() {
         return 1
     fi
     e_success "インストーラの署名を確認しました"
-    # 版は固定しない。MISE_VERSION が無ければ、インストーラは、公開から 24 時間たった版を選ぶ
-    if ! (unset MISE_VERSION; sh "$mise_tmp/install.sh" < /dev/null); then
+    if ! run_mise_installer "$mise_tmp/install.sh"; then
         e_failure "mise のインストーラが失敗しました"
         return 1
     fi

@@ -21,18 +21,43 @@
 
 鍵の期限が近づいたとき、または `make init` が「鍵の期限が切れています」「署名ではありません」と表示したときに行う。
 
+確かめ終わるまで、正式な場所のファイルには触れない。
+
 1. リポジトリを最新にする（`make update`）。すでに更新されていれば、これだけで直る。
 2. 公式の文書（<https://mise.jdx.dev/installing-mise.html>）で、いまの指紋を確かめる。
-   - 指紋が上の表と同じなら、期限だけが延びている。
+   - 指紋が上の表と同じなら、主鍵は替わっていない。ただし、期限のほかに、利用者 ID、副鍵、失効の情報が変わっている可能性がある。4 で、いまの鍵と見比べる。
    - 指紋が違えば、鍵が替わっている。mise のリポジトリ（<https://github.com/jdx/mise>）の `docs/installing-mise.md` の履歴やお知らせでも、交代が公式のものであることを確かめる。確かめられなければ、更新しない。
-3. 公開鍵を取得し、指紋と期限を表示する。`FPR` には、2 で確かめた指紋を書く。
+3. 専用の一時ディレクトリに、公開鍵を取得する。`FPR` には、2 で確かめた指紋を書く。リポジトリの最上位で、同じシェルのまま 6 まで進める。
 
    ```bash
    FPR=24853EC9F655CE80B48E6C3A8B81C9D17413A06D
-   curl -fsSL -o etc/init/linux/keys/mise-release.asc "https://keys.openpgp.org/vks/v1/by-fingerprint/$FPR"
-   gpg --show-keys etc/init/linux/keys/mise-release.asc
+   tmp="$(mktemp -d /tmp/key.XXXXXXXX)"
+   curl -fsSL -o "$tmp/new.asc" "https://keys.openpgp.org/vks/v1/by-fingerprint/$FPR"
    ```
 
-4. 表示された主鍵（`pub`）が 1 つで、指紋が 2 と同じであり、期限が先の日付であることを確かめる。
-5. 鍵が替わった場合は、`etc/init/linux/20_mise.sh` の `MISE_KEY_FINGERPRINT` も変える。
-6. この文書の表を更新し、`make test` を実行する。`verify_source_test.sh` が、鍵のファイルと指紋の一致を確かめる。
+4. いまの鍵と新しい鍵の内容を表示する。`--homedir` は、`~/.gnupg` を使わないための指定である。
+
+   ```bash
+   gpg --homedir "$tmp" --show-keys --with-subkey-fingerprint etc/init/linux/keys/mise-release.asc
+   gpg --homedir "$tmp" --show-keys --with-subkey-fingerprint "$tmp/new.asc"
+   ```
+
+   新しい鍵について、次のすべてを確かめる。1 つでも満たさなければ、5 に進まず、6 で片付ける。
+   - 主鍵（`pub`）が 1 つだけである
+   - 主鍵の指紋が、2 で確かめたものと同じである
+   - 期限が先の日付で、失効（`revoked`）の表示が無い
+   - いまの鍵との違いを、すべて説明できる
+5. 確かめられた場合だけ、正式な場所に置く。
+
+   ```bash
+   cp "$tmp/new.asc" etc/init/linux/keys/mise-release.asc
+   ```
+
+6. 一時ディレクトリを片付ける。
+
+   ```bash
+   rm -rf "$tmp"
+   ```
+
+7. 鍵が替わった場合は、`etc/init/linux/20_mise.sh` の `MISE_KEY_FINGERPRINT` も変える。
+8. この文書の表を更新し、`make test` を実行する。`verify_source_test.sh` が、鍵のファイルと指紋の一致を確かめる。

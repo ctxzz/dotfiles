@@ -2,9 +2,13 @@
 # 外部から取得したものを、実行や配置の前に検証する関数。source して使う。
 # 設計: docs/design/05b-sources.md
 #
-# - ファイルを作るのは、呼び出し元が渡した一時ディレクトリ TMP の中だけである。
+# - 取得したファイルと取り出した中身は、呼び出し元が渡した一時ディレクトリ TMP の中にだけ置く。
 # - 利用者の ~/.gnupg は使わない。gpg は、鍵の一覧を出すだけでも、鍵束の置き場所を作る。そのため、
-#   どの呼び出しでも、TMP の中に作った一時的な GNUPGHOME（権限 0700）を使う。
+#   どの呼び出しでも、一時的な GNUPGHOME（権限 0700）を使う。これだけは TMP の中ではなく、/tmp の
+#   直下に作る。gpg はソケットを GNUPGHOME に置き、そのパスには約 100 文字の上限があるため、
+#   TMP のパスが長いと、正しい鍵も取り込めない。
+# - どちらも、関数を抜けるときに片付ける。途中で中断された場合に備えて、読み込む側の EXIT trap でも
+#   verify_end を呼ぶ。
 # - 鍵サーバーには問い合わせない。
 # - 失敗すると 1 を返し、VERIFY_ERROR に理由の識別子、VERIFY_MESSAGE に利用者向けの説明を入れる。
 #   結果を変数で返すため、コマンド置換やサブシェルの中では呼ばない。
@@ -32,7 +36,9 @@ KEY_FINGERPRINTS=""
 # GitHub CLI の apt の署名鍵の指紋。配布されている鍵のファイルには、主鍵が 2 つ入っている。
 # 出どころは cli/cli の docs/install_linux.md（2026-12-30 に確認）
 #   https://github.com/cli/cli/blob/trunk/docs/install_linux.md
-# いまの apt のリポジトリの署名に使われている鍵。期限なし
+# いまの apt のリポジトリの署名に使われている鍵。期限なし。
+# make doctor がこの指紋をバイト列として grep で探すため、00 と 0A のバイトを含む鍵には使えない
+# （VS-13 が確かめる）
 GH_APT_KEY_CURRENT="7F38BBB59D064DBCB3D84D725612B36462313325"
 # 以前の鍵。2026-09-05 に期限が切れた
 GH_APT_KEY_OLD="2C6106201985B60E6C7AC87323F3D4EA75716059"
@@ -50,27 +56,37 @@ verify_gpg() {
         --disable-dirmngr --no-auto-key-retrieve "$@" < /dev/null
 }
 
-# verify_begin TMP: gpg があることを確かめ、作業用のディレクトリを作って VERIFY_WORK に入れる
+# verify_begin TMP: gpg があることを確かめ、作業用のディレクトリを VERIFY_WORK に、GNUPGHOME にする
+# ディレクトリを VERIFY_HOME に入れる
 VERIFY_WORK=""
+VERIFY_HOME=""
 verify_begin() {
     VERIFY_ERROR=""
     VERIFY_MESSAGE=""
     VERIFY_WORK=""
+    VERIFY_HOME=""
     if ! has gpg; then
         verify_fail no_gpg "gpg が見つからないため、検証できません"
         return 1
     fi
     # mktemp -d は、権限 0700 で作る
-    if ! VERIFY_WORK="$(mktemp -d "$1/verify.XXXXXXXX")" || ! mkdir -m 0700 "$VERIFY_WORK/gnupg"; then
+    if ! VERIFY_WORK="$(mktemp -d "$1/verify.XXXXXXXX")"; then
         verify_end
         verify_fail tmp "検証に使う一時ディレクトリを作れません: $1"
+        return 1
+    fi
+    if ! VERIFY_HOME="$(mktemp -d /tmp/dotfiles-gpg.XXXXXXXX)"; then
+        verify_end
+        verify_fail tmp "gpg が使う一時ディレクトリを作れません: /tmp"
         return 1
     fi
 }
 
 verify_end() {
     if [ -n "$VERIFY_WORK" ]; then rm -rf "$VERIFY_WORK"; fi
+    if [ -n "$VERIFY_HOME" ]; then rm -rf "$VERIFY_HOME"; fi
     VERIFY_WORK=""
+    VERIFY_HOME=""
 }
 
 # read_fingerprints KEYFILE: KEY_FINGERPRINTS に、KEYFILE の主鍵の指紋を入れる（鍵束には取り込まない）。
@@ -78,7 +94,7 @@ verify_end() {
 read_fingerprints() {
     local listing
     KEY_FINGERPRINTS=""
-    if ! listing="$(verify_gpg "$VERIFY_WORK/gnupg" --show-keys --with-colons "$1" 2>/dev/null)" \
+    if ! listing="$(verify_gpg "$VERIFY_HOME" --show-keys --with-colons "$1" 2>/dev/null)" \
         || ! KEY_FINGERPRINTS="$(printf '%s\n' "$listing" | awk -F: '
             $1 == "pub" || $1 == "sec" { primary = 1; next }
             $1 == "fpr" && primary { print $10 }
@@ -133,9 +149,9 @@ has_status() {
     return 1
 }
 
-# verify_signed_file KEYFILE FINGERPRINT SIGNED TMP OUT
-# 署名付きのファイル SIGNED を、KEYFILE の公開鍵で検証し、中身を OUT に取り出す。
-# OUT は TMP の中の、まだ無いパスにする。検証に通らなければ OUT は作らない。
+# verify_signed_file KEYFILE FINGERPRINT SIGNED TMP NAME
+# 署名付きのファイル SIGNED を、KEYFILE の公開鍵で検証し、中身を TMP/NAME に取り出す。
+# NAME は、まだ無いファイルの名前だけにする（パスは渡せない）。検証に通らなければ、何も作らない。
 verify_signed_file() {
     local rc=0
     verify_begin "$4" || return 1
@@ -146,10 +162,10 @@ verify_signed_file() {
 
 # check_signed_file: verify_signed_file の本体（引数は同じ）
 check_signed_file() {
-    local key="$1" want="$2" signed="$3" tmp="$4" out="$5" rc=0 signers
-    case "$out" in
-        "$tmp"/*) ;;
-        *) verify_fail tmp "取り出す場所が、一時ディレクトリの中にありません: $out"; return 1 ;;
+    local key="$1" want="$2" signed="$3" out="$4/$5" rc=0 signers
+    # .. やリンクを経由して TMP の外に書かないよう、TMP の直下の名前だけを受け付ける
+    case "$5" in
+        ""|.|..|*/*) verify_fail tmp "取り出すファイルの名前が正しくありません: $5"; return 1 ;;
     esac
     if [ -e "$out" ] || [ -L "$out" ]; then
         verify_fail tmp "取り出す場所に、すでにファイルがあります: $out"
@@ -162,7 +178,7 @@ check_signed_file() {
         verify_fail key_mismatch "公開鍵のファイルの指紋が、期待（${want}）と違います: ${KEY_FINGERPRINTS//$'\n'/ }"
         return 1
     fi
-    if ! verify_gpg "$VERIFY_WORK/gnupg" --quiet --import "$key" > /dev/null 2>&1; then
+    if ! verify_gpg "$VERIFY_HOME" --quiet --import "$key" > /dev/null 2>&1; then
         verify_fail bad_key_file "公開鍵を取り込めません: $key"
         return 1
     fi
@@ -170,7 +186,7 @@ check_signed_file() {
     # 終了コードだけでは判定できない。署名の無いファイルや、期限の切れた鍵の署名でも 0 になる。
     # また、失敗しても出力のファイルは作られる。そのため、作業用の場所に書き、すべての条件を
     # 満たしたときだけ OUT に移す
-    verify_gpg "$VERIFY_WORK/gnupg" --status-fd 3 --output "$VERIFY_WORK/content" --decrypt "$signed" \
+    verify_gpg "$VERIFY_HOME" --status-fd 3 --output "$VERIFY_WORK/content" --decrypt "$signed" \
         3> "$VERIFY_WORK/status" > /dev/null 2>&1 || rc=$?
     if ! signers="$(awk '$1 == "[GNUPG:]" && $2 == "VALIDSIG" { print $NF }' "$VERIFY_WORK/status")"; then
         verify_fail gpg_failed "gpg の出力を読めません"

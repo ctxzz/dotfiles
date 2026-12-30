@@ -285,7 +285,7 @@ lx10() {
     expect_success
     expect_calls 1 "curl .*https://mise.jdx.dev/install.sh.sig\$"
     expect_calls 0 "curl .*https://mise.run"
-    expect_calls 1 "mise-installer MISE_VERSION=\$"
+    expect_installer_env
     expect_calls 1 "npm install -g @antfu/ni\$"
     expect_gpg_home
     expect_no_tmp
@@ -293,24 +293,51 @@ lx10() {
     expect_success
     expect_not_called "curl" "gpg" "npm install"
 
-    e_header "LX-10 の補足: MISE_VERSION があっても、インストーラに渡さない（空白を含む場所）"
+    e_header "LX-10 の補足: 呼び出し元の MISE_ の環境変数を、インストーラに渡さない（空白を含む場所）"
     setup_linux apt "sand box"
     remove_stub mise
     stub_curl
-    run_target init MISE_VERSION=v1.0.0
+    run_target init MISE_VERSION=v1.0.0 MISE_MINIMUM_RELEASE_AGE=0h MISE_SELF_UPDATE_MINIMUM_RELEASE_AGE=0h \
+        MISE_INSTALL_PATH="$SB_HOME/elsewhere/mise" MISE_INSTALL_OS=other MISE_TARBALL_URL=https://example.invalid/
     expect_success
-    expect_calls 1 "mise-installer MISE_VERSION=\$"
+    expect_installer_env
+    if [ -x "$SB_HOME/.local/bin/mise" ] && is_absent "$SB_HOME/elsewhere"; then
+        ok "~/.local/bin/mise に入る"
+    else
+        ng "~/.local/bin/mise 以外に入った"
+    fi
     expect_no_tmp
 }
 
-# expect_gpg_home: gpg は、使い捨ての一時ディレクトリの GNUPGHOME だけを使い、~/.gnupg を作らない
-expect_gpg_home() {
-    local homes
-    homes="$(calls | sed -n 's/^gpg-home //p' | grep -v "^$SB_TMP/")" || homes=""
-    if [ "$(n_calls gpg-home)" -gt 0 ] && [ -z "$homes" ] && [ ! -e "$SB_HOME/.gnupg" ]; then
-        ok "gpg は、一時的な GNUPGHOME だけを使う"
+# expect_installer_env: インストーラが受け取る MISE_ の環境変数は、決めた 2 つだけである
+expect_installer_env() {
+    # スタブの中では sort を使えないため、受け取った順ではなく、ここで並べ替えて比べる
+    local got want="MISE_INSTALL_PATH=$SB_HOME/.local/bin/mise|MISE_SELF_UPDATE_MINIMUM_RELEASE_AGE=24h|"
+    got="$(calls | sed -n 's/^mise-installer //p' | awk '{ gsub(/ MISE_/, "\nMISE_"); sub(/ $/, ""); print }' \
+        | LC_ALL=C sort | tr '\n' '|')" || got=""
+    if [ "$got" = "$want" ]; then
+        ok "インストーラには、決めた環境変数だけが渡る"
     else
-        ng "gpg が、一時的ではない GNUPGHOME を使った: $homes"
+        ng "インストーラに渡った環境変数が違う: $got"
+        show_run
+    fi
+}
+
+# expect_gpg_home: gpg は、/tmp の直下の一時的な GNUPGHOME だけを使い、残さない。~/.gnupg も作らない
+expect_gpg_home() {
+    local home homes bad=""
+    homes="$(calls | sed -n 's/^gpg-home //p')"
+    while IFS= read -r home; do
+        case "$home" in
+            /tmp/dotfiles-gpg.*/*) bad="$bad $home" ;;
+            /tmp/dotfiles-gpg.*) if [ -e "$home" ]; then bad="$bad 残っている:$home"; fi ;;
+            *) bad="$bad ${home:-記録なし}" ;;
+        esac
+    done < <(printf '%s\n' "$homes")
+    if [ -z "$bad" ] && [ ! -e "$SB_HOME/.gnupg" ]; then
+        ok "gpg は、一時的な GNUPGHOME だけを使い、残さない"
+    else
+        ng "gpg の GNUPGHOME が違うか、残っている:$bad"
         show_run
     fi
 }
@@ -336,6 +363,17 @@ lx34() {
         expect_no_tmp
     done < <(printf '%s\n' "unsigned|署名がありません" "other|期待した鍵" \
         "expired|etc/init/linux/keys/README.md" "wrong_key_file|公開鍵のファイルの指紋が" "no_gpg|gnupg2")
+
+    e_header "LX-34 の補足: 検証の途中で中断されても、一時ファイルを残さない"
+    setup_linux apt
+    remove_stub mise
+    stub_curl
+    set_state gpg_interrupt
+    run_target init
+    expect_failure
+    expect_not_called "mise-installer"
+    expect_gpg_home
+    expect_no_tmp
 }
 
 lx35() {
@@ -351,6 +389,7 @@ lx35() {
         expect_not_called "sudo"
         expect_not_ran 20_mise.sh 30_zsh.sh 40_settings.sh
         expect_no_tmp
+        expect_gpg_home
     done
     e_header "LX-35 の補足: 新しい鍵だけなら、置く"
     setup_without_gh

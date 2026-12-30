@@ -177,6 +177,7 @@ install_pkgs() {
 # 確認には gpg を使うため、必須のパッケージの導入のあとに呼ぶ。
 gh_tmp=""
 cleanup_gh_tmp() {
+    verify_end
     if [ -n "$gh_tmp" ]; then rm -rf "$gh_tmp"; fi
 }
 trap cleanup_gh_tmp EXIT

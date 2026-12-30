@@ -87,15 +87,16 @@ prepare() {
     cat "$WORK/unsigned.pgp" "$WORK/good.sig" > "$WORK/prepended.pgp"
 }
 
-# expect_verify LABEL WANT KEY FINGERPRINT SIGNED: WANT は ok か、期待する VERIFY_ERROR（| で区切って複数）
+# expect_verify LABEL WANT KEY FINGERPRINT SIGNED [DIR]: WANT は ok か、期待する VERIFY_ERROR（| で区切って
+# 複数）。DIR は、一時ディレクトリの名前
 expect_verify() {
     local label="$1" want="$2" key="$3" fpr="$4" signed="$5" tmp got=ok left
-    new_tmp_dir; tmp="$NEW_DIR/t m p"   # 空白を含む場所でも動くこと
+    new_tmp_dir; tmp="$NEW_DIR/${6:-t m p}"   # 空白を含む場所でも動くこと
     mkdir "$tmp"
-    verify_signed_file "$key" "$fpr" "$signed" "$tmp" "$tmp/out" || got="$VERIFY_ERROR"
+    verify_signed_file "$key" "$fpr" "$signed" "$tmp" out || got="$VERIFY_ERROR"
     case "|$want|" in
         *"|$got|"*) ok "$label: $got" ;;
-        *) ng "$label: 期待 $want / 実際 ${got}（$VERIFY_MESSAGE）" ;;
+        *) ng "$label: 期待 $want / 実際 ${got}（${VERIFY_MESSAGE}）" ;;
     esac
     left="$(ls -A "$tmp")"
     if [ "$want" = ok ]; then
@@ -126,7 +127,10 @@ vs02() {
     # shellcheck disable=SC2329
     gpg() {
         command gpg "$@" || return
-        case " $* " in *" --import "*) command gpg --batch --quiet --import "$WORK/other.asc" ;; esac
+        case " $* " in *" --import "*)
+            command gpg --no-options --batch --no-tty --no-autostart --disable-dirmngr --no-auto-key-retrieve \
+                --quiet --import "$WORK/other.asc" ;;
+        esac
     }
     expect_verify "別の鍵の署名（鍵束にある）" wrong_signer "$WORK/good.asc" "$GOOD" "$WORK/other.sig"
     unset -f gpg
@@ -168,17 +172,28 @@ vs05() {
 
 vs06() {
     e_header "VS-06: 取り出す場所の確認"
-    local tmp
+    local tmp name other
+    new_tmp_dir; other="$NEW_DIR"
     new_tmp_dir; tmp="$NEW_DIR"
-    if verify_signed_file "$WORK/good.asc" "$GOOD" "$WORK/good.sig" "$tmp" "$WORK/outside"; then
-        ng "一時ディレクトリの外に取り出した"
-    elif [ "$VERIFY_ERROR" = tmp ] && is_absent "$WORK/outside"; then
-        ok "一時ディレクトリの外には取り出さない"
+    ln -s "$other" "$tmp/alias"
+    for name in "" . .. / "../${other##*/}/a" alias/b "$other/c" ./d; do
+        if verify_signed_file "$WORK/good.asc" "$GOOD" "$WORK/good.sig" "$tmp" "$name"; then
+            ng "ファイルの名前ではないのに取り出した: '$name'"
+        elif [ "$VERIFY_ERROR" = tmp ] && [ -z "$(ls -A "$other")" ] && [ "$(ls -A "$tmp")" = alias ]; then
+            ok "ファイルの名前以外は受け付けない: '$name'"
+        else
+            ng "理由が違うか、ファイルが作られた: '$name' ($VERIFY_ERROR)"
+        fi
+    done
+    if verify_signed_file "$WORK/good.asc" "$GOOD" "$WORK/good.sig" "$tmp" alias; then
+        ng "すでにあるリンクを置き換えた"
+    elif [ -L "$tmp/alias" ] && [ -z "$(ls -A "$other")" ]; then
+        ok "すでにあるリンクの先に書かない"
     else
-        ng "理由が違うか、外にファイルがある: $VERIFY_ERROR"
+        ng "すでにあるリンクか、その先が変わった"
     fi
     echo old > "$tmp/out"
-    if verify_signed_file "$WORK/good.asc" "$GOOD" "$WORK/good.sig" "$tmp" "$tmp/out"; then
+    if verify_signed_file "$WORK/good.asc" "$GOOD" "$WORK/good.sig" "$tmp" out; then
         ng "すでにあるファイルを上書きした"
     elif has_content "$tmp/out" old; then
         ok "すでにあるファイルは上書きしない"
@@ -192,7 +207,7 @@ expect_key_set() {
     local got=ok
     new_tmp_dir
     verify_key_set "$3" "$NEW_DIR" "$GOOD" "$OTHER" || got="$VERIFY_ERROR"
-    if [ "$got" = "$2" ]; then ok "$1: $got"; else ng "$1: 期待 $2 / 実際 ${got}（$VERIFY_MESSAGE）"; fi
+    if [ "$got" = "$2" ]; then ok "$1: $got"; else ng "$1: 期待 $2 / 実際 ${got}（${VERIFY_MESSAGE}）"; fi
     if [ -z "$(ls -A "$NEW_DIR")" ]; then ok "$1: 作業用のファイルが残らない"; else ng "$1: 作業用のファイルが残っている"; fi
 }
 
@@ -233,7 +248,7 @@ vs09() {
     new_tmp_dir; tmp="$NEW_DIR"
     PATH="$empty"
     hash -r
-    verify_signed_file "$WORK/good.asc" "$GOOD" "$WORK/good.sig" "$tmp" "$tmp/out" || got="$VERIFY_ERROR"
+    verify_signed_file "$WORK/good.asc" "$GOOD" "$WORK/good.sig" "$tmp" out || got="$VERIFY_ERROR"
     PATH="$saved"
     hash -r
     if [ "$got" = no_gpg ] && [ -z "$(ls -A "$tmp")" ]; then
@@ -241,6 +256,57 @@ vs09() {
     else
         ng "期待 no_gpg / 実際 $got"
     fi
+}
+
+vs11() {
+    e_header "VS-11: 一時ディレクトリのパスが長い"
+    local long="long directory name for the socket path limit "
+    long="$long$long${long}end"
+    expect_verify "100 文字以上で、空白を含む" ok "$WORK/good.asc" "$GOOD" "$WORK/good.sig" "$long"
+    new_tmp_dir; mkdir "$NEW_DIR/$long"
+    if verify_key_set "$WORK/two.asc" "$NEW_DIR/$long" "$GOOD" "$OTHER"; then
+        ok "鍵の一覧も読める"
+    else
+        ng "鍵の一覧を読めない: $VERIFY_MESSAGE"
+    fi
+}
+
+# vs12: 検証の関数が作った GNUPGHOME を調べる。ほかの実行のものと混ざらないよう、gpg に渡った値を記録する
+vs12() {
+    e_header "VS-12: 一時的な GNUPGHOME"
+    local got=ok home mode
+    # shellcheck disable=SC2329
+    gpg() {
+        printf '%s %s\n' "$(ls -ld "$GNUPGHOME" | cut -c1-10)" "$GNUPGHOME" >> "$WORK/homes"
+        command gpg "$@"
+    }
+    expect_verify "成功" ok "$WORK/good.asc" "$GOOD" "$WORK/good.sig"
+    expect_verify "失敗" wrong_signer "$WORK/good.asc" "$GOOD" "$WORK/other.sig"
+    expect_key_set "鍵の一覧" ok "$WORK/two.asc"
+    unset -f gpg
+    [ -s "$WORK/homes" ] || got="記録が無い"
+    while read -r mode home; do
+        case "$home" in /tmp/dotfiles-gpg.*) ;; *) got="場所が違う: $home" ;; esac
+        if [ "$mode" != "drwx------" ]; then got="権限が違う: $mode"; fi
+        if [ -e "$home" ]; then got="残っている: $home"; fi
+    done < "$WORK/homes"
+    if [ "$got" = ok ]; then ok "権限は 0700 で、使ったあとに残らない"; else ng "$got"; fi
+
+    # shellcheck disable=SC2329
+    mktemp() { case "$*" in *dotfiles-gpg*) return 1 ;; *) command mktemp "$@" ;; esac; }
+    expect_verify "短い場所を作れない" tmp "$WORK/good.asc" "$GOOD" "$WORK/good.sig"
+    unset -f mktemp
+}
+
+vs13() {
+    e_header "VS-13: make doctor が探せる指紋である（00 と 0A のバイトを含まない）"
+    local hex="$GH_APT_KEY_CURRENT" bad=""
+    if [ "${#hex}" -ne 40 ]; then bad="長さが 40 ではない"; fi
+    while [ -n "$hex" ]; do
+        case "${hex:0:2}" in 00|0A) bad="${hex:0:2} を含む" ;; esac
+        hex="${hex:2}"
+    done
+    if [ -z "$bad" ]; then ok "$GH_APT_KEY_CURRENT"; else ng "${GH_APT_KEY_CURRENT}: $bad"; fi
 }
 
 # vs10: ほかのテストをすべて終えてから呼ぶ
@@ -277,6 +343,9 @@ main() {
     vs07
     vs08
     vs09
+    vs11
+    vs12
+    vs13
     vs10
     if [ "$ERR" -eq 0 ]; then
         e_success "すべての取得元の検証のテストが成功しました"
