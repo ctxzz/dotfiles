@@ -17,7 +17,7 @@ concurrency:
 jobs:
   test:
     # macOS では master でも 15 分近くかかり、ランナーの速さの差で時間切れになっていた
-    timeout-minutes: 20
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:

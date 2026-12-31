@@ -113,6 +113,13 @@ run_bench() {
     env -i "${vars[@]}" "$BASH" "$BENCH" "$@" > "$TMP/out" 2> "$TMP/err" < /dev/null || RC=$?
 }
 
+# fake_os NAME: uname -s が NAME を返すようにする。目標と比べる条件が、OS で決まるためである
+fake_os() {
+    TOOLS="$TMP/tools"
+    printf '#!/bin/sh\ncase "$1" in -s) echo %s ;; *) exec %s "$@" ;; esac\n' "$1" "$(command -v uname)" > "$TOOLS/uname"
+    chmod +x "$TOOLS/uname"
+}
+
 argument_checks() {
     e_header "ZB-01: 正しくない引数では、計測せずに、使い方を表示する"
     local args
@@ -127,15 +134,28 @@ argument_checks() {
     run_bench ZSH_BENCH_TARGET_MS=fast
     check "環境変数の目標が正しくない: 終了コードが 2" rc_is 2
     check "zsh を起動していない" missing "$H/env"
+    # 相対パスの先に設定があっても、受け付けない
+    mkdir "$H/relative"
+    cp "$H/.zshenv" "$H/.zshrc" "$H/relative/"
+    for args in "" relative; do
+        RC=0
+        (cd "$H" && run_bench ZDOTDIR="$args" --runs 1 --warmup 1; exit "$RC") || RC=$?
+        check "ZDOTDIR が「${args}」: 終了コードが 2" rc_is 2
+        check "ZDOTDIR が「${args}」: 理由を示す" has_err "ZDOTDIR が、空でない絶対パスではありません"
+        check "ZDOTDIR が「${args}」: 設定を読まない" missing "$H/env"
+    done
     run_bench --help
     check "--help: 終了コードが 0" rc_is 0
     check "--help: 使い方を表示する" has_out "使い方:"
 }
 
 condition_checks() {
-    e_header "ZB-02: 3 つの条件"
+    e_header "ZB-02: 4 つの条件"
     new_home
     echo 'sleep 0.2' >> "$H/.zshrc"
+    printf '%s\n' 'print zprofile >> ~/login' 'sleep 0.2' > "$H/.zprofile"
+    printf '%s\n' 'print zlogin >> ~/login' 'sleep 0.2' > "$H/.zlogin"
+    echo 'print zlogout >> ~/login' > "$H/.zlogout"
     # 計測する側に端末があっても、端末なしの条件になることを確かめるため、疑似端末の中で実行する。
     # 新しいターミナルに無い環境変数を、計測する zsh に渡さないことも確かめる
     RC=0
@@ -143,12 +163,15 @@ condition_checks() {
         python3 -I "$PTY" "$TMP/tty" "$BASH" "$BENCH" --runs 2 --warmup 1 > "$TMP/out" 2> "$TMP/err" < /dev/null || RC=$?
     check "終了コードが 0" rc_is 0
     check "標準エラーに何も出さない" is_equal "$(cat "$TMP/err")" ""
-    check "端末なし、端末ありの順に、準備 1 回と計測 2 回ずつ起動する" is_equal "$(tr '\n' ' ' < "$H/rc")" \
-        "none none none terminal terminal terminal "
-    check "非対話も含めて、.zshenv を 9 回読む" is_equal "$(grep -c '' "$H/env")" 9
+    check "端末なしのあとに、端末ありの 2 つの条件を、準備 1 回と計測 2 回ずつ起動する" is_equal "$(tr '\n' ' ' < "$H/rc")" \
+        "none none none terminal terminal terminal terminal terminal terminal "
+    check "非対話も含めて、.zshenv を 12 回読む" is_equal "$(grep -c '' "$H/env")" 12
     check "TMUX と VIMRUNTIME を渡さない" is_equal "$(sort -u "$H/env")" "none none"
     check ".zshrc の 0.2 秒が、端末なしの中央値に現れる" median_between "対話、端末なし" 200 2000
     check ".zshrc の 0.2 秒が、端末ありの中央値に現れる" median_between "対話、端末あり" 200 2000
+    check "ログインの条件だけが、.zprofile、.zlogin、.zlogout を読む" is_equal "$(tr '\n' ' ' < "$H/login")" \
+        "zprofile zlogin zlogout zprofile zlogin zlogout zprofile zlogin zlogout "
+    check ".zprofile と .zlogin の 0.4 秒も、ログインの中央値に現れる" median_between "対話、ログイン、端末あり" 600 6000
     check "非対話の中央値には現れない" [ "$(median 非対話)" -lt "$(median "対話、端末なし")" ]
     check "回数を表示する" has_out "準備 1 回のあと、2 回"
     check "OS、zsh の版、マシン、日時を表示する" is_equal "$(grep -cE '^  (OS|zsh|マシン|日時): +[^ ]' "$TMP/out")" 4
@@ -169,8 +192,17 @@ target_checks() {
     run_bench --runs 1 --warmup 1 --target 60000
     check "超えない: 終了コードが 0" rc_is 0
     check "超えない: 超えていないと表示する" has_out "目標: 60000 ms を超えていません"
+    # 比べる条件は、macOS ではログインシェル、ほかの OS では、ログインでないシェルである
+    echo 'sleep 0.02' > "$H/.zprofile"
+    fake_os Darwin
     run_bench ZSH_BENCH_TARGET_MS=15 --runs 1 --warmup 1
     check "環境変数で変えられる" has_out "目標: 15 ms を超えています"
+    check "macOS では、ログインの条件と比べる" has_out "（対話、ログイン、端末ありの中央値 "
+    fake_os Linux
+    run_bench --runs 1 --warmup 1 --profile
+    check "ほかの OS では、ログインでない条件と比べる" has_out "（対話、端末ありの中央値 "
+    check "ほかの OS では、内訳もログインでない条件で出す" has_out "内訳（対話、端末あり。"
+    check "ほかの OS では、内訳に .zprofile が無い" is_equal "$(rows ファイルごと | grep -c zprofile)" 0
 }
 
 preflight_checks() {
@@ -210,6 +242,13 @@ preflight_checks() {
     run_bench --runs 1
     check ".zshrc が別のコマンドに置き換わる: 終了コードが 1" rc_is 1
     check ".zshrc が別のコマンドに置き換わる: 理由を示す" has_err "設定の読み込みの途中で終わりました"
+
+    # 準備と本番で起動の仕方が違うと、本番だけが途中で終わり、短い時間を測ってしまう
+    new_home
+    printf '%s\n' 'if (( $# == 0 )); then' '    exit 42' 'fi' 'sleep 0.12' >> "$H/.zshrc"
+    run_bench --runs 1 --warmup 1
+    check "引数が無いと .zshrc が途中で終わる: 終了コードが 1" rc_is 1
+    check "引数が無いと .zshrc が途中で終わる: 理由を示す" has_err "設定の読み込みの途中で終わりました"
     check "一時ファイルが残らない" no_temp_files
 }
 
@@ -219,7 +258,8 @@ no_python_checks() {
     hide_python
     run_bench --runs 2 --warmup 1 --profile
     check "終了コードが 0" rc_is 0
-    check "端末ありは計測できないと表示する" has_out "対話、端末あり    計測できない"
+    check "端末ありは計測できないと表示する" has_out "対話、端末あり              計測できない"
+    check "ログインも計測できないと表示する" has_out "対話、ログイン、端末あり    計測できない"
     check "目標と比べない" has_out "比べられません"
     check "内訳も表示できないと示す" has_out "内訳: 端末ありの条件を計測できないため"
     check "非対話は計測する" median_between "非対話" 0 2000
@@ -231,7 +271,7 @@ no_python_checks() {
     printf '#!/bin/sh\nexit 1\n' > "$TMP/tools/python3"
     chmod +x "$TMP/tools/python3"
     run_bench --runs 1 --warmup 1
-    check "python3 が動かない: 同じに扱う" has_out "対話、端末あり    計測できない"
+    check "python3 が動かない: 同じに扱う" has_out "対話、端末あり              計測できない"
 }
 
 # rows TITLE: 内訳のうち、TITLE で始まる表の行を出力する
@@ -246,14 +286,18 @@ trace_lines() {
     while IFS='|' read -r time depth number name command; do
         printf '\036%s\037%s\037%s\037%s\037%s\n' "$1.$time" "$depth" "$number" "$name" "$command"
     done <<END
-10|0|1|$H/.zshenv|x=1
+05|0|1|$H/.zshenv|x=1
+10|0|3|/etc/zprofile|/usr/libexec/path_helper -s
+12|0|1|$H/.zprofile|x=1
 15|0|1|$H/.zshrc|x=1
 20|0|2|$H/.zshrc|source $H/.zsh/20_slow.zsh
 25|0|1|$H/.zsh/20_slow.zsh|slow
 30|1|0|slow|sleep 1
 50|1|3|$H/.zshrc|mise activate zsh
 70|0|3|$H/.zshrc|eval 'x=1'
+75|0|1|$H/.zlogin|x=1
 80|0|0|zsh|exit
+85|0|1|$H/.zlogout|x=1
 END
     printf '\036E\037%s.90\0370\n' "$1"
 }
@@ -269,7 +313,7 @@ slow_share() {
     local share factor
     share="$(rows 時間のかかった行 | awk '$3 == ".zsh/20_slow.zsh:1" { print $1 }')"
     factor="$(sed -n 's/^.*通常の \([0-9.]*\) 倍.*$/\1/p' "$TMP/out")"
-    LC_ALL=C awk -v share="$share" -v factor="$factor" -v median="$(median "対話、端末あり")" \
+    LC_ALL=C awk -v share="$share" -v factor="$factor" -v median="$(median "対話、ログイン、端末あり")" \
         'BEGIN { exit !(share / 100 * factor * median >= 160) }' || { show_out; return 1; }
 }
 
@@ -284,18 +328,27 @@ profile_checks() {
     check "決まった記録: 終了コードが 0" rc_is 0
     check "決まった記録: 1 回の平均と、ファイル、行、処理ごとの割合" is_equal "$(LC_ALL=C sort "$TMP/out" | tr '\t' ' ')" "$(LC_ALL=C sort <<'END'
 mean 900000 1 回の平均（マイクロ秒）
-file 1111 zsh 本体の起動
+file 556 zsh 本体の起動
 file 556 .zshenv
-file 3889 .zshrc（本体）
+file 222 /etc/zprofile
+file 333 .zprofile
+file 3333 .zshrc（本体）
 file 3333 .zsh/20_slow.zsh
-file 1111 zsh 本体の終了
+file 556 .zlogin
+file 556 zsh 本体の終了
+file 556 .zlogout
 line 556 .zshenv:1
+line 222 /etc/zprofile:3
+line 333 .zprofile:1
+line 556 .zlogin:1
+line 556 .zlogout:1
 line 556 .zshrc:1
 line 556 .zsh/20_slow.zsh:読み込み
 line 2778 .zsh/20_slow.zsh:1
-line 3333 .zshrc:3
+line 2778 .zshrc:3
+item 222 path_helper -s
 item 2222 mise activate（実行）
-item 1111 mise activate（eval）
+item 556 mise activate（eval）
 END
 )"
     RC=0
@@ -328,14 +381,17 @@ END
     printf '#!/bin/sh\necho "sleep 0.02"\n' > "$TMP/tools/zoxide"
     printf '#!/bin/sh\nsleep 0.05\necho "sleep 0.02"\n' > "$TMP/tools/fzf"
     chmod +x "$TMP/tools"/*
-    TOOLS="$TMP/tools"
+    # ログインシェルの設定も現れるように、macOS と同じ条件にする
+    printf 'print -n\n' | tee "$H/.zprofile" "$H/.zlogin" > "$H/.zlogout"
+    fake_os Darwin
     run_bench --runs 2 --warmup 1 --profile
     check "終了コードが 0" rc_is 0
-    check "通常の計測も表示する" median_between "対話、端末あり" 200 20000
+    check "内訳も、ログインの条件で出す" has_out "内訳（対話、ログイン、端末あり。"
+    check "通常の計測も表示する" median_between "対話、ログイン、端末あり" 200 20000
     check "ファイルごと: 待つ時間の長い順になる" in_order ファイルごと
     check "ファイルごと: 読んだファイルが、すべて出る" is_equal \
         "$(rows ファイルごと | awk '{ print $3 }' | grep '^\.' | LC_ALL=C sort | tr '\n' ' ')" \
-        ".zsh/10_functions.zsh .zsh/20_slow.zsh .zsh/30_mise.zsh .zsh/40_ps4.zsh .zshenv .zshrc（本体） "
+        ".zlogin .zlogout .zprofile .zsh/10_functions.zsh .zsh/20_slow.zsh .zsh/30_mise.zsh .zsh/40_ps4.zsh .zshenv .zshrc（本体） "
     check "ファイルごと: 合計が 100 % になる（表示の丸めの分を除く）" is_equal \
         "$(rows ファイルごと | LC_ALL=C awk '{ sum += $1 } END { print (sum > 99 && sum < 101) }')" 1
     check "処理ごと: 外部のコマンドの実行と eval、compinit、fzf を分けて出す" is_equal \
@@ -353,6 +409,21 @@ END
     check "PS4 が知らない形に変わる: 終了コードが 1" rc_is 1
     check "PS4 が知らない形に変わる: 理由を示す" has_err "内訳を集計できません"
     check "PS4 が知らない形に変わる: 割合を出さない" no_out "ファイルごと"
+}
+
+secret_checks() {
+    e_header "ZB-06: 内訳の計測に失敗しても、コマンドの内容を表示しない"
+    # 設定が標準エラーの向きを変えると、実行の記録が、疑似端末の出力に混ざる
+    local redirect
+    for redirect in '2>&1' '2>/dev/tty'; do
+        new_home
+        printf '%s\n' 'if [[ -o xtrace ]]; then' "    exec $redirect" '    KEY=fake_marker_93' '    sleep 20' 'fi' >> "$H/.zshrc"
+        run_bench ZSH_BENCH_TIMEOUT=2 --runs 1 --warmup 1 --profile
+        check "exec $redirect のあとで止まる: 終了コードが 1" rc_is 1
+        check "exec $redirect のあとで止まる: 内訳の計測で止まっている" has_err "起動したときの出力は表示しません"
+        check "exec $redirect のあとで止まる: コマンドの内容を表示しない" no_out fake_marker_93
+    done
+    check "一時ファイルが残らない" no_temp_files
 }
 
 # list_home: HOME の中身の一覧（名前、権限、大きさ、更新の時刻、チェックサム）
@@ -519,7 +590,7 @@ make_checks
 if test_require zsh "ZB-01 〜 ZB-08"; then
     groups=(argument_checks preflight_checks no_python_checks)
     if test_require python3 "ZB-02、ZB-03、ZB-06 〜 ZB-08"; then
-        groups+=(condition_checks target_checks profile_checks home_checks stop_no_tty_checks stop_tty_checks timeout_checks)
+        groups+=(condition_checks target_checks profile_checks secret_checks home_checks stop_no_tty_checks stop_tty_checks timeout_checks)
     fi
     run_groups "${groups[@]}"
 fi

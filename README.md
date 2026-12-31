@@ -327,6 +327,7 @@ any non-zero code becomes `2`.
 ### zsh の起動時間
 
 `make bench-zsh` は、この機械の本物の設定で zsh を繰り返し起動し、起動時間の中央値、最小、最大を表示する。
+目標と比べるのは、macOS ではログインシェル、ほかの OS ではログインでないシェルの値である。
 
 ```bash
 make bench-zsh                                     # 準備 2 回のあと、10 回ずつ

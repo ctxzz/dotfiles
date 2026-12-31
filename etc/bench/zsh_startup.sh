@@ -28,6 +28,8 @@ SESSION=""     # 計測中の子プロセス
 WATCH=""       # 制限時間を計る子プロセス
 TIMED_OUT=0
 CHILD_ENV=()   # 計測する zsh に渡す環境変数
+RC_DIR=""      # .zshenv のほかの設定ファイルと .zcompdump の場所（ZDOTDIR。無ければ HOME）
+LOGIN=0        # 1 なら、目標と比べる条件と内訳を、ログインシェルにする
 DETACH=()      # 端末を切り離してコマンドを実行する方法。空なら、切り離せない
 PYTHON=""      # 疑似端末を作れる python3。空なら、使えない
 
@@ -36,17 +38,20 @@ usage() {
 使い方: etc/bench/zsh_startup.sh [オプション]
         make bench-zsh [BENCH_ARGS="オプション"]
 
-zsh の起動時間を 3 つの条件で計測し、中央値、最小、最大を表示する。
+zsh の起動時間を 4 つの条件で計測し、中央値、最小、最大を表示する。
 
   --runs N       計測の回数（1 〜 9999。既定は 10）
   --warmup N     計測の前に行う、準備の実行の回数（1 〜 9999。既定は 2）
-  --target MS    端末ありの中央値と比べる目標（ミリ秒、1 〜 999999。既定は 300）
+  --target MS    中央値と比べる目標（ミリ秒、1 〜 999999。既定は 300）。
+                 比べる条件は、macOS では「対話、ログイン、端末あり」、ほかの OS では「対話、端末あり」
   --profile      どのファイルと処理に時間がかかっているかも、割合で表示する
   --help         この説明を表示する
 
 環境変数:
   ZSH_BENCH_TARGET_MS  目標（--target が優先）
-  ZSH_BENCH_TIMEOUT    1 回の起動の制限時間（秒、1 〜 999。既定は 10）
+  ZSH_BENCH_TIMEOUT    制限時間の、起動 1 回あたりの秒数（1 〜 999。既定は 10）。条件ごとに、
+                       この値に準備と計測の回数を掛けた時間を過ぎたら、計測をやめる
+  ZDOTDIR              設定ファイルの場所。設定するなら、空でない絶対パスに限る
 END
 }
 
@@ -80,6 +85,10 @@ parse_args() {
     is_count "$WARMUP" 4 || bad_usage "準備の回数が正しくありません: $WARMUP"
     is_count "$TARGET" 6 || bad_usage "目標が正しくありません: $TARGET"
     is_count "$TIMEOUT" 3 || bad_usage "制限時間が正しくありません: $TIMEOUT"
+    # 空や相対パスだと、確かめた設定とは別の設定を、起動した zsh が読む
+    if [ -n "${ZDOTDIR+set}" ]; then
+        case "$ZDOTDIR" in /*) ;; *) bad_usage "ZDOTDIR が、空でない絶対パスではありません: $ZDOTDIR" ;; esac
+    fi
 }
 
 # ---- 後始末 ----
@@ -136,17 +145,23 @@ on_signal() {
 
 # ---- 計測の前の確認 ----
 
-check_setup() {
-    local rc_dir="${ZDOTDIR:-${HOME:-}}" zinit_file="${HOME:-}/.zsh/60_zinit.zsh" repo plugins missing=""
-    case "${HOME:-}" in /*) ;; *) die "HOME が絶対パスではありません: ${HOME:-}" ;; esac
-    ZSH_PATH="$(command -v zsh)" || die "zsh がありません"
-    # .zshrc が無いと、zsh は初期設定の質問を始める
-    [ -r "$rc_dir/.zshrc" ] || die "$rc_dir/.zshrc を読めません。先に make deploy を実行してください"
+# readable_file PATH: 読める、ふつうのファイルか
+readable_file() { [ -f "$1" ] && [ -r "$1" ]; }
 
-    [ -r "$(zinit_dir "$ZINIT_REPO")/zinit.zsh" ] || missing="$ZINIT_REPO"
+check_setup() {
+    local zinit_file="${HOME:-}/.zsh/60_zinit.zsh" repo plugins missing=""
+    case "${HOME:-}" in /*) ;; *) die "HOME が絶対パスではありません: ${HOME:-}" ;; esac
+    RC_DIR="${ZDOTDIR-$HOME}"
+    ZSH_PATH="$(command -v zsh)" || die "zsh がありません"
+    # 制限時間を計るのに使う。無いと、起動が止まったときに、計測も終わらない
+    "$ZSH_PATH" -f -c 'zmodload zsh/zselect' < /dev/null > /dev/null 2>&1 || die "zsh/zselect を読み込めません"
+    # .zshrc が無いと、zsh は初期設定の質問を始める
+    readable_file "$RC_DIR/.zshrc" || die "$RC_DIR/.zshrc を読めません。先に make deploy を実行してください"
+
+    readable_file "$(zinit_dir "$ZINIT_REPO")/zinit.zsh" || missing="$ZINIT_REPO"
     if [ -e "$zinit_file" ]; then
-        [ -r "$zinit_file" ] || die "$zinit_file を読めません"
-        plugins="$(zinit_plugins "$zinit_file")" || die "$zinit_file のプラグインを調べられません"
+        readable_file "$zinit_file" || die "$zinit_file を読めません"
+        plugins="$(set -o pipefail; zinit_plugins "$zinit_file")" || die "$zinit_file のプラグインを調べられません"
         while IFS= read -r repo; do
             [ -z "$repo" ] || [ -d "$(zinit_dir "$repo")" ] || missing="${missing:+$missing }$repo"
         done < <(printf '%s\n' "$plugins")
@@ -211,7 +226,7 @@ dump_state() {
         if [[ ! -e $1 ]]; then print -r -- ".zcompdump が無い（はじめの起動で作られる）"
         elif [[ -n $1(#qN.mh+24) ]]; then print -r -- ".zcompdump が 24 時間より古い（compinit の全体を実行する）"
         else print -r -- ".zcompdump が新しい（compinit -C で読む）"; fi' \
-        - "${ZDOTDIR:-$HOME}/.zcompdump" < /dev/null
+        - "$RC_DIR/.zcompdump" < /dev/null
 }
 
 # ---- 計測 ----
@@ -222,7 +237,7 @@ run_loop() {
     local mode="$1" rc=0 limit=$((TIMEOUT * ($2 + $3))) cmd log="$WORK/output"
     cmd=(env -i "${CHILD_ENV[@]}")
     case "$mode" in
-        terminal|profile) cmd+=("$PYTHON" -I "$PTY" "$WORK/tty") ;;
+        terminal|login|profile|profile-login) cmd+=("$PYTHON" -I "$PTY" "$WORK/tty") ;;
         *) [ "${#DETACH[@]}" -eq 0 ] || cmd+=("${DETACH[@]}") ;;
     esac
     cmd+=("$ZSH_PATH" -f "$LOOP" "$mode" "$ZSH_PATH" "$2" "$3" "$WORK")
@@ -253,6 +268,12 @@ run_loop() {
     else
         echo "error: 計測の繰り返しが、終了コード $rc で終わりました" >&2
     fi
+    # 内訳の計測では、設定が標準エラーの向きを変えると、実行の記録（コマンドの内容と変数の値）が、端末に出る
+    case "$mode" in
+        profile*)
+            echo "       内訳の計測なので、起動したときの出力は表示しません（秘密の値を含むことがあるため）" >&2
+            return 1 ;;
+    esac
     [ -s "$log" ] || log="$WORK/tty"
     if [ -s "$log" ]; then
         echo "       起動したときの出力の末尾:" >&2
@@ -284,10 +305,13 @@ measure() {
         'BEGIN { printf "  %s  %8.1f  %8.1f  %8.1f\n", label, a / 1000, b / 1000, c / 1000 }'
 }
 
+# target_label: 目標と比べる条件の名前。macOS のターミナルは、zsh をログインシェルとして起動する
+target_label() { [ "$LOGIN" -eq 1 ] && echo "対話、ログイン、端末あり" || echo "対話、端末あり"; }
+
 compare_target() {
-    LC_ALL=C awk -v median="$MEDIAN" -v target="$TARGET" 'BEGIN {
+    LC_ALL=C awk -v median="$MEDIAN" -v target="$TARGET" -v label="$(target_label)" 'BEGIN {
         word = median > target * 1000 ? "超えています" : "超えていません"
-        printf "目標: %d ms を%s（対話、端末ありの中央値 %.1f ms）\n", target, word, median / 1000
+        printf "目標: %d ms を%s（%sの中央値 %.1f ms）\n", target, word, label, median / 1000
     }'
 }
 
@@ -298,13 +322,14 @@ show_rows() {
 }
 
 show_profile() {
-    local factor
-    run_loop profile 0 "$RUNS" || exit 1
-    HOME="$HOME" RC_DIR="${ZDOTDIR:-$HOME}" RUNS="$RUNS" LC_ALL=C awk -f "$PROFILE_AWK" "$WORK/trace" > "$WORK/profile.tsv" \
+    local factor mode=profile
+    [ "$LOGIN" -eq 0 ] || mode=profile-login
+    run_loop "$mode" 0 "$RUNS" || exit 1
+    HOME="$HOME" RC_DIR="$RC_DIR" RUNS="$RUNS" LC_ALL=C awk -f "$PROFILE_AWK" "$WORK/trace" > "$WORK/profile.tsv" \
         || die "内訳を集計できません"
     factor="$(LC_ALL=C awk -F '\t' -v median="$MEDIAN" '$1 == "mean" { printf "%.1f", $2 / median }' "$WORK/profile.tsv")"
     echo ""
-    echo "内訳（対話、端末あり。${RUNS} 回の合計に対する割合）"
+    echo "内訳（$(target_label)。${RUNS} 回の合計に対する割合）"
     echo "  記録を取りながら起動するので、通常の ${factor} 倍の時間がかかっている。割合だけを見ること。"
     echo "  行の多い処理は、実際より大きく出る。合計の時間は、上の通常の計測の値である。"
     echo ""
@@ -323,6 +348,7 @@ main() {
     check_setup
     prepare_env
     find_tools
+    [ "$(uname -s)" != Darwin ] || LOGIN=1
 
     trap 'on_signal 2' INT
     trap 'on_signal 15' TERM
@@ -335,21 +361,29 @@ main() {
     show_environment
     echo ""
     echo "zsh の起動時間（ミリ秒。準備 ${WARMUP} 回のあと、${RUNS} 回）"
-    echo "  条件                中央値      最小      最大"
-    measure noninteractive "非対話          "
+    echo "  条件                          中央値      最小      最大"
+    measure noninteractive "非対話                    "
     if [ "${#DETACH[@]}" -gt 0 ]; then
-        measure interactive "対話、端末なし  "
+        measure interactive "対話、端末なし            "
     else
-        echo "  対話、端末なし    計測できない（端末を切り離す python3、setsid、perl のどれもありません）"
+        echo "  対話、端末なし              計測できない（端末を切り離す python3、setsid、perl のどれもありません）"
     fi
     if [ -z "$PYTHON" ]; then
-        echo "  対話、端末あり    計測できない（疑似端末を作る python3 がありません）"
+        echo "  対話、端末あり              計測できない（疑似端末を作る python3 がありません）"
+        echo "  対話、ログイン、端末あり    計測できない（同じ理由）"
         echo ""
         echo "目標: 端末ありの条件を計測できないため、比べられません"
         [ "$PROFILE" -eq 0 ] || echo "内訳: 端末ありの条件を計測できないため、表示できません"
         return 0
     fi
-    measure terminal "対話、端末あり  "
+    # MEDIAN に、目標と比べる条件の値が残る順に計測する
+    if [ "$LOGIN" -eq 1 ]; then
+        measure terminal "対話、端末あり            "
+        measure login "対話、ログイン、端末あり  "
+    else
+        measure login "対話、ログイン、端末あり  "
+        measure terminal "対話、端末あり            "
+    fi
     echo ""
     compare_target
     [ "$PROFILE" -eq 0 ] || show_profile

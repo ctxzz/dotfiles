@@ -4,19 +4,21 @@
 # その行のものとする（途中で PS4 が変わったあとは、記録を読んだ時刻を使う）。名前は、設定ファイルの直接の行ではファイルのパス、関数の中では関数の名前になる。
 # 出力は「種類、割合（1 万分率）、名前」のタブ区切り。コマンドの内容は、秘密の値を含みうるので、出力しない。
 #
-# 環境変数: HOME、RC_DIR（.zshenv と .zshrc の場所）、RUNS（起動の回数）
+# 環境変数: HOME、RC_DIR（.zshenv、.zshrc などの場所）、RUNS（起動の回数）
 
 BEGIN {
     FS = "\037"
     home = ENVIRON["HOME"]; rc_dir = ENVIRON["RC_DIR"]
     # eval "$(コマンド)" の形で実行するもの
-    split("brew shellenv|direnv hook|mise activate|zoxide init", evals, "|")
+    split("brew shellenv|path_helper -s|direnv hook|mise activate|zoxide init", evals, "|")
 }
 
 # unit_of NAME: NAME が設定ファイルのパスなら、表示する名前を返す。そうでなければ空を返す
 function unit_of(name) {
-    if (name == rc_dir "/.zshenv") return ".zshenv"
-    if (name == rc_dir "/.zshrc") return ".zshrc"
+    if (index(name, rc_dir "/.") == 1 && substr(name, length(rc_dir) + 2) ~ /^\.(zshenv|zprofile|zshrc|zlogin|zlogout)$/)
+        return substr(name, length(rc_dir) + 2)
+    # macOS では /etc、Debian と Ubuntu では /etc/zsh にある
+    if (name ~ /^\/etc\/(zsh\/)?(zshenv|zprofile|zshrc|zlogin|zlogout)$/) return name
     if (name == home "/.zshrc.local") return ".zshrc.local"
     if (index(name, home "/.zsh/") == 1) return ".zsh/" substr(name, length(home) + 7)
     return ""
@@ -99,7 +101,7 @@ $1 == "E" { charge($2); if (!open || !seen || !ended || $3 > 128) bad = 1; open 
             line = unit ":読み込み"
         }
     } else if (depth <= 1 && name ~ /^\//) {
-        unit = "/etc の設定"; line = ""
+        unit = "そのほかの設定ファイル"; line = ""
     } else if (depth == 0) {
         unit = "zsh 本体の終了"; line = ""; ended = 1
     }

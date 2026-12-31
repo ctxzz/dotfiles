@@ -21,14 +21,23 @@ if [[ "$(ps -o comm= -p $$ 2>/dev/null)" == *mosh-server* ]]; then
     fail "tmux への自動のアタッチが起きるため、計測しません（親のプロセスが mosh-server と表示されます）"
 fi
 
-# start COMMAND [ARG]: 条件に合わせて 1 回起動する。端末ありの条件では、標準入出力のすべてを疑似端末にする
+# 起動した zsh が、-c のコマンドまで進んだことを、このファイルに書かせて確かめる。設定が exec や exit で終わると、
+# 進まない。設定が引数の数を見て動きを変えることがあるので、新しいターミナルと同じく、引数は渡さない
+reached=$dir/reached
+command="builtin print -r -- ok >| ${(qq)reached}; exit"
+
+# 内訳の記録の行の始まり（036）と、項目の区切り（037）は、ふつうの出力に現れない文字にする
+ps4=$'\036%D{%s.%6.}\037%e\037%i\037%N\037'
+
+# start: 条件に合わせて 1 回起動する。端末ありの条件では、標準入出力のすべてを疑似端末にする
 start() {
     case $mode in
-        noninteractive) $zsh -c "$@" < /dev/null ;;
-        interactive) $zsh -i -c "$@" < /dev/null ;;
-        terminal) $zsh -i -c "$@" <&0 >&0 2>&0 ;;
-        # 記録の行の始まり（036）と、項目の区切り（037）は、ふつうの出力に現れない文字にする
-        profile) PS4=$'\036%D{%s.%6.}\037%e\037%i\037%N\037' $zsh -ixc "$@" 2>&1 >&0 ;;
+        noninteractive) $zsh -c "$command" < /dev/null ;;
+        interactive) $zsh -i -c "$command" < /dev/null ;;
+        terminal) $zsh -i -c "$command" <&0 >&0 2>&0 ;;
+        login) $zsh -l -i -c "$command" <&0 >&0 2>&0 ;;
+        profile) PS4=$ps4 $zsh -ixc "$command" 2>&1 >&0 ;;
+        profile-login) PS4=$ps4 $zsh -l -ixc "$command" 2>&1 >&0 ;;
         *) fail "分からない条件です: $mode" ;;
     esac
 }
@@ -47,39 +56,30 @@ record() {
     return 1
 }
 
-# 準備。起動した zsh が、-c のコマンドまで進むことも確かめる。設定が exec や exit で終わると、進まない
-for (( i = 0; i < warmup; i++ )); do
-    rm -f $dir/reached
-    start 'builtin print -r -- ok >| "$1"; exit' zsh $dir/reached
-    [[ -s $dir/reached ]] || fail "起動した zsh が、設定の読み込みの途中で終わりました"
-done
-
+# 準備と本番で、同じように起動して、同じことを確かめる。違いは、値を残すかどうかだけである
 : > $dir/$mode.us
-for (( i = 0; i < runs; i++ )); do
-    if [[ $mode == profile ]]; then
+for (( i = 0; i < warmup + runs; i++ )); do
+    : >| $reached
+    if [[ $mode == profile* ]]; then
         # E は、起動した zsh の出力が改行で終わっていなくても読めるように、区切りの文字から始める
         {
             print -r -- $'\036B\037'$EPOCHREALTIME
-            start exit
+            start
             rc=$?
             print -r -- $'\036E\037'$EPOCHREALTIME$'\037'$rc
         } | record || fail "内訳の記録が、途中で終わりました"
-        continue
-    elif [[ $mode == terminal ]]; then
-        t0=$EPOCHREALTIME
-        start exit
-        rc=$?
-        t1=$EPOCHREALTIME
+        rc=0 us=1
     else
         t0=$EPOCHREALTIME
-        start exit > /dev/null 2>&1
+        start
         rc=$?
         t1=$EPOCHREALTIME
+        (( us = (t1 - t0) * 1000000 ))
     fi
-    # exit は、設定の最後のコマンドの終了コードを返すので、0 でなくてもよい。シグナルで終わったものだけを除く
+    # 内訳の計測では、シグナルで終わったことを、集計が記録（E の行）から見つける
     (( rc <= 128 )) || fail "起動した zsh が、シグナル $(( rc - 128 )) で終わりました"
-    (( us = (t1 - t0) * 1000000 ))
+    [[ -s $reached ]] || fail "起動した zsh が、設定の読み込みの途中で終わりました"
     (( us > 0 )) || fail "計測の途中で、時計が戻りました"
-    print -r -- $us >> $dir/$mode.us
+    (( i < warmup )) || print -r -- $us >> $dir/$mode.us
 done
 : > $dir/done
