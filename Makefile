@@ -172,6 +172,7 @@ help:
 	@echo "make test			#=> Test dotfils and init scripts"
 	@echo "make doctor			#=> Diagnose this machine (read-only; DOCTOR_ARGS=\"--only mise --deep\")"
 	@echo "make doctor-verbose		#=> Same as doctor, with details"
+	@echo "make bench-zsh			#=> Measure zsh startup time (BENCH_ARGS=\"--profile\" also shows where the time goes)"
 	@echo "make test-container              #=> Test in Podman container (default: OS=ubuntu)"
 	@echo "make test-container OS=ubuntu   #=> ubuntu / fedora / arch / macos / windows"
 	@echo "make test-container-full OS=... #=> Same + make init (package install)"
@@ -257,6 +258,11 @@ doctor:
 
 doctor-verbose:
 	@DOTPATH="$(DOTPATH)" bash "$(DOTPATH)/etc/doctor/doctor.sh" --verbose $(DOCTOR_ARGS)
+
+# zsh の起動時間の計測。合否ではないので、目標を超えていても成功する（docs/design/04-startup.md）
+.PHONY: bench-zsh
+bench-zsh:
+	@bash "$(DOTPATH)/etc/bench/zsh_startup.sh" $(BENCH_ARGS)
 
 # deploy が張るリンクの機械可読な一覧（doctor / テスト用）。
 # 1 行 1 件: KIND<TAB>SRC<TAB>DST。KIND は file または skill。
