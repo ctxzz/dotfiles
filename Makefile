@@ -84,8 +84,26 @@ CLAUDE_HOOKS  := claude/hooks/check-shell.sh
 # fails and leaves it alone.
 # SRC が無ければ、DST に触れずに失敗する。SRC がリンクで、その先が無い場合も同じに扱う
 # （make doctor が使う link_state の src_missing と同じ条件）。
+# リンクを張ると SRC が見えなくなる場合（SRC が、DST かその中を指すリンクなど）も、DST に触れずに
+# 失敗する。SRC と DST が互いを指し合うためである。DST が実ファイル、実ディレクトリ、リンクのどれでも
+# 同じで、判定できない場合も失敗する。レシピのシェルは /bin/sh なので、link.sh の関数は bash で読み込んで呼ぶ。
 LINK = link() { \
 	[ -e "$$1" ] || { echo "error: リンク元がありません: $$1" >&2; return 1; }; \
+	if [ -e "$$2" ] || [ -L "$$2" ]; then \
+		src_state="$$(bash -c '. "$$1/etc/lib/link.sh" && link_dst_state "$$2" "$$3"' _ '$(DOTPATH)' "$$1" "$$2")" || src_state=""; \
+		case "$$src_state" in \
+			clear) ;; \
+			inside) \
+				echo "error: リンク元が、配置先かその中を指しています: $$1 -> $$2" >&2; \
+				echo "       リンクを張るとリンク元が見えなくなるため、どちらも変更していません。" >&2; \
+				echo "       リンク元をリポジトリの内容に戻してから（git checkout -- <ファイル> など）、make deploy をやり直してください。" >&2; \
+				return 1 ;; \
+			*) \
+				echo "error: 配置先を退避してよいか確認できないため、変更していません: $$1 -> $$2" >&2; \
+				echo "       bash を実行できることと、リンク元までの途中を検索できることを確認してください。" >&2; \
+				return 1 ;; \
+		esac; \
+	fi; \
 	if [ -e "$$2" ] && [ ! -L "$$2" ]; then \
 		mv -v "$$2" "$$2.bak.$$(date +%Y%m%d%H%M%S)" || return 1; \
 	fi; \
@@ -191,7 +209,7 @@ deploy:
 			elif [ -e "$(HOME)/.claude/skills/$(s)" ] && [ ! -L "$(HOME)/.claude/skills/$(s)" ]; then \
 				echo "skip (coexists with global skill): $(s)"; \
 			else \
-				ln -sfnv "$(abspath claude/skills/$(s))" "$(HOME)/.claude/skills/$(s)" || failed=1; \
+				link "$(abspath claude/skills/$(s))" "$(HOME)/.claude/skills/$(s)" || failed=1; \
 			fi;) \
 		if claude_hooks_unsafe; then \
 			echo '         hook のスクリプトのリンクは更新しません。' >&2; \

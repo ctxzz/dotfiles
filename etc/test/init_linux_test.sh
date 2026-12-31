@@ -32,6 +32,7 @@ readonly TEST_HOME
 
 cleanup_init_linux_test() {
     if [ -n "$TEST_HOME" ] && [ -d "$TEST_HOME" ]; then
+        unlock_left "$TEST_HOME"
         rm -rf "${TEST_HOME:?}"
     fi
 }
@@ -679,6 +680,104 @@ lx33() {
     done
 }
 
+# unlock_left DIR: LX-37 が書き込めなくしたディレクトリを、書き込めるように戻す。もとの権限は umask で
+# 変わるため、決まった値にせず、外した u+w だけを戻す
+unlock_left() {
+    find "$1" -type d -name locked-by-test -exec chmod u+w {} +
+}
+
+# stub_curl_locking: 一時ディレクトリの中に、消せないディレクトリを作る curl。ほかは stub_curl と同じ
+stub_curl_locking() {
+    stub_curl
+    cat >> "$SB_STUB/curl" <<'STUB'
+if has_state lock_tmp; then
+    mkdir "${out%/*}/locked-by-test" && : > "${out%/*}/locked-by-test/file" && chmod u-w "${out%/*}/locked-by-test"
+fi
+STUB
+}
+
+# run_script NAME: make を通さずに、リポジトリの写しの etc/init/linux/NAME を実行する。make は、
+# スクリプトの終了コードをそのまま返さないためである。OUT と RC に入れる
+run_script() {
+    RC=0
+    : > "$SB_LOG"
+    OUT="$(sandbox_env DOTPATH="$SB_REPO" bash "$SB_REPO/etc/init/linux/$1" 2>&1)" || RC=$?
+    check_isolation
+}
+
+# setup_leftover SCRIPT CASE: SCRIPT が一時ディレクトリを使う環境。CASE は、good（導入に成功）、
+# bad（検証に失敗）、stop（検証の途中で止められる）
+setup_leftover() {
+    setup_linux apt
+    stub_curl_locking
+    case "$1" in
+        10_install.sh)
+            remove_stub gh
+            stub_sudo
+            [ "$2" != bad ] || set_state gpg_gh_fprs "1111111111111111111111111111111111111111" ;;
+        20_mise.sh)
+            remove_stub mise
+            [ "$2" != bad ] || set_state gpg_verify unsigned
+            [ "$2" != stop ] || set_state gpg_interrupt ;;
+    esac
+}
+
+lx37() {
+    local script name want_rc want_out left got
+    new_tmp_dir
+    chmod u-w "$NEW_DIR"
+    if ( : > "$NEW_DIR/file" ) 2>/dev/null; then
+        chmod u+w "$NEW_DIR"
+        test_skip "LX-37" "権限を外しても書き込める（root など）ため確認できない"
+        return 0
+    fi
+    chmod u+w "$NEW_DIR"
+    # 10_install.sh は、鍵を取り込まないので、stop の場面を作れない
+    while read -r script name want_rc; do
+        e_header "LX-37: 一時ディレクトリを消せない（${script}、${name}）"
+        # 消せる場合の終了コードと出力を、期待する値にする
+        setup_leftover "$script" "$name"
+        run_script "$script"
+        want_out="${OUT//"$SB"/SB}"
+        if [ "$RC" -eq "$want_rc" ]; then ok "前提: 消せる場合の終了コードは $want_rc"; else ng "前提が違う: $RC"; show_run; fi
+        expect_no_output "消せませんでした"
+        expect_no_tmp
+
+        setup_leftover "$script" "$name"
+        set_state lock_tmp
+        run_script "$script"
+        left="$(find "$SB_TMP" -mindepth 1 -maxdepth 1)"
+        unlock_left "$SB_TMP"
+        if [ -d "$left/locked-by-test" ]; then ok "一時ディレクトリが 1 つ残る"; else ng "残ったものが違う: $left"; fi
+        if [ "$RC" -eq "$want_rc" ]; then ok "終了コードが変わらない: $RC"; else ng "終了コードが変わった: $RC"; show_run; fi
+        got="$(plain_out | grep -F '消せませんでした')" || got=""
+        # stop は、gpg の出力を捨てている間に止められるので、警告も捨てられることがある
+        if [ "$name" = stop ]; then
+            :
+        elif [ "$got" = "! 一時ディレクトリを消せませんでした: $left" ]; then
+            ok "残った場所を、1 行で警告する"
+        else
+            ng "警告が違う: $got"
+            show_run
+        fi
+        got="$(printf '%s\n' "${OUT//"$SB"/SB}" | grep -vF '消せませんでした')" || got=""
+        if [ "$got" = "$want_out" ]; then
+            ok "ほかの出力は変わらない"
+        else
+            ng "ほかの出力が変わった"
+            diff <(printf '%s\n' "$want_out") <(printf '%s\n' "$got") | e_indent || true
+        fi
+        # ERR の trap の表示
+        expect_no_output "stopped"
+    done <<'CASES'
+10_install.sh good 0
+10_install.sh bad 1
+20_mise.sh good 0
+20_mise.sh bad 1
+20_mise.sh stop 143
+CASES
+}
+
 required_failure() {
     e_header "補足: 必須のパッケージの導入に失敗したら、残りを実行しない（apt、空白を含む場所）"
     setup_linux apt "sand box"
@@ -722,6 +821,7 @@ main() {
     lx34
     lx35
     lx36
+    lx37
     required_failure
 
     if [ "$ERR" -eq 0 ]; then

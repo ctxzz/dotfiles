@@ -138,6 +138,7 @@ Actions は SHA 固定、権限は `contents: read`、Dependabot が Actions と
 | I-9 | 中 | 【解消済み：`05a-init-upgrade.md`】`linux/10_install.sh` が毎回 `sudo` を使い、Arch では部分更新になる | `etc/init/linux/10_install.sh` |
 | I-10 | 中 | 【解消済み：`05a-init-upgrade.md`】`zsh.sh` と `linux/30_zsh.sh` が、環境変数 `SHELL` が zsh でないと毎回 `sudo` と `chsh` を実行する | `etc/init/osx/zsh.sh`（現在は `70_zsh.sh`）、`etc/init/linux/30_zsh.sh` |
 | I-11 | 中 | 【解消済み：`03c-integration-tests.md` 11.4 節、PR #84】新しい機械で初めて Neovim を起動すると、追跡している `nvim/lazy-lock.json` が書き換わり、未コミットの変更ができる。lazy.nvim だけが、固定した版にならない。PR #83 の統合テストの 1 回目の実行で段階 11 が検出し、2 回目の実行の差分で原因が確定した。修正は PR #84。3 回目の実行（PR #84 のレビュー対応の前のコード）で段階 11 が成功し、`lazy-lock.json` が変わらないことを確かめた。レビュー対応のあとのコードでは、もう一度実行して確かめる | `nvim/lua/core/lazy.lua` は、lazy.nvim が無いと `--branch=stable` の先頭を取得する。固定は `85c7ff3`、実行で入ったのは `bd97f99`（11.17.6）。lazy.nvim は、足りないプラグインを導入したあと、入っている版で lockfile を書き直す（`lua/lazy/manage/init.lua` の `install` と、`lock.lua` の `update`） |
+| I-12 | 低 | 【解消済み：`05b-sources.md` 3.1 節】検証に使った一時ディレクトリを消せないと、検証と導入に成功していても、`make init` が失敗の扱いで終わる（PR #91 の作業で判明し、その PR では残した） | `etc/init/linux/20_mise.sh` と `10_install.sh` の終了時の `rm` の失敗が、終了コードになる |
 
 ### 2.3 デプロイ対象
 
@@ -154,7 +155,7 @@ Actions は SHA 固定、権限は `contents: read`、Dependabot が Actions と
 | D-9 | 高 | 【解消済み：`03a-deploy-targets.md` 10.8 節】`HOME` に検索の権限が無いと、`~/.claude` がリポジトリ内を指していても、`make uninstall` がリポジトリの削除に進む（PR #79 の Codex の再レビューで判明） | `etc/lib/link.sh` の `uninstall_guard` が、確かめられないことを、存在しないことと同じに扱う |
 | D-10 | 低 | 【解消済み：`03a-deploy-targets.md` 10.7 節】`~/.config` など、`HOME` より下のディレクトリに検索の権限が無いと、`make clean` がその中のリンクを無いとみなして成功する。`make uninstall` のあとに壊れたリンクが残るが、Claude Code の状態の保護はすり抜けない | `Makefile` の `unlink_own` が `[ -L ]` で有無を調べる |
 | D-11 | 低 | 【解消済み：`03a-deploy-targets.md` 10.10 節】`make deploy` は、`DOTFILES`、`CLAUDE_FILES`、`nvim` のリンク元が無くても、リンク先の無いリンクを作って成功する（T-7 の調査で判明）。コンテナに写すファイルについては、`etc/test/container_context.sh` がリンク元の有無を確かめる | `Makefile` の `link` が、リンク元の有無を調べない（skill と hook のスクリプトは調べる） |
-| D-12 | 低 | 【未対応】リポジトリのリンク元が、配置先（`~/.tmux.conf` など）を指すリンクで、そこに実ファイルがあると、`make deploy` は実ファイルを `.bak.<timestamp>` に移したあと、互いを指し合うリンクを作って成功する。実ファイルの内容は `.bak.<timestamp>` に残る（PR #86 のレビューで判明。以前からの動作） | `Makefile` の `link` が、退避の前にだけリンク元を確かめる |
+| D-12 | 低 | 【解消済み：`03a-deploy-targets.md` 10.11 節】リポジトリのリンク元が、配置先（`~/.tmux.conf` など）を指すリンクで、そこに実ファイルがあると、`make deploy` は実ファイルを `.bak.<timestamp>` に移したあと、互いを指し合うリンクを作って成功する。実ファイルの内容は `.bak.<timestamp>` に残る（PR #86 のレビューで判明。以前からの動作）。配置先がすでに別の場所を指すリンクである場合も、`make deploy` が同じように互いを指し合うリンクを作っていたので、合わせて直した。`link` を通していなかった skill のリンクも、同じ判定を通すようにした | `Makefile` の `link` が、リンク元の有無を確かめるだけで、退避や置き換えのあとも見えるかどうかを調べない |
 
 ### 2.4 セキュリティ
 

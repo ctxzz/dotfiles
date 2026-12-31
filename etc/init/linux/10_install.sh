@@ -175,10 +175,15 @@ install_pkgs() {
 # 鍵は、一時ファイルに取得し、中の主鍵を確かめてから置く。curl から sudo へ直接渡すと、取得の失敗が
 # 見えず、空の鍵とリポジトリの設定が残って、以後の apt-get update が失敗し続ける。
 # 確認には gpg を使うため、必須のパッケージの導入のあとに呼ぶ。
+#
+# 一時ディレクトリを消せなくても警告にとどめ、終了コードを変えない。残るのは、取得した公開鍵と、
+# 検証の作業用のファイルだけで、秘密は無い
 gh_tmp=""
 cleanup_gh_tmp() {
     verify_end
-    if [ -n "$gh_tmp" ]; then rm -rf "$gh_tmp"; fi
+    if [ -n "$gh_tmp" ] && ! rm -rf "$gh_tmp" 2>/dev/null; then
+        e_warning "一時ディレクトリを消せませんでした: $gh_tmp" || :
+    fi
 }
 trap cleanup_gh_tmp EXIT
 add_gh_apt_repo() {
