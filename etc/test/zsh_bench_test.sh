@@ -1,6 +1,7 @@
 #!/bin/bash
 # zsh に渡す文字列は、bash に展開させない
-# shellcheck disable=SC2016
+# 検査の関数は、名前で間接的に呼ぶ
+# shellcheck disable=SC2016,SC2317,SC2329
 
 # -- START sh test
 #
@@ -49,29 +50,19 @@ check() {
     fi
 }
 
-# check で間接的に呼ぶ
-# shellcheck disable=SC2317,SC2329
 is_equal() { [ "$1" = "$2" ] || { printf '期待: %s\n実際: %s\n' "$2" "$1" | e_indent; return 1; }; }
-# shellcheck disable=SC2317,SC2329
 show_out() { cat "$TMP/out" "$TMP/err" | e_indent; }
-# shellcheck disable=SC2317,SC2329
 rc_is() { [ "$RC" -eq "$1" ] || { echo "終了コード: $RC" | e_indent; show_out; return 1; }; }
-# shellcheck disable=SC2317,SC2329
 has_out() { grep -qF -e "$1" "$TMP/out" || { echo "標準出力に無い: $1" | e_indent; show_out; return 1; }; }
-# shellcheck disable=SC2317,SC2329
 no_out() { ! grep -qF -e "$1" "$TMP/out" "$TMP/err" || { echo "出力にある: $1" | e_indent; show_out; return 1; }; }
-# shellcheck disable=SC2317,SC2329
 has_err() { grep -qF -e "$1" "$TMP/err" || { echo "標準エラーに無い: $1" | e_indent; show_out; return 1; }; }
-# shellcheck disable=SC2317,SC2329
 missing() { [ ! -e "$1" ] || { echo "ある: $1" | e_indent; return 1; }; }
-# shellcheck disable=SC2317,SC2329
 no_temp_files() { is_equal "$(ls -A "$TMP/tmp")" ""; }
 
 # median LABEL: LABEL の行の中央値を、小数点より下を切り捨てて出力する。行が無ければ空
 median() {
     LC_ALL=C awk -v label="$1" 'index($0, "  " label " ") == 1 { sub(/^ *[^ ]+ +/, ""); print int($1) }' "$TMP/out"
 }
-# shellcheck disable=SC2317,SC2329
 median_between() {
     local value
     value="$(median "$1")"
@@ -268,14 +259,12 @@ END
 }
 
 # in_order TITLE: TITLE の表が、割合の大きい順に並んでいる
-# shellcheck disable=SC2317,SC2329
 in_order() {
     rows "$1" | LC_ALL=C awk 'NR > 1 && $1 > last { bad = 1 } { last = $1 } END { exit bad || NR < 2 }' || { show_out; return 1; }
 }
 
 # slow_share: 20_slow.zsh の 1 行目の時間が、少なくとも sleep の 0.2 秒ある。時間は、割合、倍率、中央値を掛けて求める。
 # どれも丸めた値なので、2 割の余裕をもたせる
-# shellcheck disable=SC2317,SC2329
 slow_share() {
     local share factor
     share="$(rows 時間のかかった行 | awk '$3 == ".zsh/20_slow.zsh:1" { print $1 }')"
@@ -386,7 +375,6 @@ home_checks() {
 }
 
 # all_gone: HOME/pids に書かれたプロセスが、1 つも残っていない
-# shellcheck disable=SC2317,SC2329
 all_gone() {
     local pid
     [ "$(grep -c '' "$H/pids")" -ge 2 ] || { echo "起動した zsh とその子の番号が無い" | e_indent; return 1; }
@@ -399,7 +387,7 @@ all_gone() {
 # stopper: 計測を、新しいセッションの中で始め、待っているところ（HOME/pids に 2 行）で止める。
 # 引数は HOW HOME COMMAND...。HOW が ctrl-c なら端末から Ctrl-C を送り、数字ならそのシグナルを計測だけに送る
 STOPPER='
-import os, pty, signal, sys, time
+import os, pty, select, signal, subprocess, sys, time
 how, home, command = sys.argv[1], sys.argv[2], sys.argv[3:]
 pid, master = pty.fork()
 if not pid:
@@ -407,20 +395,37 @@ if not pid:
     signal.signal(signal.SIGINT, signal.SIG_DFL)
     os.execvp(command[0], command)
 pids = os.path.join(home, "pids")
-end = time.time() + 60
-while time.time() < end and not (os.path.exists(pids) and open(pids).read().count("\n") >= 2):
+end = time.time() + 30
+
+def drain():
+    # macOS では、端末に読まれていない出力（^C のエコーなど）があると、端末を閉じるプロセスが終わらない
+    try:
+        if select.select([master], [], [], 0.05)[0] and os.read(master, 4096):
+            return
+    except OSError:
+        pass
     time.sleep(0.05)
+
+def give_up(reason):
+    print(reason, file=sys.stderr)
+    subprocess.run(["ps", "-A", "-o", "pid,ppid,pgid,stat,command"], stdout=sys.stderr)
+    os.kill(pid, 9)
+    sys.exit(99)
+
+while not (os.path.exists(pids) and open(pids).read().count("\n") >= 2):
+    if time.time() > end:
+        give_up("起動した zsh が、待つところまで進みません")
+    drain()
 if how == "ctrl-c":
     os.write(master, b"\x03")
 else:
     os.kill(pid, int(how))
 while time.time() < end:
+    drain()
     done, status = os.waitpid(pid, os.WNOHANG)
     if done:
         sys.exit(128 + os.WTERMSIG(status) if os.WIFSIGNALED(status) else os.WEXITSTATUS(status))
-    time.sleep(0.05)
-os.kill(pid, 9)
-sys.exit(99)
+give_up("止めたあとも、計測が終わりません")
 '
 
 # hang_when CONDITION: 条件が成り立つときに、.zshrc の途中で止まるようにする。
@@ -444,23 +449,30 @@ check_stop() {
     check "$1: 一時ファイルが残らない" no_temp_files
 }
 
-stop_checks() {
-    e_header "ZB-08: 途中で止めると、子のプロセスと一時ファイルを残さない"
+stop_no_tty_checks() {
+    e_header "ZB-08: 途中で止めると、子のプロセスと一時ファイルを残さない（端末なし）"
     hang_when '-z $TTY'
     check_stop "端末なしの計測中に Ctrl-C" ctrl-c 130
     hang_when '-z $TTY'
     check_stop "端末なしの計測中に TERM" 15 143
+    # pty_run.py が後始末をしない場合。計測のスクリプトだけで、子孫まで止める
+    hang_when '-z $TTY'
+    hide_python
+    check_stop "python3 なしの計測中に TERM" 15 143
+}
+
+stop_tty_checks() {
+    e_header "ZB-08: 途中で止めると、子のプロセスと一時ファイルを残さない（端末あり）"
     hang_when '-n $TTY'
     check_stop "端末ありの計測中に Ctrl-C" ctrl-c 130
     hang_when '-n $TTY'
     check_stop "端末ありの計測中に TERM" 15 143
     hang_when '-n $TTY'
     check_stop "端末ありの計測中に HUP" 1 129
-    # pty_run.py が後始末をしない場合。計測のスクリプトだけで、子孫まで止める
-    hang_when '-z $TTY'
-    hide_python
-    check_stop "python3 なしの計測中に TERM" 15 143
+}
 
+timeout_checks() {
+    e_header "ZB-08: 制限時間を過ぎたときも、子のプロセスと一時ファイルを残さない"
     hang_when '-n $TTY'
     run_bench ZSH_BENCH_TIMEOUT=2 --runs 1 --warmup 1
     check "制限時間を過ぎた: 終了コードが 1" rc_is 1
@@ -480,18 +492,36 @@ make_checks() {
     check "make help に出る" has_out "make bench-zsh"
 }
 
+# run_groups NAME...: 検査のまとまりを、それぞれの使い捨ての場所で並行して実行し、結果を順に表示する。
+# ほとんどが待つ時間なので、並行にすると、全体の時間が短くなる
+run_groups() {
+    local base="$TMP" name pid pids=()
+    for name in "$@"; do
+        mkdir "$base/$name"
+        (
+            trap - EXIT
+            TMP="$base/$name"
+            H="$TMP/home"
+            "$name"
+            exit "$ERR"
+        ) > "$base/$name.log" 2>&1 &
+        pids+=("$!")
+    done
+    for name in "$@"; do
+        pid="${pids[0]}"
+        pids=("${pids[@]:1}")
+        wait "$pid" || ERR=1
+        cat "$base/$name.log"
+    done
+}
+
 make_checks
 if test_require zsh "ZB-01 〜 ZB-08"; then
-    argument_checks
-    preflight_checks
-    no_python_checks
+    groups=(argument_checks preflight_checks no_python_checks)
     if test_require python3 "ZB-02、ZB-03、ZB-06 〜 ZB-08"; then
-        condition_checks
-        target_checks
-        profile_checks
-        home_checks
-        stop_checks
+        groups+=(condition_checks target_checks profile_checks home_checks stop_no_tty_checks stop_tty_checks timeout_checks)
     fi
+    run_groups "${groups[@]}"
 fi
 
 if [ "$ERR" -eq 0 ]; then
