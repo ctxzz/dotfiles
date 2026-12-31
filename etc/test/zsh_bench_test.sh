@@ -149,17 +149,17 @@ condition_checks() {
     # 新しいターミナルに無い環境変数を、計測する zsh に渡さないことも確かめる
     RC=0
     env -i HOME="$H" TMPDIR="$TMP/tmp" TERM=xterm-256color LANG=C PATH="$PATH" TMUX=/x,1,0 VIMRUNTIME=/x \
-        python3 -I "$PTY" "$TMP/tty" "$BASH" "$BENCH" --runs 3 --warmup 1 > "$TMP/out" 2> "$TMP/err" < /dev/null || RC=$?
+        python3 -I "$PTY" "$TMP/tty" "$BASH" "$BENCH" --runs 2 --warmup 1 > "$TMP/out" 2> "$TMP/err" < /dev/null || RC=$?
     check "終了コードが 0" rc_is 0
     check "標準エラーに何も出さない" is_equal "$(cat "$TMP/err")" ""
-    check "端末なし、端末ありの順に、準備 1 回と計測 3 回ずつ起動する" is_equal "$(tr '\n' ' ' < "$H/rc")" \
-        "none none none none terminal terminal terminal terminal "
-    check "非対話も含めて、.zshenv を 12 回読む" is_equal "$(grep -c '' "$H/env")" 12
+    check "端末なし、端末ありの順に、準備 1 回と計測 2 回ずつ起動する" is_equal "$(tr '\n' ' ' < "$H/rc")" \
+        "none none none terminal terminal terminal "
+    check "非対話も含めて、.zshenv を 9 回読む" is_equal "$(grep -c '' "$H/env")" 9
     check "TMUX と VIMRUNTIME を渡さない" is_equal "$(sort -u "$H/env")" "none none"
     check ".zshrc の 0.2 秒が、端末なしの中央値に現れる" median_between "対話、端末なし" 200 2000
     check ".zshrc の 0.2 秒が、端末ありの中央値に現れる" median_between "対話、端末あり" 200 2000
     check "非対話の中央値には現れない" [ "$(median 非対話)" -lt "$(median "対話、端末なし")" ]
-    check "回数を表示する" has_out "準備 1 回のあと、3 回"
+    check "回数を表示する" has_out "準備 1 回のあと、2 回"
     check "OS、zsh の版、マシン、日時を表示する" is_equal "$(grep -cE '^  (OS|zsh|マシン|日時): +[^ ]' "$TMP/out")" 4
 
     new_home
@@ -171,15 +171,15 @@ condition_checks() {
 target_checks() {
     e_header "ZB-03: 目標との比較。どちらでも、終了コードは 0"
     new_home
-    echo 'sleep 0.2' >> "$H/.zshrc"
-    run_bench --runs 1 --warmup 1 --target 100
+    echo 'sleep 0.02' >> "$H/.zshrc"
+    run_bench --runs 1 --warmup 1 --target 10
     check "超える: 終了コードが 0" rc_is 0
-    check "超える: 超えていると表示する" has_out "目標: 100 ms を超えています"
+    check "超える: 超えていると表示する" has_out "目標: 10 ms を超えています"
     run_bench --runs 1 --warmup 1 --target 60000
     check "超えない: 終了コードが 0" rc_is 0
     check "超えない: 超えていないと表示する" has_out "目標: 60000 ms を超えていません"
-    run_bench ZSH_BENCH_TARGET_MS=150 --runs 1 --warmup 1
-    check "環境変数で変えられる" has_out "目標: 150 ms を超えています"
+    run_bench ZSH_BENCH_TARGET_MS=15 --runs 1 --warmup 1
+    check "環境変数で変えられる" has_out "目標: 15 ms を超えています"
 }
 
 preflight_checks() {
@@ -248,20 +248,84 @@ rows() {
     awk -v title="$1" 'index($0, title) == 1 { on = 1; next } $0 == "" { on = 0 } on' "$TMP/out"
 }
 
+# trace_lines START: 時刻の決まった、1 回分の実行の記録を出力する。START は、始まりの秒
+trace_lines() {
+    local time depth number name command
+    printf '\036B\037%s.0\n' "$1"
+    while IFS='|' read -r time depth number name command; do
+        printf '\036%s\037%s\037%s\037%s\037%s\n' "$1.$time" "$depth" "$number" "$name" "$command"
+    done <<END
+10|0|1|$H/.zshenv|x=1
+15|0|1|$H/.zshrc|x=1
+20|0|2|$H/.zshrc|source $H/.zsh/20_slow.zsh
+25|0|1|$H/.zsh/20_slow.zsh|slow
+30|1|0|slow|sleep 1
+50|1|3|$H/.zshrc|mise activate zsh
+70|0|3|$H/.zshrc|eval 'x=1'
+80|0|0|zsh|exit
+END
+    printf '\036E\037%s.90\0370\n' "$1"
+}
+
+# in_order TITLE: TITLE の表が、割合の大きい順に並んでいる
+# shellcheck disable=SC2317,SC2329
+in_order() {
+    rows "$1" | LC_ALL=C awk 'NR > 1 && $1 > last { bad = 1 } { last = $1 } END { exit bad || NR < 2 }' || { show_out; return 1; }
+}
+
+# slow_share: 20_slow.zsh の 1 行目の時間が、少なくとも sleep の 0.2 秒ある。時間は、割合、倍率、中央値を掛けて求める。
+# どれも丸めた値なので、2 割の余裕をもたせる
+# shellcheck disable=SC2317,SC2329
+slow_share() {
+    local share factor
+    share="$(rows 時間のかかった行 | awk '$3 == ".zsh/20_slow.zsh:1" { print $1 }')"
+    factor="$(sed -n 's/^.*通常の \([0-9.]*\) 倍.*$/\1/p' "$TMP/out")"
+    LC_ALL=C awk -v share="$share" -v factor="$factor" -v median="$(median "対話、端末あり")" \
+        'BEGIN { exit !(share / 100 * factor * median >= 160) }' || { show_out; return 1; }
+}
+
 profile_checks() {
     e_header "ZB-06: 内訳"
+    new_home
+    # 集計の計算は、時刻の決まった記録で確かめる。実際に待つ時間の順は、遅い機械で入れ替わる
+    { trace_lines 100; trace_lines 200; } > "$TMP/trace"
+    RC=0
+    HOME="$H" RC_DIR="$H" RUNS=2 LC_ALL=C awk -f "$DOTPATH/etc/bench/zsh_startup_profile.awk" "$TMP/trace" \
+        > "$TMP/out" 2> "$TMP/err" || RC=$?
+    check "決まった記録: 終了コードが 0" rc_is 0
+    check "決まった記録: 1 回の平均と、ファイル、行、処理ごとの割合" is_equal "$(LC_ALL=C sort "$TMP/out" | tr '\t' ' ')" "$(LC_ALL=C sort <<'END'
+mean 900000 1 回の平均（マイクロ秒）
+file 1111 zsh 本体の起動
+file 556 .zshenv
+file 3889 .zshrc（本体）
+file 3333 .zsh/20_slow.zsh
+file 1111 zsh 本体の終了
+line 556 .zshenv:1
+line 556 .zshrc:1
+line 556 .zsh/20_slow.zsh:読み込み
+line 2778 .zsh/20_slow.zsh:1
+line 3333 .zshrc:3
+item 2222 mise activate（実行）
+item 1111 mise activate（eval）
+END
+)"
+    RC=0
+    HOME="$H" RC_DIR="$H" RUNS=3 LC_ALL=C awk -f "$DOTPATH/etc/bench/zsh_startup_profile.awk" "$TMP/trace" \
+        > "$TMP/out" 2> "$TMP/err" || RC=$?
+    check "決まった記録: 回数が足りないと、終了コードが 1" rc_is 1
+
     new_home
     cat >> "$H/.zshrc" <<'END'
 SECRET=synthetic_secret
 for f in ~/.zsh/[0-9]*.(sh|zsh); do source "$f"; done
-compinit() { sleep 0.05 }
+compinit() { sleep 0.02 }
 compinit -C
 eval "$(zoxide init zsh)"
 [[ -z $TTY ]] || source <(fzf --zsh)
 END
-    # 関数の定義だけのファイル、いちばん待つファイル、外部のコマンドの eval、PS4 を変えるファイル（pure と同じ形）
+    # 関数の定義だけのファイル、0.2 秒待つファイル、外部のコマンドの eval、PS4 を変えるファイル（pure と同じ形）
     echo 'unused() { : }' > "$H/.zsh/10_functions.zsh"
-    echo 'slow() { sleep 0.4 }; slow' > "$H/.zsh/20_slow.zsh"
+    echo 'slow() { sleep 0.2 }; slow' > "$H/.zsh/20_slow.zsh"
     echo 'eval "$(mise activate zsh)"' > "$H/.zsh/30_mise.zsh"
     cat > "$H/.zsh/40_ps4.zsh" <<'END'
 setopt prompt_subst
@@ -271,16 +335,15 @@ setopt prompt_subst
     PROMPT4='%F{yellow}${(l:${(%)depth[1]}::+:)}%f ${${${${(%)depth[2]}:#${(%)depth[3]}}:+"'$main'"}:-"'$second'"}%F{242}>%f '
 }
 END
-    printf '#!/bin/sh\nsleep 0.2\necho "sleep 0.1"\n' > "$TMP/tools/mise"
-    printf '#!/bin/sh\necho "sleep 0.1"\n' > "$TMP/tools/zoxide"
-    printf '#!/bin/sh\nsleep 0.1\necho "sleep 0.05"\n' > "$TMP/tools/fzf"
+    printf '#!/bin/sh\nsleep 0.05\necho "sleep 0.02"\n' > "$TMP/tools/mise"
+    printf '#!/bin/sh\necho "sleep 0.02"\n' > "$TMP/tools/zoxide"
+    printf '#!/bin/sh\nsleep 0.05\necho "sleep 0.02"\n' > "$TMP/tools/fzf"
     chmod +x "$TMP/tools"/*
     TOOLS="$TMP/tools"
     run_bench --runs 2 --warmup 1 --profile
     check "終了コードが 0" rc_is 0
-    check "通常の計測も表示する" median_between "対話、端末あり" 1000 20000
-    check "ファイルごと: 待つ時間の長い順になる" is_equal "$(rows ファイルごと | awk 'NR <= 3 { print $3 }' | tr '\n' ' ')" \
-        ".zsh/20_slow.zsh .zshrc（本体） .zsh/30_mise.zsh "
+    check "通常の計測も表示する" median_between "対話、端末あり" 200 20000
+    check "ファイルごと: 待つ時間の長い順になる" in_order ファイルごと
     check "ファイルごと: 読んだファイルが、すべて出る" is_equal \
         "$(rows ファイルごと | awk '{ print $3 }' | grep '^\.' | LC_ALL=C sort | tr '\n' ' ')" \
         ".zsh/10_functions.zsh .zsh/20_slow.zsh .zsh/30_mise.zsh .zsh/40_ps4.zsh .zshenv .zshrc（本体） "
@@ -289,8 +352,9 @@ END
     check "処理ごと: 外部のコマンドの実行と eval、compinit、fzf を分けて出す" is_equal \
         "$(rows 処理ごと | sed 's/^.*%  //' | LC_ALL=C sort | tr '\n' '|')" \
         "compinit|fzf --zsh（実行と、出力の読み込み）|mise activate（eval）|mise activate（実行）|zoxide init（eval）|zoxide init（実行）|"
-    check "処理ごと: いちばん待つものが先頭になる" is_equal "$(rows 処理ごと | sed -n '1s/^.*%  //p')" "mise activate（実行）"
-    check "行ごと: いちばん待つ行が先頭になる" is_equal "$(rows 時間のかかった行 | sed -n '1s/^.*%  //p')" ".zsh/20_slow.zsh:1"
+    check "処理ごと: 待つ時間の長い順になる" in_order 処理ごと
+    check "行ごと: 待つ時間の長い順になる" in_order 時間のかかった行
+    check "行ごと: 0.2 秒待つ行に、その時間が付く" slow_share
     check "コマンドの内容を表示しない" no_out synthetic_secret
     check "一時ファイルが残らない" no_temp_files
 
