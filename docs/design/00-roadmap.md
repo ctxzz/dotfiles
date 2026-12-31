@@ -36,8 +36,8 @@
 | CI | `.github/workflows/test.yml` `.github/dependabot.yml` | ubuntu-latest と macos-latest で `make test` |
 | 文書 | `README.md` `STRUCTURE.md` `WORKSPACE.md` `nvim/README.md` `.config/mise/README.md` | なし |
 
-リポジトリ直下に `CLAUDE.md` と `AGENTS.md` は存在しない。
-`claude/CLAUDE.md` は `~/.claude/CLAUDE.md` に配るグローバル設定であり、このリポジトリ自体の開発規約ではない。
+リポジトリ直下の `AGENTS.md` が、このリポジトリで作業する AI への指示である。`CLAUDE.md` は、それを読み込む 1 行（`@AGENTS.md`）だけを持つ。どちらも `$HOME` には配置しない。
+`claude/CLAUDE.md` は `~/.claude/CLAUDE.md` に配るグローバル設定であり、このリポジトリ自体への指示ではない。
 
 ### 1.2 Makefile の全ターゲット
 
@@ -179,7 +179,7 @@ PR-6 で、Edit と Write のツールによる編集に確認を求めるよう
 | ID | 重要度 | 課題 | 根拠 |
 |---|---|---|---|
 | R-1 | 中 | 【fzf は解消済み（Z-3）。zsh-completions は未対応】fzf が 3 経路で入る（Brewfile、zinit の `gh-r` が 2 回、Linux の mise）。zsh-completions も Brewfile と zinit の両方にある | `Brewfile`、`.zsh/60_zinit.zsh` 28–32 行目、`mise-tools.toml` |
-| R-2 | 低 | mise の shims を `.zshenv` で PATH に入れたうえで、`.zsh/00_base.zsh` で `mise activate` も実行する | `.zshenv` 4 行目、`.zsh/00_base.zsh` 15–17 行目 |
+| R-2 | 低 | mise の shims を `.zshenv` で PATH に入れたうえで、`.zsh/00_base.zsh` で `mise activate` も実行する。利用者の Mac では、`mise activate` が起動の内訳の 16.7 %（およそ 19 ms）だった。実装担当の環境では、片方だけを外しても速くならなかった（`04-startup.md` 4 章）。Phase 5b-2 で扱う | `.zshenv` 4 行目、`.zsh/00_base.zsh` 15–17 行目 |
 | R-3 | 低 | `bin/path` が存在しない `etc/lib/standard.sh` を source しており、動作しない | `bin/path` 4 行目 |
 | R-4 | 低 | `etc/install` が `vital.sh` 相当の関数を別実装で持つ。`.zsh/Makefile` は使われていない | `etc/install`、`.zsh/Makefile` |
 
@@ -188,7 +188,7 @@ PR-6 で、Edit と Write のツールによる編集に確認を求めるよう
 | ID | 重要度 | 課題 | 根拠 |
 |---|---|---|---|
 | X-1 | 中 | `STRUCTURE.md` が実在しないファイルを列挙している（`mise_setup.sh`、`linux_install.sh`、`.tmp.gitconfig`、`windows_install.ps1` など） | `STRUCTURE.md` と `git ls-files` の比較 |
-| X-2 | 中 | このリポジトリを編集する AI エージェント向けの規約（`AGENTS.md`、リポジトリ直下の `CLAUDE.md`）がない | `git ls-files` |
+| X-2 | 中 | 【解消済み：`AGENTS.md`】このリポジトリを編集する AI エージェント向けの規約（`AGENTS.md`、リポジトリ直下の `CLAUDE.md`）がない | `git ls-files` |
 | X-3 | 低 | 複数のスクリプトが存在しない `etc/README.md` を参照している | `etc/init/init.sh` 9 行目ほか |
 
 ### 2.7 調査中に判明した mise の挙動
@@ -354,7 +354,7 @@ flowchart TD
 | PR-8 | Phase 5a-2。`make update` の修正（現在のブランチを対象にし、submodule は記録済みコミットに合わせる）。PR #69（`05a-init-upgrade.md` の PR-C） | 小 | I-2、I-4 |
 | PR-9 | Phase 3b。コンテナでの冪等性テスト（init を 2 回実行して差分なし）、Neovim のヘッドレス起動、zsh の起動スモークテスト。CI で Ubuntu コンテナだけを定期実行。PR-9A（イメージに写すファイルをコミット済みの内容に限る）と PR-9B（統合テスト）に分ける（`03c-integration-tests.md`） | 中 | T-7（PR-9A）、Phase 3.2、3.3、3.5（PR-9B） |
 | PR-10 | Phase 5b。外部スクリプトの取得元をバージョン固定し、可能なものはチェックサムを検証。ツールごとの管理主体の表を作成。fzf などの重複を解消。PR-10A（Linux の取得元の検証と、取得元の一覧。`05b-sources.md`）と PR-10B（zinit の本体とプラグインの固定。同 9 章）に分ける | 中 | S-3、S-4、R-1 |
-| PR-11 | Phase 4。計測スクリプト（`04-startup.md`。実装済み）と計測結果。目標値を超える場合のみ最適化 | 小〜中 | R-2 |
+| PR-11 | Phase 4。計測スクリプト（`04-startup.md`。実装済み）と計測結果。目標を下回ったので、最適化はしない。R-2 は Phase 5b-2 で扱う | 小〜中 | — |
 | PR-12 | Phase 6。README、`STRUCTURE.md` の全面更新、トラブルシューティング、デッドコードの削除 | 中 | X-1、X-3、R-3、R-4 |
 
 各 PR は、その変更に対応する文書の更新とテストの追加を含める。
@@ -425,7 +425,7 @@ flowchart TD
 | `windows-latest` での CI（Phase 3.7） | 判断事項 1 の推奨が A であるため。構文チェックはコンテナの `pwsh` で足りる |
 | 全ツールのバージョン固定、mise の lockfile（Phase 5.2） | グローバルな CLI ツールは最新を使う運用のほうが実態に合う。固定は外部スクリプトの取得元、Actions、submodule、Neovim プラグインに限る。mise の lockfile は、グローバル設定での挙動を Phase 5b-1 で確認し、いまの配置では採用しないと決めた（`05b-sources.md` 6.2 節） |
 | 完全なロールバック機構（Phase 5.4） | Homebrew は旧バージョンへの復帰を公式には支援しない。ツールごとの復旧手順を文書に書くにとどめる |
-| zsh の非同期初期化や遅延読み込み（Phase 4.3） | 計測結果が出るまで着手しない |
+| zsh の非同期初期化や遅延読み込み（Phase 4.3） | 利用者の Mac での起動時間が、目標の半分以下だった（`04-startup.md` 4 章） |
 
 ---
 
@@ -488,10 +488,11 @@ flowchart TD
 
 - mise bootstrap と mise dot（どちらも 2026 年 7 月に experimental を外れた）で、make deploy と make clean のリンク処理、Linux の apt、macOS の Brewfile と defaults、ログインシェルの変更を置き換えられるかを評価する。置き換えるかどうかは、評価のあとに決める。評価では、~/.claude の状態の保護、グローバルの skill との共存、設定から行を消したときの動作、mise が無い時点での初回の手順を確かめる。track と自動同期は、公開のリポジトリなので使わない
 - 設定とロックファイルを `MISE_ENV` で分ける案も、あわせて評価する。いまの配置（`conf.d` へのリンク）では、普段の操作でロックファイルが書き換わることを、5b-1 の実験で確かめた。結果は `05b-sources.md` 6.2 節にある
+- R-2（mise の shims と `mise activate` の両方を使うこと）も、ここで扱う。計測の結果は `04-startup.md` 4 章にある。実装担当の環境では、shims と `activate` の片方だけを外しても速くならなかったので、両方の使い方を合わせて見直す
 
 ### Phase 4 起動時間
 
-状態：計測の道具（`make bench-zsh`）は実装した。設計は `04-startup.md` にある。最適化は、利用者の Mac での計測の結果を見て決める。
+状態：計測して、閉じた。最適化はしない。利用者の Mac で、目標と比べる条件（対話、ログイン、端末あり）の中央値が 115 ms と 120 ms で、目標の 300 ms の半分以下だったためである。計測の道具（`make bench-zsh`）の設計と、計測の結果は `04-startup.md` にある。以下は開始前の方針である。
 
 - `zsh -i -c exit` を計測するスクリプトを `etc/bench/` に置く。
 - `hyperfine` は使わない。疑似端末の中で繰り返しだけを実行する形にすると、`hyperfine` の利点が小さく、macOS と Linux の両方に導入するものが増えるためである。時間は、zsh の `zsh/datetime` で測る。
@@ -501,7 +502,11 @@ flowchart TD
 
 - テストの時間を減らす。macOS の CI が 20 分の制限に近づいたので、応急の対応として 30 分に延ばしてある（PR #93）。
 - README は導入と日常操作、`STRUCTURE.md` は構成、`docs/` は設計と手順に役割を分ける。
-- `AGENTS.md` を正とし、リポジトリ直下の `CLAUDE.md` からはそれを参照する方式を候補とする。各ツールの読み込み仕様は Phase 開始時に確認する。
+- `AGENTS.md` を正とし、リポジトリ直下の `CLAUDE.md` からはそれを参照する。この形で追加した（X-2）。
+- 次の小さな課題を扱うかどうかを決める。
+  - `.zcompdump` が 24 時間より古いと、補完の関数の数が変わるまで、起動のたびに `compinit` の全体が走る（再現の条件は `04-startup.md` 2.5 節）
+  - `brew shellenv` が、`~/.zprofile` と `.zsh/00_base.zsh` の 2 か所で実行される。合計で起動の内訳の 11.0 % で、片方を省いても 5 ms から 7 ms なので、いまは対処しない
+  - `DOCTOR_ARGS` と `BENCH_ARGS` が、シェルのコマンドとして解釈される（`Makefile` のレシピに、引用符なしで展開される）
 
 ---
 
