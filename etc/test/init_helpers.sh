@@ -14,7 +14,7 @@
 #     使い捨ての環境の中であることを確かめる（check_isolation）。
 
 # 初期化スクリプトが使う、基本のコマンド。ほかに要るものがあれば init_harness に渡す。
-INIT_BASE_COMMANDS="bash basename dirname tr sed awk grep cksum cmp readlink id date
+INIT_BASE_COMMANDS="bash env basename dirname tr sed awk grep cksum cmp readlink id date
     mkdir ln cp mv rm chmod mktemp"
 
 REAL_MAKE=""
