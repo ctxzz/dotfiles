@@ -23,7 +23,8 @@ TEST_HOME="$TEST_BASE"
 export HOME="$TEST_HOME"
 
 cleanup_deploy_test() {
-    parallel_stop
+    # ランナーが強制終了を始める 10 秒より前に、残りを止め終える
+    parallel_stop 5
     unlock_dir
     if [ -n "$TEST_BASE" ] && [ -d "$TEST_BASE" ]; then
         rm -rf "${TEST_BASE:?}"
@@ -2342,7 +2343,7 @@ start_group() {
     set +m
 }
 show_group() {
-    cat "$TEST_BASE/$1.out"
+    cat "$TEST_BASE/$1.out" || ng "出力を表示できない: $TEST_BASE/$1.out"
     [ "$2" -eq 0 ] || ERR=1
 }
 

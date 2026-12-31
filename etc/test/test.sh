@@ -47,12 +47,46 @@ FAILED=()
 TIMES=()  # 1 件ごとに「秒数、タブ、ファイル名」
 WORK=""   # 並行に実行するファイルの、出力とスキップの記録を置く場所
 
+# in_session FILE: FILE を、端末から切り離したセッションで実行する。必ず & を付けて呼ぶ（戻らない）。
+# 途中で止められたときに、子孫までまとめて止めるためと、対話の zsh を同時に起動すると、端末を取り合って
+# 止まるためである。
+# 裏のプロセスは INT と QUIT を無視して始まり、テストの trap が効かないので、既定の動作に戻す
+in_session() {
+    # shellcheck disable=SC2016
+    exec perl -MPOSIX=setsid -e '
+        $SIG{INT} = $SIG{QUIT} = "DEFAULT";
+        setsid() or die "setsid: $!\n";
+        exec { $ARGV[0] } @ARGV or die "exec: $!\n"' \
+        bash "$1"
+}
+
+# skip_log_is_ok: 全体のスキップの記録を読める
+skip_log_is_ok() { [ -f "$SKIP_LOG_FILE" ] && [ -r "$SKIP_LOG_FILE" ]; }
+
 # run_test FILE: 実行権限の有無によらず bash で実行する。出力は解釈せずそのまま流す
 run_test() {
-    local start="$SECONDS" rc=0
+    local start="$SECONDS" rc=0 log_ok=1
 
     e_header "テスト実行中: ${1##*/}"
-    bash "$1" || rc=$?
+    skip_log_is_ok || log_ok=0
+    if has perl; then
+        # 裏で実行して待つのは、待っている間もシグナルを受け取れるようにするため。
+        # 標準入力は渡す（& だけでは /dev/null になる）。閉じられていれば /dev/null にする
+        { : <&0; } 2>/dev/null || exec < /dev/null
+        parallel_trap
+        in_session "$1" <&0 &
+        PARALLEL_PIDS=("$!")
+        wait "$!" || rc=$?
+        PARALLEL_PIDS=()
+        trap - TERM HUP
+    else
+        bash "$1" || rc=$?
+    fi
+    # 前のファイルが記録を壊していたときは、このファイルの失敗にはしない
+    if [ "$log_ok" -eq 1 ] && ! skip_log_is_ok; then
+        e_failure "スキップの記録を読めなくなりました: $SKIP_LOG_FILE"
+        rc=1
+    fi
     record_result "$1" "$rc" $((SECONDS - start))
 }
 
@@ -79,34 +113,31 @@ alone_reason() {
     printf '%s\n' "${line#*: }"
 }
 
-# start_parallel N: POOL の N 番目のファイルを裏で実行する（parallel_run から呼ぶ）。
-# 端末から切り離したセッションにする。同じ端末で対話の zsh を同時に起動すると、端末を取り合って
-# 止まるためと、途中で止められたときに、子孫までまとめて止めるためである。
-# 裏のプロセスは INT と QUIT を無視して始まり、テストの trap が効かないので、既定の動作に戻す
+# start_parallel N: POOL の N 番目のファイルを裏で実行する（parallel_run から呼ぶ）
 POOL=()
 start_parallel() {
     : > "$WORK/$1.skip"
-    # shellcheck disable=SC2016
-    TEST_SKIP_LOG="$WORK/$1.skip" perl -MPOSIX=setsid -e '
-        $SIG{INT} = $SIG{QUIT} = "DEFAULT";
-        setsid() or die "setsid: $!\n";
-        exec { $ARGV[0] } @ARGV or die "exec: $!\n"' \
-        bash "${POOL[$1]}" > "$WORK/$1.out" 2>&1 < /dev/null &
+    TEST_SKIP_LOG="$WORK/$1.skip" in_session "${POOL[$1]}" > "$WORK/$1.out" 2>&1 < /dev/null &
     PARALLEL_PID=$!
 }
 
-# show_parallel N RC SEC: 終わったファイルの出力をまとめて表示し、スキップの記録を全体の記録に足す
+# show_parallel N RC SEC: 終わったファイルの出力をまとめて表示し、スキップの記録を全体の記録に足す。
+# どちらかができなければ、結果を確かめられないので、そのファイルを失敗にする
 show_parallel() {
-    local file="${POOL[$1]}"
+    local file="${POOL[$1]}" rc="$2"
     e_header "テスト実行中: ${file##*/}"
-    cat "$WORK/$1.out"
-    if [ -f "$WORK/$1.skip" ] && [ -r "$WORK/$1.skip" ]; then
-        cat "$WORK/$1.skip" >> "$SKIP_LOG_FILE"
-    else
-        e_failure "スキップの記録を読めません: $WORK/$1.skip"
-        ERR=1
+    if ! cat "$WORK/$1.out"; then
+        e_failure "出力を表示できません: $WORK/$1.out"
+        rc=1
     fi
-    record_result "$file" "$2" "$3"
+    if [ ! -f "$WORK/$1.skip" ] || [ ! -r "$WORK/$1.skip" ]; then
+        e_failure "スキップの記録を読めません: $WORK/$1.skip"
+        rc=1
+    elif ! cat "$WORK/$1.skip" >> "$SKIP_LOG_FILE"; then
+        e_failure "スキップの記録を、全体の記録に足せません: $SKIP_LOG_FILE"
+        rc=1
+    fi
+    record_result "$file" "$rc" "$3"
 }
 
 # run_files FILE...: 同時に実行してよいファイルを並行に実行し、そのあとで残りを 1 つずつ実行する。
@@ -159,7 +190,7 @@ cleanup_runner() {
 report() {
     local n_skip=0 skips="" file label reason name sec
 
-    if [ -f "$SKIP_LOG_FILE" ] && [ -r "$SKIP_LOG_FILE" ]; then
+    if skip_log_is_ok; then
         while IFS=$'\t' read -r file label reason; do
             n_skip=$((n_skip + 1))
             skips="${skips}    - ${file}: ${label}: ${reason}"$'\n'

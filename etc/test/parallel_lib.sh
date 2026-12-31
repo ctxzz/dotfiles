@@ -24,17 +24,14 @@ parallel_jobs() {
 # parallel_run COUNT START SHOW: 0 から COUNT-1 までの仕事を、PARALLEL_JOBS 個まで同時に実行する。
 #   START 番号               仕事を裏で起動し、プロセスの番号を PARALLEL_PID に入れる
 #   SHOW 番号 終了コード 秒  終わった仕事の結果を表示する。終わった順ではなく、番号の順に呼ぶ
-# bash 3.2 には wait -n が無いので、動いているものの一覧を 0.2 秒ごとに見る。
-# 実行中は TERM と HUP を受けたら exit する。既定の動作のままでは、EXIT の trap の間、bash が子の終わりを
-# 受け取らず、parallel_stop の jobs が、終わった子を動いていると返し続ける
+# bash 3.2 には wait -n が無いので、動いているものの一覧を 0.2 秒ごとに見る
 PARALLEL_PID=""
 PARALLEL_PIDS=()  # 動いているもの。番号を添え字にする
 parallel_run() {
     local count="$1" start="$2" show="$3" next=0 shown=0 active=0 i rc running
     local started=() codes=() secs=()
     PARALLEL_PIDS=()
-    trap 'exit 143' TERM
-    trap 'exit 129' HUP
+    parallel_trap
     while [ "$shown" -lt "$count" ]; do
         while [ "$active" -lt "$PARALLEL_JOBS" ] && [ "$next" -lt "$count" ]; do
             started[next]="$SECONDS"
@@ -62,20 +59,51 @@ parallel_run() {
     trap - TERM HUP
 }
 
-# parallel_stop: 動いている仕事を、子孫まで止めて、終わるのを待つ。何も動いていなければ何もしない。
+# parallel_trap: 仕事が動いている間、TERM と HUP を受けたら exit し、EXIT の trap で後片付けをする。
+# 既定の動作で終わると、EXIT の trap の間、bash が子の終わりを受け取らず、終わった子がゾンビのまま残る。
+# make や timeout は、同じシグナルを続けて送ることがあるので、2 度目からは無視する
+parallel_trap() {
+    trap 'trap "" TERM HUP; exit 143' TERM
+    trap 'trap "" TERM HUP; exit 129' HUP
+}
+
+# group_is_alive PGID: プロセスグループに、動いているものがあれば 0。親が引き取らないゾンビは数えない。
+# グループを分ける前のプロセスも、番号が PGID なら数える
+group_is_alive() {
+    kill -0 -- "-$1" 2>/dev/null || kill -0 "$1" 2>/dev/null || return 1
+    # ps が使えなければ、動いているとみなす
+    ps -A -o pid= -o pgid= -o stat= 2>/dev/null | awk -v id="$1" '
+        ($1 == id || $2 == id) && $3 !~ /^Z/ { alive = 1 }
+        END { exit !(alive || NR == 0) }'
+}
+
+# signal_group SIGNAL PGID: 起動した直後で、まだグループが分かれていなければ、そのプロセスだけに送る
+signal_group() {
+    kill "-$1" -- "-$2" 2>/dev/null || kill "-$1" "$2" 2>/dev/null || :
+}
+
+# parallel_stop [SEC]: 動いている仕事を、子孫まで止めて、終わるのを待つ。何も動いていなければ何もしない。
+# SEC 秒（既定は 10）を過ぎても残っているものは、強制終了する。直接の子が先に終わっても、グループに
+# 子孫が残っていることがあるので、はじめに覚えたグループの番号で確かめる。
 # START は、仕事ごとにプロセスグループを分けること。途中で止められたときに、EXIT の trap から呼ぶ
 parallel_stop() {
-    local pid n
+    local pid end left
     [ "${#PARALLEL_PIDS[@]}" -gt 0 ] || return 0
-    for pid in "${PARALLEL_PIDS[@]}"; do
-        # 起動した直後で、まだグループが分かれていなければ、そのプロセスだけを止める
-        kill -TERM -- "-$pid" 2>/dev/null || kill -TERM "$pid" 2>/dev/null || :
-    done
-    # 仕事が自分の後片付けを終えるのを、10 秒まで待つ
-    for ((n = 0; n < 50; n++)); do
-        [ -n "$(jobs -rp)" ] || break
+    trap '' TERM HUP INT
+    for pid in "${PARALLEL_PIDS[@]}"; do signal_group TERM "$pid"; done
+    end=$((SECONDS + ${1:-10}))
+    while :; do
+        left=()
+        for pid in "${PARALLEL_PIDS[@]}"; do
+            if group_is_alive "$pid"; then left+=("$pid"); fi
+        done
+        [ "${#left[@]}" -gt 0 ] || break
+        PARALLEL_PIDS=("${left[@]}")
+        if [ "$SECONDS" -ge "$end" ]; then
+            for pid in "${left[@]}"; do signal_group KILL "$pid"; done
+            break
+        fi
         sleep 0.2
     done
-    for pid in $(jobs -rp); do kill -KILL -- "-$pid" 2>/dev/null || :; done
     PARALLEL_PIDS=()
 }

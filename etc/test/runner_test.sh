@@ -1,5 +1,5 @@
 #!/bin/bash
-# 単独で実行する: 所要時間の順を確かめるためと、中でランナーを並行に動かすため（N-17 〜 N-21）
+# 単独で実行する: 所要時間の順を確かめるためと、中でランナーを並行に動かすため（N-17 〜 N-22）
 
 # -- START sh test
 #
@@ -502,14 +502,44 @@ is_gone() {
     return 1
 }
 
+# put_child NAME [TRAP]: 自分と子の番号を NAME.pid と NAME.child に書いて、待ち続けるテスト。
+# TRAP は、子が初めに実行するコマンド
+put_child() {
+    put "$1" <<BODY
+trap 'echo x > "\$0.cleaned"' EXIT
+echo \$\$ > "\$0.pid"
+sh -c '${2:-:}; echo \$\$ > "\$1.new"; mv "\$1.new" "\$1.child"; exec sleep 60' - "\$0"
+BODY
+}
+
+# interrupt JOBS CMD...: CMD でランナーを始め、すべてのテストの子が動いたら、CMD のプロセスにだけ TERM を送る。
+# 終わるまでの秒数を SEC に入れる
+SEC=0
+interrupt() {
+    local jobs="$1" pid n file ready; shift
+    env -u TEST_SKIP_LOG DOTFILES_TEST_DEPTH="${DOTFILES_TEST_DEPTH:-1}" DOTFILES_TEST_DIR="$DIR" \
+        DOTFILES_TEST_JOBS="$jobs" TMPDIR="$LOG_DIR" "$@" > "$DIR/out" 2>&1 &
+    pid=$!
+    for ((n = 0; n < 100; n++)); do
+        ready=1
+        for file in "$DIR"/*_test.sh; do [ -f "$file.child" ] || ready=0; done
+        [ "$ready" -eq 0 ] || break
+        sleep 0.1
+    done
+    SEC="$SECONDS"
+    kill -TERM "$pid"
+    RC=0
+    wait "$pid" || RC=$?
+    SEC=$((SECONDS - SEC))
+    OUT="$(cat "$DIR/out")"
+    check "終了コードが 0 でない" [ "$RC" -ne 0 ]
+}
+
 unit18() {
     e_header "N-21: 途中で止めたら、同時に実行しているテストを、子孫まで止める"
-    local pid n name
+    local name jobs
     setup_dirs
-    put a_test.sh <<'BODY'
-trap 'echo x > "$0.cleaned"' EXIT
-sh -c 'echo $$ > "$1.new"; mv "$1.new" "$1.child"; exec sleep 60' - "$0"
-BODY
+    put_child a_test.sh
     # deploy_test.sh と同じく、テストの中でも並行に実行していて、それを止めてから後片付けをする
     put b_test.sh <<'BODY'
 . "$DOTPATH/etc/test/parallel_lib.sh"
@@ -522,23 +552,53 @@ start() {
 }
 parallel_run 1 start :
 BODY
-    env -u TEST_SKIP_LOG DOTFILES_TEST_DEPTH="${DOTFILES_TEST_DEPTH:-1}" DOTFILES_TEST_DIR="$DIR" \
-        DOTFILES_TEST_JOBS=2 TMPDIR="$LOG_DIR" bash "$DOTPATH/etc/test/test.sh" > "$DIR/out" 2>&1 &
-    pid=$!
-    for ((n = 0; n < 100; n++)); do
-        [ ! -f "$DIR/a_test.sh.child" ] || [ ! -f "$DIR/b_test.sh.child" ] || break
-        sleep 0.1
-    done
-    kill -TERM "$pid"
-    RC=0
-    wait "$pid" || RC=$?
-    OUT="$(cat "$DIR/out")"
-    check "終了コードが 0 でない" [ "$RC" -ne 0 ]
+    interrupt 2 bash "$DOTPATH/etc/test/test.sh"
     for name in a b; do
         check "$name: 孫のプロセスが残らない" is_gone "$(cat "$DIR/${name}_test.sh.child")"
         check "$name: 自分の後片付けをしている" [ -f "$DIR/${name}_test.sh.cleaned" ]
     done
     check "記録が残らない" [ "$(list_tree "$LOG_DIR")" = "." ]
+
+    for jobs in 2 1; do
+        e_header "N-21: make にだけ TERM を送る（同時に実行する数: ${jobs}）"
+        setup_dirs
+        put_child a_test.sh
+        interrupt "$jobs" make -C "$DOTPATH" test
+        # ランナーが make より長く残れば、記録も残る
+        check "記録が残らない" [ "$(list_tree "$LOG_DIR")" = "." ]
+        check "テストのプロセスが残らない" is_gone "$(cat "$DIR/a_test.sh.pid")"
+        check "孫のプロセスが残らない" is_gone "$(cat "$DIR/a_test.sh.child")"
+        check "10 秒を待たずに終わる（${SEC} 秒）" [ "$SEC" -lt 8 ]
+    done
+
+    e_header "N-21: TERM を無視する孫を、強制終了する"
+    setup_dirs
+    put_child a_test.sh 'trap "" TERM'
+    interrupt 2 bash "$DOTPATH/etc/test/test.sh"
+    check "テストは、自分の後片付けをして先に終わる" [ -f "$DIR/a_test.sh.cleaned" ]
+    check "孫のプロセスが残らない" is_gone "$(cat "$DIR/a_test.sh.child")"
+    check "記録が残らない" [ "$(list_tree "$LOG_DIR")" = "." ]
+}
+
+# broken_case LABEL JOBS BODY: BODY が出力や記録を壊したら、そのファイルが失敗になる
+broken_case() {
+    setup_dirs
+    printf '%s\n' "$3" | put a_test.sh
+    run_runner DOTFILES_TEST_JOBS="$2"
+    check "$1: 終了コード 1" [ "$RC" -eq 1 ]
+    check "$1: 失敗したファイルの一覧に出る" contains "$SUMMARY" "失敗したファイル: 1"$'\n'"    - a_test.sh"
+}
+
+unit19() {
+    e_header "N-22: 出力やスキップの記録を読み書きできなければ、そのファイルを失敗にする"
+    if [ "$(id -u)" -eq 0 ]; then
+        test_skip "N-22: 読み書きできない記録" "root は、権限に関係なく読み書きできます"
+        return 0
+    fi
+    broken_case "全体の記録に足せない" 2 'echo skip >> "$TEST_SKIP_LOG"; chmod 400 "${TEST_SKIP_LOG%.d.*}"'
+    broken_case "出力を読めない" 2 'chmod 000 "${TEST_SKIP_LOG%.skip}.out"'
+    broken_case "個別の記録を読めない" 2 'chmod 000 "$TEST_SKIP_LOG"'
+    broken_case "1 つずつ実行して、記録を読めない" 1 'chmod 000 "$TEST_SKIP_LOG"'
 }
 
 # テストの実行
@@ -561,6 +621,7 @@ main() {
     unit16
     unit17
     unit18
+    unit19
 
     if [ "$ERR" -eq 0 ]; then
         e_success "すべてのランナーのテストが成功しました"
