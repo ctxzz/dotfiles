@@ -9,7 +9,7 @@
 ├── .bash_profile       # Bash起動時に読み込まれる設定
 ├── .bashrc            # Bash設定（エイリアス、関数など）
 ├── claude/            # Claude Code設定のデプロイ元（~/.claude へ個別シンボリンク）
-│   ├── CLAUDE.md     # プロジェクト共通の指示
+│   ├── CLAUDE.md     # 全体の設定（~/.claude に配り、すべてのプロジェクトで効く。直下の CLAUDE.md とは別）
 │   ├── settings.json # 権限・フック等の設定
 │   ├── ai.env        # 画像スキル用の1Password秘密参照（op run で解決）
 │   └── skills/       # カスタムスキル群（commit, gen-image 等）
@@ -29,6 +29,8 @@
 │   ├── claude-settings.md # Claude Code の権限規則、sandbox、hook の説明
 │   └── design/       # 設計書
 ├── etc/               # 初期化・テストスクリプト
+├── AGENTS.md          # このリポジトリで作業する AI への指示（$HOME には配置しない）
+├── CLAUDE.md          # AGENTS.md を読み込む 1 行だけ（Claude Code 用。$HOME には配置しない）
 ├── Makefile           # デプロイとタスク管理
 └── README.md          # プロジェクトドキュメント
 ```
