@@ -1,4 +1,5 @@
 #!/bin/bash
+# 単独で実行する: 途中で止めたときの動きと、プロセスが残らないこと、時間切れを確かめるため（IN-05、IN-09、RS-04、PT-01 〜 PT-04）
 
 # etc/test/run_integration.sh（統合テストの入口）と、etc/test/integration/ の中のスクリプトのテスト。
 # 本物の podman と、make init は実行しない。統合テストの本体（run.sh）は、関数を読み込んで、

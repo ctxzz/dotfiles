@@ -1,4 +1,5 @@
 #!/bin/bash
+# 単独で実行する: 所要時間の順を確かめるためと、中でランナーを並行に動かすため（N-17 〜 N-21）
 
 # -- START sh test
 #
@@ -396,6 +397,150 @@ unit14() {
     check "長い順に並び、失敗したファイルも入る" [ "${name#g_test.sh e_test.sh }" != "$name" ]
 }
 
+# put_meet NAME OTHER COMMAND: OTHER が始まるまで待ってから、COMMAND を挟んで 3 行を出すテスト。
+# 1 つずつ実行すると、相手が現れないので失敗する
+put_meet() {
+    put "$1" <<BODY
+echo "$1 の 1 行目"
+for ((n = 0; n < 100; n++)); do [ ! -f "\${0%/*}/$2.ran" ] || break; sleep 0.1; done
+[ -f "\${0%/*}/$2.ran" ] || exit 1
+$3
+echo "$1 の 2 行目" >&2
+echo "$1 の 3 行目"
+BODY
+}
+# plain_out: 色の制御文字を除いた OUT
+plain_out() { printf '%s\n' "$OUT" | sed $'s/\033\\[[0-9;]*m//g'; }
+
+unit15() {
+    e_header "N-18: 同時に実行しても、出力が混ざらず、順が変わらない"
+    local want
+    setup_dirs
+    # a のほうが遅く終わる
+    put_meet a_test.sh b_test.sh "sleep 1"
+    put_meet b_test.sh a_test.sh ""
+    run_runner DOTFILES_TEST_JOBS=2
+    check "終了コード 0（2 つが同時に動いた）" [ "$RC" -eq 0 ]
+    want="$(printf '==> テスト実行中: %s\n%s の 1 行目\n%s の 2 行目\n%s の 3 行目\n' \
+        a_test.sh a_test.sh a_test.sh a_test.sh b_test.sh b_test.sh b_test.sh b_test.sh)"
+    check "ファイルごとにまとまり、並んだ順に出る" [ "$(plain_out | grep -E '実行中|行目')" = "$want" ]
+
+    put_skip a_test.sh
+    put b_test.sh <<'BODY'
+test_skip "b のラベル" "b の理由"
+BODY
+    run_runner DOTFILES_TEST_JOBS=2
+    check "スキップは、並んだ順に集まる" contains "$SUMMARY" \
+        $'2 件\n    - a_test.sh: ラベル: 理由\n    - b_test.sh: b のラベル: b の理由\n'
+    check "記録が残らない" [ "$(list_tree "$LOG_DIR")" = "." ]
+}
+
+unit16() {
+    e_header "N-19: 同時に実行したときの失敗"
+    setup_dirs
+    put_pass a_test.sh
+    put_fail b_test.sh
+    echo 'kill -KILL $$' | put c_test.sh
+    put_pass d_test.sh
+    run_runner DOTFILES_TEST_JOBS=3
+    check "終了コード 1" [ "$RC" -eq 1 ]
+    check "すべて実行する" contains "$SUMMARY" "実行したファイル: 4"
+    check "失敗したファイルが、強制終了したものも含めて、一覧に出る" \
+        contains "$SUMMARY" "失敗したファイル: 2"$'\n'"    - b_test.sh"$'\n'"    - c_test.sh"$'\n'"  スキップ"
+}
+
+# put_order NAME [HEAD]: 始まりと終わりを DIR/order に書く。HEAD はファイルの初めに足す行
+put_order() {
+    put "$1" <<BODY
+${2:-}
+echo "$1 始" >> "\${0%/*}/order"
+sleep 0.3
+echo "$1 終" >> "\${0%/*}/order"
+BODY
+}
+in_turn() { printf '%s 始\n%s 終\n' "$1" "$1" "$2" "$2" "$3" "$3"; }
+
+unit17() {
+    e_header "N-20: 1 つずつ実行する場合"
+    local alone="# 単独で実行する: 時間を計るため" value
+    setup_dirs
+    put_order a_test.sh "$alone"
+    put_order b_test.sh
+    put_order c_test.sh
+    run_runner DOTFILES_TEST_JOBS=1
+    check "1 にすると、並んだ順に 1 つずつ実行する" [ "$(cat "$DIR/order")" = "$(in_turn a_test.sh b_test.sh c_test.sh)" ]
+    check "1 にすると、並行に実行するときの表示が出ない" [ "${OUT#*同時に実行する数}" = "$OUT" ]
+
+    rm "$DIR/order"
+    run_runner DOTFILES_TEST_JOBS=3
+    check "単独で実行するファイルは、ほかが終わってから実行する" \
+        [ "$(tail -n 2 "$DIR/order")" = $'a_test.sh 始\na_test.sh 終' ]
+    check "理由が出る" contains "$OUT" "  - a_test.sh: 時間を計るため"
+    check "すべて実行する" contains "$SUMMARY" "実行したファイル: 3"
+
+    put a_test.sh <<'BODY'
+rm -f "$TEST_SKIP_LOG"
+BODY
+    run_runner DOTFILES_TEST_JOBS=1
+    check "1 のときも、記録を読めなければ終了コード 1" [ "$RC" -eq 1 ]
+
+    rm "$DIR/a_test.sh.ran"
+    for value in 0 -1 01 2x 1000 " "; do
+        run_runner DOTFILES_TEST_JOBS="$value"
+        check "「${value}」: 理由を出して、終了コード 1" [ "$RC:${OUT#*DOTFILES_TEST_JOBS は}" != "1:$OUT" ]
+        check "「${value}」: テストを実行しない" is_absent "$DIR/a_test.sh.ran"
+    done
+}
+
+# is_gone PID: 10 秒以内にいなくなれば 0
+is_gone() {
+    local n
+    for ((n = 0; n < 100; n++)); do
+        case "$(ps -o stat= -p "$1" 2>/dev/null)" in ""|Z*) return 0 ;; esac
+        sleep 0.1
+    done
+    return 1
+}
+
+unit18() {
+    e_header "N-21: 途中で止めたら、同時に実行しているテストを、子孫まで止める"
+    local pid n name
+    setup_dirs
+    put a_test.sh <<'BODY'
+trap 'echo x > "$0.cleaned"' EXIT
+sh -c 'echo $$ > "$1.new"; mv "$1.new" "$1.child"; exec sleep 60' - "$0"
+BODY
+    # deploy_test.sh と同じく、テストの中でも並行に実行していて、それを止めてから後片付けをする
+    put b_test.sh <<'BODY'
+. "$DOTPATH/etc/test/parallel_lib.sh"
+trap 'parallel_stop; echo x > "$0.cleaned"' EXIT
+start() {
+    set -m
+    sh -c 'echo $$ > "$1.new"; mv "$1.new" "$1.child"; exec sleep 60' - "$0" &
+    PARALLEL_PID=$!
+    set +m
+}
+parallel_run 1 start :
+BODY
+    env -u TEST_SKIP_LOG DOTFILES_TEST_DEPTH="${DOTFILES_TEST_DEPTH:-1}" DOTFILES_TEST_DIR="$DIR" \
+        DOTFILES_TEST_JOBS=2 TMPDIR="$LOG_DIR" bash "$DOTPATH/etc/test/test.sh" > "$DIR/out" 2>&1 &
+    pid=$!
+    for ((n = 0; n < 100; n++)); do
+        [ ! -f "$DIR/a_test.sh.child" ] || [ ! -f "$DIR/b_test.sh.child" ] || break
+        sleep 0.1
+    done
+    kill -TERM "$pid"
+    RC=0
+    wait "$pid" || RC=$?
+    OUT="$(cat "$DIR/out")"
+    check "終了コードが 0 でない" [ "$RC" -ne 0 ]
+    for name in a b; do
+        check "$name: 孫のプロセスが残らない" is_gone "$(cat "$DIR/${name}_test.sh.child")"
+        check "$name: 自分の後片付けをしている" [ -f "$DIR/${name}_test.sh.cleaned" ]
+    done
+    check "記録が残らない" [ "$(list_tree "$LOG_DIR")" = "." ]
+}
+
 # テストの実行
 main() {
     unit1
@@ -412,6 +557,10 @@ main() {
     unit12
     unit13
     unit14
+    unit15
+    unit16
+    unit17
+    unit18
 
     if [ "$ERR" -eq 0 ]; then
         e_success "すべてのランナーのテストが成功しました"
