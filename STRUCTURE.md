@@ -88,6 +88,7 @@ etc/test/
 ├── run_container.sh        # Podman のコンテナで make test を実行（make test-container）
 ├── run_integration.sh      # 冪等性と起動の統合テストの入口（make test-integration。Podman とネットワークを使用）
 ├── run_integration_test.sh # 上記と integration/ の中のスクリプトのテスト（スタブを使用。コンテナは使わない）
+├── run_integration_time_test.sh # 上記のうち、中断、残ったプロセス、時間切れの検査（単独で実行する）
 ├── integration_snapshot_test.sh # integration/snapshot.py のテスト（一時ディレクトリと dpkg-query のスタブを使用）
 ├── integration/            # 統合テストの本体（コンテナの中だけで実行する）
 │   ├── Containerfile       # Ubuntu 24.04、一般ユーザー、最小限のコマンド
@@ -101,6 +102,7 @@ etc/test/
 ├── deploy_helpers.sh       # deploy / clean / uninstall のテストの補助関数（run_make、fixture、安全確認）
 ├── deploy_test.sh          # deploy / clean / uninstall のテスト（一時 HOME と fixture を使用）
 ├── doctor_test.sh          # make doctor / make list-links のテスト（一時 HOME とスタブを使用）
+├── doctor_time_test.sh     # 上記のうち、打ち切りの時間の上限の検査（単独で実行する）
 ├── doctor_makeflags_test.sh # doctor_test.sh が MAKEFLAGS で指定された HOME に触れないことのテスト（doctor_test.sh をもう 1 度実行）
 ├── init_helpers.sh         # 初期化スクリプトを隔離して実行する補助関数（スタブ、リポジトリの写し、一覧の比較）
 ├── init_linux_test.sh      # make init（Linux）のテスト（一時 HOME とスタブを使用。どの OS でも実行）

@@ -1,5 +1,4 @@
 #!/bin/bash
-# 単独で実行する: 時間の上限を確かめる doctor_test.sh を、もう 1 度実行するため
 
 # -- START sh test
 #
@@ -14,7 +13,8 @@ export ERR
 #
 # -- END
 
-# X-05（docs/design/03b-test-runner.md 4.3 節）。deploy_test.sh と並行に実行できないため、別のファイルにしてある
+# X-05（docs/design/03b-test-runner.md 4.3 節）。引数は、doctor_test.sh にそのまま渡す。
+# 時間の上限を確かめる検査については、doctor_time_test.sh が、unit20 を渡して実行する
 
 TEST_HOME="$(make_test_home)" || exit 1
 readonly TEST_HOME
@@ -52,7 +52,7 @@ x05() {
     before="$(list_tree "$other")"
     remember_repo
     OUT="$(env -u TEST_SKIP_LOG MAKEFLAGS="$MAKEFLAGS_HOME" \
-        bash "$DOTPATH/etc/test/doctor_test.sh" 2>&1)" || rc=$?
+        bash "$DOTPATH/etc/test/doctor_test.sh" "$@" 2>&1)" || rc=$?
     after="$(list_tree "$other")"
     check "終了コード 0" [ "$rc" -eq 0 ]
     check "指定したディレクトリの一覧が変わらない" [ "$before" = "$after" ]
@@ -61,7 +61,7 @@ x05() {
     check "リポジトリが変わらない" repo_is_unchanged
 }
 
-x05
+x05 "$@"
 
 if [ "$ERR" -eq 0 ]; then
     e_success "すべての検査が成功しました"

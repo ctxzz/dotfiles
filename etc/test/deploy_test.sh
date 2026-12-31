@@ -326,52 +326,6 @@ unit10() {
     fi
 }
 
-# このファイル自身を、別の環境変数で実行し、出力を OUT に入れる（X-01 から X-03）。
-# DEPLOY_TEST_NESTED は、入れ子の実行がさらに自分を呼ぶのを防ぐ。
-# TEST_SKIP_LOG を外すのは、再実行した先のスキップを親の集計に重ねないため。
-run_self() {
-    OUT="$(env -u TEST_SKIP_LOG DEPLOY_TEST_NESTED=1 "$@" bash "$DOTPATH/etc/test/deploy_test.sh" 2>&1)"
-}
-
-unit11() {
-    e_header "X-01: 起動時の HOME に触れない"
-    local home rc=0 before after
-    new_tmp_dir; home="$NEW_DIR"
-    echo "keep" > "$home/.zshrc"
-    mkdir -p "$home/.claude/projects" "$home/bin"
-    echo "keep" > "$home/.claude/projects/log"
-    ln -s /dev/null "$home/.tmux.conf"
-    ln -s "$DOTPATH/.bashrc" "$home/.bashrc"
-    before="$(list_tree "$home")"
-    run_self HOME="$home" || rc=$?
-    after="$(list_tree "$home")"
-    if [ "$rc" -eq 0 ]; then ok "終了コード 0"; else ng "終了コードが $rc"; fi
-    if [ "$before" = "$after" ] \
-        && [ "$(cat "$home/.zshrc" "$home/.claude/projects/log")" = "keep"$'\n'"keep" ] \
-        && [ "$(readlink "$home/.tmux.conf")" = "/dev/null" ] \
-        && [ "$(readlink "$home/.bashrc")" = "$DOTPATH/.bashrc" ]; then
-        ok "一覧、ファイルの内容、リンク先が変わらない"
-    else
-        ng "起動時の HOME が変わった"
-        diff <(printf '%s\n' "$before") <(printf '%s\n' "$after") | e_indent
-    fi
-}
-
-unit12() {
-    e_header "X-02: MAKEFLAGS で指定された HOME に触れない"
-    local home other rc=0
-    new_tmp_dir; home="$NEW_DIR"
-    new_tmp_dir; other="$NEW_DIR"
-    makeflags_for_home "$other" || return 0
-    run_self HOME="$home" MAKEFLAGS="$MAKEFLAGS_HOME" || rc=$?
-    if [ "$rc" -eq 0 ]; then ok "終了コード 0"; else ng "終了コードが $rc"; fi
-    if [ "$(list_tree "$other")" = "." ] && [ "$(list_tree "$home")" = "." ]; then
-        ok "どちらの HOME にも何も作られない"
-    else
-        ng "MAKEFLAGS か環境変数の HOME に何か作られた"
-    fi
-}
-
 FIXTURE=""
 FHOME=""
 
@@ -644,17 +598,33 @@ unit22() {
     check "~/.claude のリンクが残っている" links_to "$FHOME/.claude" "$FIXTURE/.claude"
 }
 
-unit23() {
-    e_header "X-03: 空白を含む TMPDIR で、隣のディレクトリに触れない"
-    local base name rc=0 before after outer outer_before
+# X-01 から X-03。このファイル自身を、次の環境でもう 1 度実行して、どこにも触れないことを確かめる。
+# 1 回に 1 分ほどかかる macOS があるので、3 つの条件をまとめて 1 回だけ実行する。触れてはいけない場所は、
+# 条件ごとに別のディレクトリなので、触れたときは、どの条件のものかを見分けられる
+unit11() {
+    local rc=0 name
+    # X-01: 起動時の HOME
+    local home home_before home_after
+    new_tmp_dir; home="$NEW_DIR"
+    echo "keep" > "$home/.zshrc"
+    mkdir -p "$home/.claude/projects" "$home/bin"
+    echo "keep" > "$home/.claude/projects/log"
+    ln -s /dev/null "$home/.tmux.conf"
+    ln -s "$DOTPATH/.bashrc" "$home/.bashrc"
+    home_before="$(list_tree "$home")"
+    # X-02: MAKEFLAGS の HOME
+    local other makeflags=0
+    new_tmp_dir; other="$NEW_DIR"
+    makeflags_for_home "$other" || makeflags=1
+    # X-03: 空白を含む TMPDIR。tmp と dir は、「tmp dir」が空白で分割されたときに操作されうる名前
+    local base base_before base_after outer outer_before
     new_tmp_dir; base="$NEW_DIR"
-    # tmp と dir は、「tmp dir」が空白で分割されたときに操作されうる名前
     for name in tmp dir "tmp dir.keep"; do
         mkdir "$base/$name"
         echo "keep $name" > "$base/$name/mark"
     done
     mkdir "$base/tmp dir"
-    before="$(list_tree "$base")"
+    base_before="$(list_tree "$base")"
     # あわせて、呼び出し元の Git の変数が別のリポジトリを指していても、使わないことを確かめる
     new_tmp_dir; outer="$NEW_DIR"
     echo keep > "$outer/mark"
@@ -663,13 +633,44 @@ unit23() {
     fi
     outer_before="$(list_tree "$outer")"
     remember_repo
-    run_self TMPDIR="$base/tmp dir" GIT_DIR="$outer/.git" GIT_WORK_TREE="$outer" CDPATH="$outer" || rc=$?
-    after="$(list_tree "$base")"
+
+    # DEPLOY_TEST_NESTED は、入れ子の実行がさらに自分を呼ぶのを防ぐ。
+    # TEST_SKIP_LOG を外すのは、再実行した先のスキップを親の集計に重ねないため。
+    OUT="$(env -u TEST_SKIP_LOG DEPLOY_TEST_NESTED=1 HOME="$home" MAKEFLAGS="$MAKEFLAGS_HOME" \
+        TMPDIR="$base/tmp dir" GIT_DIR="$outer/.git" GIT_WORK_TREE="$outer" CDPATH="$outer" \
+        bash "$DOTPATH/etc/test/deploy_test.sh" 2>&1)" || rc=$?
+    home_after="$(list_tree "$home")"
+    base_after="$(list_tree "$base")"
+
+    e_header "X-01: 起動時の HOME に触れない"
+    if [ "$rc" -eq 0 ]; then ok "終了コード 0"; else ng "終了コードが $rc"; fi
+    if [ "$home_before" = "$home_after" ] \
+        && [ "$(cat "$home/.zshrc" "$home/.claude/projects/log")" = "keep"$'\n'"keep" ] \
+        && [ "$(readlink "$home/.tmux.conf")" = "/dev/null" ] \
+        && [ "$(readlink "$home/.bashrc")" = "$DOTPATH/.bashrc" ]; then
+        ok "一覧、ファイルの内容、リンク先が変わらない"
+    else
+        ng "起動時の HOME が変わった"
+        diff <(printf '%s\n' "$home_before") <(printf '%s\n' "$home_after") | e_indent
+    fi
+
+    e_header "X-02: MAKEFLAGS で指定された HOME に触れない"
+    # 前提が成り立たないときは、makeflags_for_home が失敗を表示している
+    if [ "$makeflags" -eq 0 ]; then
+        if [ "$rc" -eq 0 ]; then ok "終了コード 0"; else ng "終了コードが $rc"; fi
+        if [ "$(list_tree "$other")" = "." ] && [ "$home_before" = "$home_after" ]; then
+            ok "どちらの HOME にも何も作られない"
+        else
+            ng "MAKEFLAGS か環境変数の HOME に何か作られた"
+        fi
+    fi
+
+    e_header "X-03: 空白を含む TMPDIR で、隣のディレクトリに触れない"
     check "終了コード 0" [ "$rc" -eq 0 ]
     check "Git の変数が指す場所の一覧が変わらない" [ "$(list_tree "$outer")" = "$outer_before" ]
     check "Git の変数が指す場所の目印が変わらない" has_content "$outer/mark" keep
     check "指定した TMPDIR が使われている" contains "$OUT" "一時 HOME: $base/tmp dir/"
-    check "一覧が変わらない" [ "$before" = "$after" ]
+    check "一覧が変わらない" [ "$base_before" = "$base_after" ]
     for name in tmp dir "tmp dir.keep"; do
         check "$name は実ディレクトリのまま" is_real_dir "$base/$name"
         check "$name の目印が変わらない" has_content "$base/$name/mark" "keep $name"
@@ -2364,8 +2365,8 @@ main() {
         group_basic
     else
         parallel_jobs || exit 1
-        # unit11、unit12、unit23 は、このファイルをもう 1 度実行する（X-01 から X-03）
-        run_groups group_basic group_link_a group_link_b unit11 unit12 unit23 unit24
+        # unit11 は、このファイルをもう 1 度実行する（X-01 から X-03）
+        run_groups group_basic group_link_a group_link_b unit11 unit24
     fi
 
     if [ "$ERR" -eq 0 ]; then
