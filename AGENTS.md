@@ -5,7 +5,7 @@ Claude Code と Codex が読む。人が読む説明は README.md、構成は ST
 
 ## 確認の方法
 
-- 全体のテスト: `make test`（CI では、Linux で約 8 分、macOS で約 18 分）
+- 全体のテスト: `make test`（CI では、Linux で約 5 分、macOS で約 10 分）
 - 1 つのテスト: `DOTPATH="$PWD" bash etc/test/名前_test.sh`
 - 配置と初期化を変えたとき: `make test-integration`（Podman が要る。Docker では動かない。コミットした内容だけを確かめる。CI では週 1 回と手動だけ）
 - 環境の診断: `make doctor`
