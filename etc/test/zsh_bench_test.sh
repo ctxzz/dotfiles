@@ -1,4 +1,5 @@
 #!/bin/bash
+# 単独で実行する: 起動の時間を計るため
 # zsh に渡す文字列は、bash に展開させない
 # 検査の関数は、名前で間接的に呼ぶ
 # shellcheck disable=SC2016,SC2317,SC2329

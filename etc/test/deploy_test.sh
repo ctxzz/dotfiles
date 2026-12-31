@@ -7,6 +7,7 @@ trap 'echo Error: $0: stopped; exit 1' ERR INT
 . "$DOTPATH"/etc/lib/vital.sh
 . "$DOTPATH"/etc/test/test_lib.sh
 . "$DOTPATH"/etc/test/deploy_helpers.sh
+. "$DOTPATH"/etc/test/parallel_lib.sh
 
 ERR=0
 export ERR
@@ -15,14 +16,18 @@ export ERR
 
 # 実 HOME に触れない。このファイルのテストはすべて一時 HOME に対して実行する。
 # 削除の対象は、あとから変わらない専用の変数で持つ（$HOME を直接消さない）。
-TEST_HOME="$(make_test_home)" || exit 1
-readonly TEST_HOME
+TEST_BASE="$(make_test_home)" || exit 1
+readonly TEST_BASE
+# TEST_HOME は、並行に実行するときだけ、まとまりごとに TEST_BASE の下の別の場所に替える（run_groups）
+TEST_HOME="$TEST_BASE"
 export HOME="$TEST_HOME"
 
 cleanup_deploy_test() {
+    # ランナーが強制終了を始める 10 秒より前に、残りを止め終える
+    parallel_stop 5
     unlock_dir
-    if [ -n "$TEST_HOME" ] && [ -d "$TEST_HOME" ]; then
-        rm -rf "$TEST_HOME"
+    if [ -n "$TEST_BASE" ] && [ -d "$TEST_BASE" ]; then
+        rm -rf "${TEST_BASE:?}"
     fi
 }
 trap cleanup_deploy_test EXIT
@@ -322,68 +327,6 @@ unit10() {
     fi
 }
 
-# このファイル自身を、別の環境変数で実行し、出力を OUT に入れる（X-01 から X-03）。
-# DEPLOY_TEST_NESTED は、入れ子の実行がさらに自分を呼ぶのを防ぐ。
-# TEST_SKIP_LOG を外すのは、再実行した先のスキップを親の集計に重ねないため。
-run_self() {
-    OUT="$(env -u TEST_SKIP_LOG DEPLOY_TEST_NESTED=1 "$@" bash "$DOTPATH/etc/test/deploy_test.sh" 2>&1)"
-}
-
-unit11() {
-    e_header "X-01: 起動時の HOME に触れない"
-    local home rc=0 before after
-    new_tmp_dir; home="$NEW_DIR"
-    echo "keep" > "$home/.zshrc"
-    mkdir -p "$home/.claude/projects" "$home/bin"
-    echo "keep" > "$home/.claude/projects/log"
-    ln -s /dev/null "$home/.tmux.conf"
-    ln -s "$DOTPATH/.bashrc" "$home/.bashrc"
-    before="$(list_tree "$home")"
-    run_self HOME="$home" || rc=$?
-    after="$(list_tree "$home")"
-    if [ "$rc" -eq 0 ]; then ok "終了コード 0"; else ng "終了コードが $rc"; fi
-    if [ "$before" = "$after" ] \
-        && [ "$(cat "$home/.zshrc" "$home/.claude/projects/log")" = "keep"$'\n'"keep" ] \
-        && [ "$(readlink "$home/.tmux.conf")" = "/dev/null" ] \
-        && [ "$(readlink "$home/.bashrc")" = "$DOTPATH/.bashrc" ]; then
-        ok "一覧、ファイルの内容、リンク先が変わらない"
-    else
-        ng "起動時の HOME が変わった"
-        diff <(printf '%s\n' "$before") <(printf '%s\n' "$after") | e_indent
-    fi
-}
-
-# makeflags_for_home DIR: HOME=DIR を伝える MAKEFLAGS の値を MAKEFLAGS_HOME に入れる。
-# 環境変数の HOME よりも優先されること（X-02 と X-05 の前提）を list-links で確かめ、
-# 成り立たなければ 1 を返す。前提の確認なので、MAKEFLAGS を消す run_make は使わない。
-MAKEFLAGS_HOME=""
-makeflags_for_home() {
-    local escaped links
-    # MAKEFLAGS の中では、空白をバックスラッシュで表す
-    escaped="$(printf '%s\n' "$1" | sed 's/ /\\ /g')"
-    MAKEFLAGS_HOME="-- HOME=$escaped"
-    links="$(MAKEFLAGS="$MAKEFLAGS_HOME" HOME="$TEST_HOME" make -s --no-print-directory -C "$DOTPATH" list-links)" || links=""
-    if ! contains "$links" "$1/.zshrc"; then
-        ng "MAKEFLAGS で HOME を指定する前提が成り立たない"
-        return 1
-    fi
-}
-
-unit12() {
-    e_header "X-02: MAKEFLAGS で指定された HOME に触れない"
-    local home other rc=0
-    new_tmp_dir; home="$NEW_DIR"
-    new_tmp_dir; other="$NEW_DIR"
-    makeflags_for_home "$other" || return 0
-    run_self HOME="$home" MAKEFLAGS="$MAKEFLAGS_HOME" || rc=$?
-    if [ "$rc" -eq 0 ]; then ok "終了コード 0"; else ng "終了コードが $rc"; fi
-    if [ "$(list_tree "$other")" = "." ] && [ "$(list_tree "$home")" = "." ]; then
-        ok "どちらの HOME にも何も作られない"
-    else
-        ng "MAKEFLAGS か環境変数の HOME に何か作られた"
-    fi
-}
-
 FIXTURE=""
 FHOME=""
 
@@ -656,17 +599,33 @@ unit22() {
     check "~/.claude のリンクが残っている" links_to "$FHOME/.claude" "$FIXTURE/.claude"
 }
 
-unit23() {
-    e_header "X-03: 空白を含む TMPDIR で、隣のディレクトリに触れない"
-    local base name rc=0 before after outer outer_before
+# X-01 から X-03。このファイル自身を、次の環境でもう 1 度実行して、どこにも触れないことを確かめる。
+# 1 回に 1 分ほどかかる macOS があるので、3 つの条件をまとめて 1 回だけ実行する。触れてはいけない場所は、
+# 条件ごとに別のディレクトリなので、触れたときは、どの条件のものかを見分けられる
+unit11() {
+    local rc=0 name
+    # X-01: 起動時の HOME
+    local home home_before home_after
+    new_tmp_dir; home="$NEW_DIR"
+    echo "keep" > "$home/.zshrc"
+    mkdir -p "$home/.claude/projects" "$home/bin"
+    echo "keep" > "$home/.claude/projects/log"
+    ln -s /dev/null "$home/.tmux.conf"
+    ln -s "$DOTPATH/.bashrc" "$home/.bashrc"
+    home_before="$(list_tree "$home")"
+    # X-02: MAKEFLAGS の HOME
+    local other makeflags=0
+    new_tmp_dir; other="$NEW_DIR"
+    makeflags_for_home "$other" || makeflags=1
+    # X-03: 空白を含む TMPDIR。tmp と dir は、「tmp dir」が空白で分割されたときに操作されうる名前
+    local base base_before base_after outer outer_before
     new_tmp_dir; base="$NEW_DIR"
-    # tmp と dir は、「tmp dir」が空白で分割されたときに操作されうる名前
     for name in tmp dir "tmp dir.keep"; do
         mkdir "$base/$name"
         echo "keep $name" > "$base/$name/mark"
     done
     mkdir "$base/tmp dir"
-    before="$(list_tree "$base")"
+    base_before="$(list_tree "$base")"
     # あわせて、呼び出し元の Git の変数が別のリポジトリを指していても、使わないことを確かめる
     new_tmp_dir; outer="$NEW_DIR"
     echo keep > "$outer/mark"
@@ -675,68 +634,50 @@ unit23() {
     fi
     outer_before="$(list_tree "$outer")"
     remember_repo
-    run_self TMPDIR="$base/tmp dir" GIT_DIR="$outer/.git" GIT_WORK_TREE="$outer" CDPATH="$outer" || rc=$?
-    after="$(list_tree "$base")"
+
+    # DEPLOY_TEST_NESTED は、入れ子の実行がさらに自分を呼ぶのを防ぐ。
+    # TEST_SKIP_LOG を外すのは、再実行した先のスキップを親の集計に重ねないため。
+    OUT="$(env -u TEST_SKIP_LOG DEPLOY_TEST_NESTED=1 HOME="$home" MAKEFLAGS="$MAKEFLAGS_HOME" \
+        TMPDIR="$base/tmp dir" GIT_DIR="$outer/.git" GIT_WORK_TREE="$outer" CDPATH="$outer" \
+        bash "$DOTPATH/etc/test/deploy_test.sh" 2>&1)" || rc=$?
+    home_after="$(list_tree "$home")"
+    base_after="$(list_tree "$base")"
+
+    e_header "X-01: 起動時の HOME に触れない"
+    if [ "$rc" -eq 0 ]; then ok "終了コード 0"; else ng "終了コードが $rc"; fi
+    if [ "$home_before" = "$home_after" ] \
+        && [ "$(cat "$home/.zshrc" "$home/.claude/projects/log")" = "keep"$'\n'"keep" ] \
+        && [ "$(readlink "$home/.tmux.conf")" = "/dev/null" ] \
+        && [ "$(readlink "$home/.bashrc")" = "$DOTPATH/.bashrc" ]; then
+        ok "一覧、ファイルの内容、リンク先が変わらない"
+    else
+        ng "起動時の HOME が変わった"
+        diff <(printf '%s\n' "$home_before") <(printf '%s\n' "$home_after") | e_indent
+    fi
+
+    e_header "X-02: MAKEFLAGS で指定された HOME に触れない"
+    # 前提が成り立たないときは、makeflags_for_home が失敗を表示している
+    if [ "$makeflags" -eq 0 ]; then
+        if [ "$rc" -eq 0 ]; then ok "終了コード 0"; else ng "終了コードが $rc"; fi
+        if [ "$(list_tree "$other")" = "." ] && [ "$home_before" = "$home_after" ]; then
+            ok "どちらの HOME にも何も作られない"
+        else
+            ng "MAKEFLAGS か環境変数の HOME に何か作られた"
+        fi
+    fi
+
+    e_header "X-03: 空白を含む TMPDIR で、隣のディレクトリに触れない"
     check "終了コード 0" [ "$rc" -eq 0 ]
     check "Git の変数が指す場所の一覧が変わらない" [ "$(list_tree "$outer")" = "$outer_before" ]
     check "Git の変数が指す場所の目印が変わらない" has_content "$outer/mark" keep
     check "指定した TMPDIR が使われている" contains "$OUT" "一時 HOME: $base/tmp dir/"
-    check "一覧が変わらない" [ "$before" = "$after" ]
+    check "一覧が変わらない" [ "$base_before" = "$base_after" ]
     for name in tmp dir "tmp dir.keep"; do
         check "$name は実ディレクトリのまま" is_real_dir "$base/$name"
         check "$name の目印が変わらない" has_content "$base/$name/mark" "keep $name"
     done
     check "直下に .bak. が無い" no_backup "$base" -maxdepth 1
     check "リポジトリが変わらない" repo_is_unchanged
-}
-
-# remember_repo [DIR]: リポジトリ（既定は実リポジトリ）の状態を覚える。
-# repo_is_unchanged: 覚えたときから変わっていなければ 0。どちらかで状態を調べられなければ 1
-REPO_DIR=""
-REPO_BEFORE=""
-remember_repo() {
-    REPO_DIR="${1:-$DOTPATH}"
-    REPO_BEFORE="$(repo_status "$REPO_DIR")" || REPO_BEFORE=""
-}
-repo_is_unchanged() {
-    local after
-    [ -n "$REPO_BEFORE" ] && after="$(repo_status "$REPO_DIR")" && [ "$after" = "$REPO_BEFORE" ]
-}
-# repo_status DIR: DIR の状態を出力する。調べられなければ、理由を出して 1 を返す。
-# git で調べられるときは、直下の一覧と git status。呼び出し元の Git の変数（GIT_DIR など）は使わない。
-# .git か git が無いとき（make test-container の中など）は、すべてのファイルの一覧
-repo_status() {
-    if [ -e "$1/.git" ] && has git; then
-        (unset CDPATH; cd "$1" && find . -maxdepth 1 | LC_ALL=C sort) || return 1
-        if ! (unset "${!GIT_@}"; GIT_OPTIONAL_LOCKS=0 git -C "$1" status --porcelain); then
-            echo "リポジトリの状態を調べられません（git status が失敗しました）: $1" >&2
-            return 1
-        fi
-    elif ! tree_state "$1"; then
-        echo "リポジトリの状態を調べられません: $1" >&2
-        return 1
-    fi
-}
-# tree_state DIR: DIR の中のすべてのものを、1 行に 1 件、モード、リンク先か内容の cksum、名前の
-# 順に出力する。時刻は含めない。jq や python3 が無い環境でも動くよう、基本のコマンドだけを使う
-tree_state() {
-    local list out path mode value
-    new_tmp_dir; list="$NEW_DIR/list"
-    (unset CDPATH; cd "$1" && find . -print0) > "$list" || return 1
-    out="$(cd "$1" || exit 1
-        while IFS= read -r -d '' path; do
-            mode="$(LC_ALL=C ls -ld "$path")" || exit 1
-            value=-
-            if [ -L "$path" ]; then
-                # コマンド置換で末尾の改行が消えないよう、x を付けてから外す（container_context.sh と同じ）
-                value="$(readlink -n "$path" && printf x)" || exit 1
-                value="${value%x}"
-            elif [ -f "$path" ]; then
-                value="$(cksum < "$path")" || exit 1
-            fi
-            printf '%s %q %q\n' "${mode%% *}" "$value" "$path"
-        done < "$list")" || return 1
-    printf '%s\n' "$out" | LC_ALL=C sort
 }
 
 not() { ! "$@"; }
@@ -849,26 +790,6 @@ unit24() {
         check "$name: make を呼ばない" is_absent "$base/make-called"
         check "$name: 何も残さない" [ "$(list_tree "$base/it's")" = "." ]
     done
-}
-
-unit25() {
-    e_header "X-05: doctor_test.sh が MAKEFLAGS で指定された HOME に触れない"
-    local other rc=0 before after
-    new_tmp_dir; other="$NEW_DIR"
-    echo "keep" > "$other/.zshrc"
-    mkdir "$other/bin"
-    echo "keep" > "$other/bin/mark"
-    makeflags_for_home "$other" || return 0
-    before="$(list_tree "$other")"
-    remember_repo
-    OUT="$(env -u TEST_SKIP_LOG MAKEFLAGS="$MAKEFLAGS_HOME" \
-        bash "$DOTPATH/etc/test/doctor_test.sh" 2>&1)" || rc=$?
-    after="$(list_tree "$other")"
-    check "終了コード 0" [ "$rc" -eq 0 ]
-    check "指定したディレクトリの一覧が変わらない" [ "$before" = "$after" ]
-    check "~/.zshrc の目印が変わらない" has_content "$other/.zshrc" "keep"
-    check "~/bin の目印が変わらない" has_content "$other/bin/mark" "keep"
-    check "リポジトリが変わらない" repo_is_unchanged
 }
 
 # tracked_problems REPO DIR: 追跡している skill（DIR が claude/skills）か hook のスクリプト
@@ -2387,70 +2308,66 @@ dh11() {
     check "clean の終了コード 0" [ "$RC" -eq 0 ]
 }
 
+# --- 検査のまとまり ---
+# まとまりどうしは、互いの結果に頼らない。まとまりの中では、並んだ順に実行する
+
+group_basic() {
+    local name
+    for name in 1 2 3 4 5 6 7 8 9 10 13 14 15 16 17 18 19 20 21 22 26 27 28 29 30 31 32 33 34 35 36; do
+        "unit$name"
+    done
+    for name in 01 02 03 04 05 07 08 09 10 11; do
+        "dh$name"
+    done
+}
+# 検査の部品のテスト（unit37）と、D-22 から D-30。場面が多く時間がかかるので、2 つに分ける
+group_link_a() { unit37; unit38; unit39; unit40; unit41; unit42; }
+group_link_b() { unit43; unit44; unit45; unit46; }
+
+GROUPS_RUN=()
+# start_group N: まとまりを、専用の TEST_HOME と HOME で、裏で実行する（parallel_run から呼ぶ）。
+# set -m は、まとまりごとにプロセスグループを分けて、途中で止めたときに子孫まで止めるためである
+start_group() {
+    mkdir "$TEST_BASE/$1"
+    set -m
+    (
+        set +m
+        trap unlock_dir EXIT
+        PARALLEL_PIDS=()
+        TEST_HOME="$TEST_BASE/$1"
+        export HOME="$TEST_HOME"
+        "${GROUPS_RUN[$1]}"
+        exit "$ERR"
+    ) > "$TEST_BASE/$1.out" 2>&1 < /dev/null &
+    PARALLEL_PID=$!
+    set +m
+}
+show_group() {
+    cat "$TEST_BASE/$1.out" || ng "出力を表示できない: $TEST_BASE/$1.out"
+    [ "$2" -eq 0 ] || ERR=1
+}
+
+# run_groups NAME...: まとまりを実行する。同時に実行する数が 1 なら、並んだ順に、この中で実行する
+run_groups() {
+    local name
+    GROUPS_RUN=("$@")
+    if [ "$PARALLEL_JOBS" -gt 1 ]; then
+        parallel_run "$#" start_group show_group
+    else
+        for name in "$@"; do "$name"; done
+    fi
+}
+
 # テストの実行
 main() {
     printf '一時 HOME: %s\n' "$TEST_HOME"
-    unit1
-    unit2
-    unit3
-    unit4
-    unit5
-    unit6
-    unit7
-    unit8
-    unit9
-    unit10
-    unit13
-    unit14
-    unit15
-    unit16
-    unit17
-    unit18
-    unit19
-    unit20
-    unit21
-    unit22
-    unit26
-    unit27
-    unit28
-    unit29
-    unit30
-    unit31
-    unit32
-    unit33
-    unit34
-    unit35
-    unit36
-    dh01
-    dh02
-    dh03
-    dh04
-    dh05
-    dh07
-    dh08
-    dh09
-    dh10
-    dh11
-
-    # 自分自身を実行するテストと、1 度で足りるテストは、入れ子の実行では行わない
-    if [ -z "${DEPLOY_TEST_NESTED:-}" ]; then
-        # 検査の部品のテスト。繰り返しても確かめることは増えず、時間がかかる
-        unit37
-        # D-22 から D-30 は、場面が多く時間がかかる
-        unit38
-        unit39
-        unit40
-        unit41
-        unit42
-        unit43
-        unit44
-        unit45
-        unit46
-        unit11
-        unit12
-        unit23
-        unit24
-        unit25
+    if [ -n "${DEPLOY_TEST_NESTED:-}" ]; then
+        # 自分自身を実行するテストと、1 度で足りるテストは、入れ子の実行では行わない
+        group_basic
+    else
+        parallel_jobs || exit 1
+        # unit11 は、このファイルをもう 1 度実行する（X-01 から X-03）
+        run_groups group_basic group_link_a group_link_b unit11 unit24
     fi
 
     if [ "$ERR" -eq 0 ]; then
@@ -2458,7 +2375,6 @@ main() {
     else
         e_failure "一部のデプロイテストが失敗しました"
     fi
-    
 }
 
 # メイン処理の実行

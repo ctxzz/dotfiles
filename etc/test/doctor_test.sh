@@ -1464,7 +1464,8 @@ unit48() {
     teardown
 }
 
-# main [UNIT...]: 引数があれば、その検査だけを実行する（T-40、T-41 が使う）
+# main [UNIT...]: 引数があれば、その検査だけを実行する（T-40、T-41、doctor_time_test.sh が使う）。
+# 時間の上限を確かめる unit20（T-20）と unit30（T-30）は、doctor_time_test.sh が単独で実行する
 main() {
     local name
     if [ "$#" -gt 0 ]; then
@@ -1490,7 +1491,6 @@ main() {
     unit17
     unit18
     unit19
-    unit20
     unit21
     unit22
     unit23
@@ -1500,7 +1500,6 @@ main() {
     unit27
     unit28
     unit29
-    unit30
     unit31
     unit32
     unit33

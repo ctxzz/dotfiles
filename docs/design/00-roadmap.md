@@ -29,7 +29,8 @@
 | Neovim | `nvim/`（`lazy-lock.json` あり） | `make deploy` が `~/.config/nvim` へ個別リンク |
 | Claude Code | `claude/`（`CLAUDE.md` `settings.json` `ai.env` `skills/*`） | `make deploy` が `~/.claude/` 配下へ項目単位でリンク |
 | mise | `.config/mise/config.toml` `etc/init/linux/mise-tools.toml` | `make init` が `~/.config/mise/conf.d/` へリンク（`etc/lib/mise.sh`） |
-| macOS デスクトップ | `.config/aerospace` `.config/sketchybar` `.config/raycast` | `make init` がコピー（リンクではない） |
+| macOS デスクトップ | `.config/aerospace` `.config/sketchybar` | `make init` がコピー（リンクではない） |
+| Raycast | `.config/raycast` | 配置しない。`.config/raycast/README.md` の手順で、Raycast の設定画面から手で取り込む（アプリは Brewfile で入る） |
 | セットアップ | `etc/install` `etc/init/init.sh` `etc/init/{osx,linux,win}/` | `make init` が OS 別に番号順で実行 |
 | 共通ライブラリ | `etc/lib/vital.sh` `etc/lib/mise.sh` | 各スクリプトが source |
 | テスト | `etc/test/*_test.sh` `etc/test/{osx,linux,win}/` `Containerfile` | `make test` `make test-container` |
@@ -500,7 +501,7 @@ flowchart TD
 
 ### Phase 6 文書
 
-- テストの時間を減らす。macOS の CI が 20 分の制限に近づいたので、応急の対応として 30 分に延ばしてある（PR #93）。
+- テストの時間を減らした（PR #95、`03b-test-runner.md` 3.9 節）。CI のジョブ全体の時間は、macOS が 18 分 25 秒から約 10 分に、Ubuntu が 8 分 37 秒から約 5 分になった。応急の対応として 30 分に延ばした制限（PR #93）は、時間が安定して縮んだことを確かめてから、別の PR で戻す。
 - README は導入と日常操作、`STRUCTURE.md` は構成、`docs/` は設計と手順に役割を分ける。
 - `AGENTS.md` を正とし、リポジトリ直下の `CLAUDE.md` からはそれを参照する。この形で追加した（X-2）。
 - 次の小さな課題を扱うかどうかを決める。

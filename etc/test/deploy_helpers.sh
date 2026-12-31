@@ -197,3 +197,68 @@ run_uninstall() {
         run_make "$repo" "$home" uninstall
     fi
 }
+
+# makeflags_for_home DIR: HOME=DIR を伝える MAKEFLAGS の値を MAKEFLAGS_HOME に入れる。
+# 呼び出し元の ng と TEST_HOME を使う。環境変数の HOME よりも優先されること（X-02 と X-05 の前提）を list-links で確かめ、
+# 成り立たなければ 1 を返す。前提の確認なので、MAKEFLAGS を消す run_make は使わない。
+MAKEFLAGS_HOME=""
+makeflags_for_home() {
+    local escaped links
+    # MAKEFLAGS の中では、空白をバックスラッシュで表す
+    escaped="$(printf '%s\n' "$1" | sed 's/ /\\ /g')"
+    MAKEFLAGS_HOME="-- HOME=$escaped"
+    links="$(MAKEFLAGS="$MAKEFLAGS_HOME" HOME="$TEST_HOME" make -s --no-print-directory -C "$DOTPATH" list-links)" || links=""
+    if ! contains "$links" "$1/.zshrc"; then
+        ng "MAKEFLAGS で HOME を指定する前提が成り立たない"
+        return 1
+    fi
+}
+
+# remember_repo [DIR]: リポジトリ（既定は実リポジトリ）の状態を覚える。
+# repo_is_unchanged: 覚えたときから変わっていなければ 0。どちらかで状態を調べられなければ 1
+REPO_DIR=""
+REPO_BEFORE=""
+remember_repo() {
+    REPO_DIR="${1:-$DOTPATH}"
+    REPO_BEFORE="$(repo_status "$REPO_DIR")" || REPO_BEFORE=""
+}
+repo_is_unchanged() {
+    local after
+    [ -n "$REPO_BEFORE" ] && after="$(repo_status "$REPO_DIR")" && [ "$after" = "$REPO_BEFORE" ]
+}
+# repo_status DIR: DIR の状態を出力する。調べられなければ、理由を出して 1 を返す。
+# git で調べられるときは、直下の一覧と git status。呼び出し元の Git の変数（GIT_DIR など）は使わない。
+# .git か git が無いとき（make test-container の中など）は、すべてのファイルの一覧
+repo_status() {
+    if [ -e "$1/.git" ] && has git; then
+        (unset CDPATH; cd "$1" && find . -maxdepth 1 | LC_ALL=C sort) || return 1
+        if ! (unset "${!GIT_@}"; GIT_OPTIONAL_LOCKS=0 git -C "$1" status --porcelain); then
+            echo "リポジトリの状態を調べられません（git status が失敗しました）: $1" >&2
+            return 1
+        fi
+    elif ! tree_state "$1"; then
+        echo "リポジトリの状態を調べられません: $1" >&2
+        return 1
+    fi
+}
+# tree_state DIR: DIR の中のすべてのものを、1 行に 1 件、モード、リンク先か内容の cksum、名前の
+# 順に出力する。時刻は含めない。jq や python3 が無い環境でも動くよう、基本のコマンドだけを使う
+tree_state() {
+    local list out path mode value
+    new_tmp_dir; list="$NEW_DIR/list"
+    (unset CDPATH; cd "$1" && find . -print0) > "$list" || return 1
+    out="$(cd "$1" || exit 1
+        while IFS= read -r -d '' path; do
+            mode="$(LC_ALL=C ls -ld "$path")" || exit 1
+            value=-
+            if [ -L "$path" ]; then
+                # コマンド置換で末尾の改行が消えないよう、x を付けてから外す（container_context.sh と同じ）
+                value="$(readlink -n "$path" && printf x)" || exit 1
+                value="${value%x}"
+            elif [ -f "$path" ]; then
+                value="$(cksum < "$path")" || exit 1
+            fi
+            printf '%s %q %q\n' "${mode%% *}" "$value" "$path"
+        done < "$list")" || return 1
+    printf '%s\n' "$out" | LC_ALL=C sort
+}

@@ -236,18 +236,24 @@ in09() {
 }
 
 in10() {
-    local file before
+    local file colors before
     e_header "IN-10: リポジトリに無い、実行権限の無いファイルがある"
     setup_satisfied
     file="$SB_HOME/.config/sketchybar/mine.sh"
     echo "mine" > "$file"
     chmod 644 "$file"
+    # あとで配置し直す colors.sh を、同じ方法（cp と chmod +x）で置いておく。スクリプトが置くファイルの
+    # 権限は umask に従うが、setup_satisfied は cp -p で写すので、umask 077 では、前後の権限が食い違う
+    colors="$SB_HOME/.config/sketchybar/colors.sh"
+    rm "${colors:?}"
+    cp "$SB_REPO/.config/sketchybar/colors.sh" "$colors"
+    chmod +x "$colors"
     before="$(snapshot "$SB_HOME")"
     run_target init
     expect_success
     expect_unchanged "一時 HOME（mine.sh の権限を含む）" "$before" "$SB_HOME"
     # 別のファイルを書いたときにも、権限を変えない
-    rm "${SB_HOME:?}/.config/sketchybar/colors.sh"
+    rm "${colors:?}"
     run_target init
     expect_success
     expect_unchanged "colors.sh を配置し直したあとの一時 HOME" "$before" "$SB_HOME"

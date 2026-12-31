@@ -1486,9 +1486,10 @@ main() {
     for tool in git tar make; do
         test_require "$tool" "run_integration_test.sh 全体" || return 0
     done
-    # 引数があれば、その名前の検査だけを実行する
-    [ "$#" -gt 0 ] || set -- in01 in02 in03 in04 in05 in06 in07 in08 in09 in10 \
-        rs01 rs02 rs03 rs04 rs05 rs06 rs07 rs08 rs09 rs10 rs11 rs13 rs15 rs16 rs17 pt01 zs01 nv01
+    # 引数があれば、その名前の検査だけを実行する。途中で止めたときの動き、プロセスが残らないこと、
+    # 時間切れを確かめる in05、in09、rs04、pt01 は、run_integration_time_test.sh が単独で実行する
+    [ "$#" -gt 0 ] || set -- in01 in02 in03 in04 in06 in07 in08 in10 \
+        rs01 rs02 rs03 rs05 rs06 rs07 rs08 rs09 rs10 rs11 rs13 rs15 rs16 rs17 zs01 nv01
     for name in "$@"; do
         "$name"
     done

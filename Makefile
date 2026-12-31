@@ -251,7 +251,7 @@ login-shell:
 	@DOTPATH="$(DOTPATH)" bash "$(DOTPATH)/etc/init/login_shell.sh"
 
 test:
-	@DOTPATH="$(DOTPATH)" bash "$(DOTPATH)/etc/test/test.sh"
+	@exec env DOTPATH="$(DOTPATH)" bash "$(DOTPATH)/etc/test/test.sh"
 
 doctor:
 	@DOTPATH="$(DOTPATH)" bash "$(DOTPATH)/etc/doctor/doctor.sh" $(DOCTOR_ARGS)
