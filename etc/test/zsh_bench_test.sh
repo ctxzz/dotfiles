@@ -335,10 +335,12 @@ all_gone() {
 # stopper: 計測を、新しいセッションの中で始め、待っているところ（HOME/pids に 2 行）で止める。
 # 引数は HOW HOME COMMAND...。HOW が ctrl-c なら端末から Ctrl-C を送り、数字ならそのシグナルを計測だけに送る
 STOPPER='
-import os, pty, sys, time
+import os, pty, signal, sys, time
 how, home, command = sys.argv[1], sys.argv[2], sys.argv[3:]
 pid, master = pty.fork()
 if not pid:
+    # 端末から実行したときと同じにする。make test を背景で実行すると、INT は無視されていて、bash の trap では戻せない
+    signal.signal(signal.SIGINT, signal.SIG_DFL)
     os.execvp(command[0], command)
 pids = os.path.join(home, "pids")
 end = time.time() + 60
