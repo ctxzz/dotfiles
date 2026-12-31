@@ -169,10 +169,10 @@ context_verify() {
         context_error "展開した内容の一覧を作れません"
         return 1
     fi
-    if ! LC_ALL=C sort "$work/want" > "$work/want.sorted" \
-        || ! LC_ALL=C sort "$work/have" > "$work/have.sorted" \
-        || ! LC_ALL=C comm -23 "$work/want.sorted" "$work/have.sorted" > "$work/missing" \
-        || ! LC_ALL=C comm -13 "$work/want.sorted" "$work/have.sorted" > "$work/extra"; then
+    if ! env LC_ALL=C sort "$work/want" > "$work/want.sorted" \
+        || ! env LC_ALL=C sort "$work/have" > "$work/have.sorted" \
+        || ! env LC_ALL=C comm -23 "$work/want.sorted" "$work/have.sorted" > "$work/missing" \
+        || ! env LC_ALL=C comm -13 "$work/want.sorted" "$work/have.sorted" > "$work/extra"; then
         context_error "一覧を比べられません"
         return 1
     fi

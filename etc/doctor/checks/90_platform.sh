@@ -115,7 +115,7 @@ platform_gh_keyring() {
         hex="${hex:2}"
     done
     # shellcheck disable=SC2059
-    LC_ALL=C grep -aqF -e "$(LC_ALL=C printf "$bytes")" "$keyring" 2>/dev/null || rc=$?
+    env LC_ALL=C grep -aqF -e "$(export LC_ALL=C; printf "$bytes")" "$keyring" 2>/dev/null || rc=$?
     if [ "$rc" -eq 0 ]; then
         doc_pass "GitHub CLI の apt の署名鍵"
     elif [ "$rc" -eq 1 ]; then

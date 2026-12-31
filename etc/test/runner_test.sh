@@ -371,7 +371,7 @@ BODY
             found=$((found + 1))
             check "${file#"$DOTPATH"/}: 自分の場所を求めるときに CDPATH を使わない" contains "$line" "(unset CDPATH; cd "
         done < <(grep -F '$(dirname ' "$file" | grep -E '(^|[^[:alnum:]_])cd ' | grep -v "grep -F")
-    done < <(find "$DOTPATH/etc/test" -type f -name '*.sh' | LC_ALL=C sort)
+    done < <(find "$DOTPATH/etc/test" -type f -name '*.sh' | env LC_ALL=C sort)
     check "調べる行がある" [ "$found" -gt 0 ]
 }
 

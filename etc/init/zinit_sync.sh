@@ -140,7 +140,7 @@ foreign_git() {
     if ! links="$(find "$1/.git" -type l -print 2>/dev/null)"; then echo ".git の中を確かめられない"; return 0; fi
     [ -n "$links" ] || return 0
     # find の順は決まっていないので、並べ替えて、最初の 1 件を示す
-    links="$(printf '%s\n' "$links" | LC_ALL=C sort)" || :
+    links="$(printf '%s\n' "$links" | env LC_ALL=C sort)" || :
     links="${links#"$1/.git/"}"
     echo ".git の中の ${links%%$'\n'*} がリンク"
 }

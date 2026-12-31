@@ -288,9 +288,9 @@ unit8() {
         ng "git ls-files に失敗しました"
         return
     fi
-    tracked="$(printf '%s\n' "$files" | cut -d / -f 1 | grep '^\.' | LC_ALL=C sort -u)"
+    tracked="$(printf '%s\n' "$files" | cut -d / -f 1 | grep '^\.' | env LC_ALL=C sort -u)"
     declared="$({ list_dotfiles "$DOTPATH" | grep -vxF bin
-        run_make "$DOTPATH" /home-dir list-not-deployed; } | LC_ALL=C sort -u)"
+        run_make "$DOTPATH" /home-dir list-not-deployed; } | env LC_ALL=C sort -u)"
     if [ -n "$tracked" ] && [ "$tracked" = "$declared" ]; then
         ok "追跡対象と、DOTFILES と NOT_DEPLOYED の和集合が一致する"
     else
@@ -302,7 +302,7 @@ unit8() {
 unit9() {
     e_header "D-03: DOTFILES と NOT_DEPLOYED が重複しない"
     local dup
-    dup="$({ list_dotfiles "$DOTPATH"; run_make "$DOTPATH" /home-dir list-not-deployed; } | LC_ALL=C sort | uniq -d)"
+    dup="$({ list_dotfiles "$DOTPATH"; run_make "$DOTPATH" /home-dir list-not-deployed; } | env LC_ALL=C sort | uniq -d)"
     if [ -z "$dup" ]; then
         ok "重複なし"
     else
@@ -822,12 +822,12 @@ tracked_problems() {
         echo "make list-links に失敗しました"
         return 1
     fi
-    printf '%s' "$tracked" | LC_ALL=C sort -u > "$file.tracked"
-    printf '%s\n' "$listed" | cut -f 3 | sed -n "s|^/home-dir/\.$dir/||p" | LC_ALL=C sort > "$file.listed"
+    printf '%s' "$tracked" | env LC_ALL=C sort -u > "$file.tracked"
+    printf '%s\n' "$listed" | cut -f 3 | sed -n "s|^/home-dir/\.$dir/||p" | env LC_ALL=C sort > "$file.listed"
     [ -s "$file.tracked" ] || { echo "追跡しているものが $dir にありません"; bad=1; }
     if ! cmp -s "$file.tracked" "$file.listed"; then
-        LC_ALL=C comm -23 "$file.tracked" "$file.listed" | sed "s/^/$var に追加する: /"
-        LC_ALL=C comm -13 "$file.tracked" "$file.listed" | sed "s/^/$var から消す: /"
+        env LC_ALL=C comm -23 "$file.tracked" "$file.listed" | sed "s/^/$var に追加する: /"
+        env LC_ALL=C comm -13 "$file.tracked" "$file.listed" | sed "s/^/$var から消す: /"
         bad=1
     fi
     return "$bad"
@@ -908,7 +908,7 @@ unit27() {
     setup_fixture
     new_tmp_dir; dir="$NEW_DIR"
     add_doctor || { ng "doctor を写せない"; return; }
-    skills="$(list_skills "$FIXTURE" | LC_ALL=C sort)"
+    skills="$(list_skills "$FIXTURE" | env LC_ALL=C sort)"
     # 後の 2 つは空白を含まない。make に分割されず、名前がそのままレシピに入る
     # shellcheck disable=SC2016
     names=("my skill" 'x$(touch D5_MARKER)' "q';touch D5_Q;'" 'y$(pwd>D5_DOLLAR)' "z';pwd>D5_SQUOTE;'")
@@ -931,7 +931,7 @@ unit27() {
     make_target deploy
     check "deploy の終了コード 0" [ "$RC" -eq 0 ]
     check "張られる skill は一覧のものだけ" \
-        [ "$(find "$FHOME/.claude/skills" -type l | sed 's|.*/skills/||' | LC_ALL=C sort)" = "$skills" ]
+        [ "$(find "$FHOME/.claude/skills" -type l | sed 's|.*/skills/||' | env LC_ALL=C sort)" = "$skills" ]
     output_of "$dir/doctor.after" run_make "$FIXTURE" "$FHOME" \
         doctor DOCTOR_ARGS="--only dotfiles --verbose"
     check "doctor の出力と終了コードが変わらない" cmp "$dir/doctor.before" "$dir/doctor.after"
@@ -1050,7 +1050,7 @@ unit30() {
 # 引用符の外にあれば、行番号と内容を出力する。二重引用符の中の単一引用符は、引用符とみなさない。
 # macOS の awk は、日本語をバイトの途中で切ると止まるので、先に ASCII 以外のバイトを除く
 unquoted_paths() {
-    LC_ALL=C tr -d '\200-\377' < "$1" | awk '!/^[[:space:]]*@?#/ {
+    env LC_ALL=C tr -d '\200-\377' < "$1" | awk '!/^[[:space:]]*@?#/ {
         quote = ""
         for (i = 1; i <= length($0); i++) {
             c = substr($0, i, 1)
@@ -1176,10 +1176,10 @@ snapshot() {
     local dir
     for dir in "$@"; do
         (unset CDPATH; cd "$dir" && {
-            find . -exec ls -ld {} + | awk '{ print $1 }' | LC_ALL=C sort | uniq -c
+            find . -exec ls -ld {} + | awk '{ print $1 }' | env LC_ALL=C sort | uniq -c
             list_tree .
-            find . -type f -exec cksum {} + | LC_ALL=C sort
-            find . -type l -exec readlink {} \; | LC_ALL=C sort
+            find . -type f -exec cksum {} + | env LC_ALL=C sort
+            find . -type l -exec readlink {} \; | env LC_ALL=C sort
         })
     done
 }

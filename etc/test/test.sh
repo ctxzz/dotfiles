@@ -211,7 +211,7 @@ report() {
     echo "  時間のかかったファイル（上位 5 件）:"
     while IFS=$'\t' read -r sec name; do
         echo "    - ${name}: ${sec} 秒"
-    done < <(printf '%s\n' "${TIMES[@]}" | LC_ALL=C sort -k1,1nr -k2 | awk 'NR <= 5')
+    done < <(printf '%s\n' "${TIMES[@]}" | env LC_ALL=C sort -k1,1nr -k2 | awk 'NR <= 5')
 
     if [ "$ERR" -ne 0 ]; then
         e_failure "一部のテストが失敗しました"

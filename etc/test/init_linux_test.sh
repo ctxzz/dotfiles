@@ -315,7 +315,7 @@ expect_installer_env() {
     # スタブの中では sort を使えないため、受け取った順ではなく、ここで並べ替えて比べる
     local got want="MISE_INSTALL_PATH=$SB_HOME/.local/bin/mise|MISE_SELF_UPDATE_MINIMUM_RELEASE_AGE=24h|"
     got="$(calls | sed -n 's/^mise-installer //p' | awk '{ gsub(/ MISE_/, "\nMISE_"); sub(/ $/, ""); print }' \
-        | LC_ALL=C sort | tr '\n' '|')" || got=""
+        | env LC_ALL=C sort | tr '\n' '|')" || got=""
     if [ "$got" = "$want" ]; then
         ok "インストーラには、決めた環境変数だけが渡る"
     else

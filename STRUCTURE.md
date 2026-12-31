@@ -80,6 +80,8 @@ etc/test/
 ├── test_lib.sh             # スキップの記録（test_skip、test_require）
 ├── parallel_lib.sh         # テストを並行に実行する共通関数（test.sh と deploy_test.sh が使う）
 ├── bash32_test.sh          # 変数の直後に全角の文字を置いていないことの検査（bash、sh、zsh のファイルと、文書のコードブロック）
+├── env_locale_test.sh      # ロケールの指定を、env を使わずにコマンドの前に付けていないことの検査（bash のファイルと Makefile）
+├── env_locale.awk          # 上記が使う、bash のコードの読み取り
 ├── claude_hook_test.sh     # Claude Code の hook（claude/hooks/、settings.json の hooks）のテスト
 ├── claude_settings_test.sh # claude/settings.json の権限規則と sandbox の静的な検査
 ├── claude_migration_test.sh # README の ~/.claude 移行スクリプトのテスト（一時 HOME と fixture を使用）

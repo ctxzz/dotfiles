@@ -277,14 +277,14 @@ run_loop() {
     [ -s "$log" ] || log="$WORK/tty"
     if [ -s "$log" ]; then
         echo "       起動したときの出力の末尾:" >&2
-        tail -n 10 "$log" | LC_ALL=C tr -d '\000-\010\013-\037\177' | sed 's/^/         /' >&2
+        tail -n 10 "$log" | env LC_ALL=C tr -d '\000-\010\013-\037\177' | sed 's/^/         /' >&2
     fi
     return 1
 }
 
 # summarize MODE: MODE の計測の値（マイクロ秒）から「中央値 最小 最大」を出力する。数が合わなければ失敗する
 summarize() {
-    LC_ALL=C sort -n "$WORK/$1.us" | LC_ALL=C awk -v runs="$RUNS" '
+    env LC_ALL=C sort -n "$WORK/$1.us" | env LC_ALL=C awk -v runs="$RUNS" '
         !/^[0-9]+$/ { bad = 1 }
         { v[NR] = $1 }
         END {
@@ -301,7 +301,7 @@ measure() {
     run_loop "$1" "$WARMUP" "$RUNS" || exit 1
     values="$(summarize "$1")" || die "計測の結果を読めません（$1）"
     read -r MEDIAN min max < <(printf '%s\n' "$values")
-    LC_ALL=C awk -v label="$2" -v a="$MEDIAN" -v b="$min" -v c="$max" \
+    env LC_ALL=C awk -v label="$2" -v a="$MEDIAN" -v b="$min" -v c="$max" \
         'BEGIN { printf "  %s  %8.1f  %8.1f  %8.1f\n", label, a / 1000, b / 1000, c / 1000 }'
 }
 
@@ -309,7 +309,7 @@ measure() {
 target_label() { [ "$LOGIN" -eq 1 ] && echo "対話、ログイン、端末あり" || echo "対話、端末あり"; }
 
 compare_target() {
-    LC_ALL=C awk -v median="$MEDIAN" -v target="$TARGET" -v label="$(target_label)" 'BEGIN {
+    env LC_ALL=C awk -v median="$MEDIAN" -v target="$TARGET" -v label="$(target_label)" 'BEGIN {
         word = median > target * 1000 ? "超えています" : "超えていません"
         printf "目標: %d ms を%s（%sの中央値 %.1f ms）\n", target, word, label, median / 1000
     }'
@@ -317,7 +317,7 @@ compare_target() {
 
 # show_rows KIND LIMIT: 集計の結果のうち KIND の行を、割合の大きい順に表示する
 show_rows() {
-    LC_ALL=C sort -t "$(printf '\t')" -k2,2nr -k3,3 "$WORK/profile.tsv" | LC_ALL=C awk -F '\t' -v kind="$1" -v limit="$2" '
+    env LC_ALL=C sort -t "$(printf '\t')" -k2,2nr -k3,3 "$WORK/profile.tsv" | env LC_ALL=C awk -F '\t' -v kind="$1" -v limit="$2" '
         $1 == kind && n < limit { n++; printf "  %5.1f %%  %s\n", $2 / 100, $3 }'
 }
 
@@ -325,9 +325,9 @@ show_profile() {
     local factor mode=profile
     [ "$LOGIN" -eq 0 ] || mode=profile-login
     run_loop "$mode" 0 "$RUNS" || exit 1
-    HOME="$HOME" RC_DIR="$RC_DIR" RUNS="$RUNS" LC_ALL=C awk -f "$PROFILE_AWK" "$WORK/trace" > "$WORK/profile.tsv" \
+    env HOME="$HOME" RC_DIR="$RC_DIR" RUNS="$RUNS" LC_ALL=C awk -f "$PROFILE_AWK" "$WORK/trace" > "$WORK/profile.tsv" \
         || die "内訳を集計できません"
-    factor="$(LC_ALL=C awk -F '\t' -v median="$MEDIAN" '$1 == "mean" { printf "%.1f", $2 / median }' "$WORK/profile.tsv")"
+    factor="$(env LC_ALL=C awk -F '\t' -v median="$MEDIAN" '$1 == "mean" { printf "%.1f", $2 / median }' "$WORK/profile.tsv")"
     echo ""
     echo "内訳（$(target_label)。${RUNS} 回の合計に対する割合）"
     echo "  記録を取りながら起動するので、通常の ${factor} 倍の時間がかかっている。割合だけを見ること。"

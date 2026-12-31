@@ -52,7 +52,7 @@ verify_fail() {
 # verify_gpg GNUPGHOME ARGS...: 利用者の設定、鍵サーバー、常駐するプロセスを使わずに gpg を実行する
 verify_gpg() {
     local home="$1"; shift
-    LC_ALL=C GNUPGHOME="$home" gpg --no-options --batch --no-tty --no-autostart \
+    env LC_ALL=C GNUPGHOME="$home" gpg --no-options --batch --no-tty --no-autostart \
         --disable-dirmngr --no-auto-key-retrieve "$@" < /dev/null
 }
 
