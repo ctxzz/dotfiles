@@ -209,7 +209,7 @@ deploy:
 			elif [ -e "$(HOME)/.claude/skills/$(s)" ] && [ ! -L "$(HOME)/.claude/skills/$(s)" ]; then \
 				echo "skip (coexists with global skill): $(s)"; \
 			else \
-				ln -sfnv "$(abspath claude/skills/$(s))" "$(HOME)/.claude/skills/$(s)" || failed=1; \
+				link "$(abspath claude/skills/$(s))" "$(HOME)/.claude/skills/$(s)" || failed=1; \
 			fi;) \
 		if claude_hooks_unsafe; then \
 			echo '         hook のスクリプトのリンクは更新しません。' >&2; \

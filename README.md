@@ -213,7 +213,8 @@ zsh -lc 'env | grep "^FPATH="'
 
   Your own file is then moved to `~/.tmux.conf.bak.<timestamp>` (a symlink is replaced, and
   the file it points to is left alone). To keep its content in the repo instead, run
-  `cp ~/.tmux.conf .tmux.conf` between the two commands.
+  `cp ~/.tmux.conf .tmux.conf` between the two commands. If the repo itself sits inside a
+  target path (such as `~/.zsh/`), `git checkout` does not help: move the repo out of it.
 - Older versions did not check this and left two symlinks pointing at each other: reading
   `~/.tmux.conf` gives `Too many levels of symbolic links`, and `make deploy` now fails with
   `リンク元がありません`. The two commands above fix that too. The original content is in

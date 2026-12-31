@@ -155,7 +155,7 @@ Actions は SHA 固定、権限は `contents: read`、Dependabot が Actions と
 | D-9 | 高 | 【解消済み：`03a-deploy-targets.md` 10.8 節】`HOME` に検索の権限が無いと、`~/.claude` がリポジトリ内を指していても、`make uninstall` がリポジトリの削除に進む（PR #79 の Codex の再レビューで判明） | `etc/lib/link.sh` の `uninstall_guard` が、確かめられないことを、存在しないことと同じに扱う |
 | D-10 | 低 | 【解消済み：`03a-deploy-targets.md` 10.7 節】`~/.config` など、`HOME` より下のディレクトリに検索の権限が無いと、`make clean` がその中のリンクを無いとみなして成功する。`make uninstall` のあとに壊れたリンクが残るが、Claude Code の状態の保護はすり抜けない | `Makefile` の `unlink_own` が `[ -L ]` で有無を調べる |
 | D-11 | 低 | 【解消済み：`03a-deploy-targets.md` 10.10 節】`make deploy` は、`DOTFILES`、`CLAUDE_FILES`、`nvim` のリンク元が無くても、リンク先の無いリンクを作って成功する（T-7 の調査で判明）。コンテナに写すファイルについては、`etc/test/container_context.sh` がリンク元の有無を確かめる | `Makefile` の `link` が、リンク元の有無を調べない（skill と hook のスクリプトは調べる） |
-| D-12 | 低 | 【解消済み：`03a-deploy-targets.md` 10.11 節】リポジトリのリンク元が、配置先（`~/.tmux.conf` など）を指すリンクで、そこに実ファイルがあると、`make deploy` は実ファイルを `.bak.<timestamp>` に移したあと、互いを指し合うリンクを作って成功する。実ファイルの内容は `.bak.<timestamp>` に残る（PR #86 のレビューで判明。以前からの動作）。配置先がすでに別の場所を指すリンクである場合も、`make deploy` が同じように互いを指し合うリンクを作っていたので、合わせて直した | `Makefile` の `link` が、リンク元の有無を確かめるだけで、退避や置き換えのあとも見えるかどうかを調べない |
+| D-12 | 低 | 【解消済み：`03a-deploy-targets.md` 10.11 節】リポジトリのリンク元が、配置先（`~/.tmux.conf` など）を指すリンクで、そこに実ファイルがあると、`make deploy` は実ファイルを `.bak.<timestamp>` に移したあと、互いを指し合うリンクを作って成功する。実ファイルの内容は `.bak.<timestamp>` に残る（PR #86 のレビューで判明。以前からの動作）。配置先がすでに別の場所を指すリンクである場合も、`make deploy` が同じように互いを指し合うリンクを作っていたので、合わせて直した。`link` を通していなかった skill のリンクも、同じ判定を通すようにした | `Makefile` の `link` が、リンク元の有無を確かめるだけで、退避や置き換えのあとも見えるかどうかを調べない |
 
 ### 2.4 セキュリティ
 

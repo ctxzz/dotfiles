@@ -1947,6 +1947,7 @@ make_linked() {
         hook-*) NAME=".claude/hooks/$HOOK_NAME"; SRC="claude/hooks/$HOOK_NAME" ;;
         nvim-*) NAME=.config/nvim; SRC=nvim; kind=dir ;;
         zsh-*) NAME=.zsh; SRC=.zsh; kind=dir ;;
+        skill-*) NAME=.claude/skills/commit; SRC=claude/skills/commit; kind=dir ;;
     esac
     mkdir -p "$(dirname "$FHOME/$NAME")"
     REAL="$outside/real"
@@ -1956,23 +1957,26 @@ make_linked() {
         echo "mine" > "$REAL"
     fi
     case "$1" in
-        own) ln -s "$FIXTURE/$SRC" "$FHOME/$NAME" ;;
+        own|skill-own) ln -s "$FIXTURE/$SRC" "$FHOME/$NAME" ;;
+        skill-absent) ;;
+        skill-coexist) mkdir "$FHOME/$NAME"; echo "mine" > "$FHOME/$NAME/mark" ;;
         broken|*-broken) ln -s "$outside/none" "$FHOME/$NAME" ;;
         *) ln -s "$REAL" "$FHOME/$NAME" ;;
     esac
     case "$1" in
         # リンク元が、配置先（リンク）に頼っている
-        absolute|to-broken|settings-absolute|hook-absolute|zsh-self) put_source_link "$SRC" "$FHOME/$NAME" ;;
+        absolute|to-broken|settings-absolute|hook-absolute|zsh-self|skill-self|skill-to-broken)
+            put_source_link "$SRC" "$FHOME/$NAME" ;;
         relative) put_source_link "$SRC" "$up/$NAME" ;;
         chain)
             ln -s .tmux.conf "$FHOME/middle"
             put_source_link "$SRC" "$FHOME/middle" ;;
-        zsh-inside|nvim-inside) put_source_link "$SRC" "$FHOME/$NAME/sub" ;;
+        zsh-inside|nvim-inside|skill-inside) put_source_link "$SRC" "$FHOME/$NAME/sub" ;;
         other-case) put_source_link "$SRC" "$FHOME/.TMUX.CONF" ;;
         # リンク元が、配置先に頼っていない
-        own|broken|elsewhere|zsh-elsewhere) ;;
+        own|broken|elsewhere|zsh-elsewhere|skill-own|skill-absent|skill-coexist|skill-broken|skill-elsewhere) ;;
         unrelated) echo "other" > "$outside/other"; put_source_link "$SRC" "$outside/other" ;;
-        shared|zsh-shared) put_source_link "$SRC" "$REAL" ;;
+        shared|zsh-shared|skill-shared) put_source_link "$SRC" "$REAL" ;;
         shared-chain) ln -s "$REAL" "$outside/middle"; put_source_link "$SRC" "$outside/middle" ;;
         zsh-shared-inside) put_source_link "$SRC" "$REAL/sub" ;;
         *) ng "未定義の場面: $1" ;;
@@ -2057,6 +2061,90 @@ unit44() {
             check "${scene}（${count}）: もとのリンクの先が変わらない" [ "$real_before" = "$(dst_state "$REAL")" ]
             check "${scene}（${count}）: .bak. を作らない" no_backup "$FHOME"
             check "${scene}（${count}）: すべて張る" deployed_except ""
+        done
+    done
+}
+
+unit45() {
+    e_header "D-29: skill でも、リンク元が見えなくなるときは、触れずに、失敗として返す"
+    local scene before repo_before real_before message
+    for scene in skill-self skill-inside skill-to-broken; do
+        make_linked "$scene"
+        message="error: リンク元が、配置先かその中を指しています: $FIXTURE/$SRC -> $FHOME/$NAME"
+        if [ "$scene" = skill-to-broken ]; then
+            # リンク元をたどれないので、D-14 の検査で止まる
+            check "前提（${scene}）: リンク元をたどれない" [ ! -e "$FIXTURE/$SRC" ]
+            message="error: skill のディレクトリがありません: $SRC"
+        else
+            check "前提（${scene}）: リンク元をたどれる" [ -d "$FIXTURE/$SRC" ]
+        fi
+        before="$(dst_state "$FHOME/$NAME")"
+        repo_before="$(snapshot "$FIXTURE")"
+        real_before="$(dst_state "$REAL")"
+        make_target deploy
+        expect_untouched "$scene" "$before" "$repo_before"
+        check "$scene: 配置先のリンクの先が変わらない" [ "$real_before" = "$(dst_state "$REAL")" ]
+        check "$scene: 理由と場所が出る" contains "$OUT" "$message"
+        check "$scene: ほかの skill と、残りの対象はすべて張る" deployed_except "$NAME"
+    done
+
+    # 判定だけを失敗させる。bash をすべて失敗させると、~/.claude の検査が先に止め、skill の処理に進まない
+    local how stub real_bash
+    real_bash="$(command -v bash)"
+    for how in fail silent clear-but-fail broken-function; do
+        for scene in skill-self skill-elsewhere skill-broken; do
+            make_linked "$scene"
+            new_tmp_dir; stub="$NEW_DIR"
+            {
+                printf '#!/bin/sh\ncase "$2" in *link_dst_state*)\n'
+                case "$how" in
+                    fail) echo 'exit 1' ;;
+                    silent) echo 'exit 0' ;;
+                    clear-but-fail) echo 'echo clear; exit 1' ;;
+                    broken-function) echo 'echo unknown; exit 0' ;;
+                esac
+                printf ';; esac\nexec "%s" "$@"\n' "$real_bash"
+            } > "$stub/bash"
+            chmod +x "$stub/bash"
+            before="$(dst_state "$FHOME/$NAME")"
+            repo_before="$(snapshot "$FIXTURE")"
+            PATH="$stub:$PATH" make_target deploy
+            expect_untouched "判定できない（${how}、${scene}）" "$before" "$repo_before"
+            check "判定できない（${how}、${scene}）: 場所が出る" contains "$OUT" \
+                "error: 配置先を退避してよいか確認できないため、変更していません: $FIXTURE/$SRC -> $FHOME/$NAME"
+            # 配置先が無ければ判定は要らないので、ほかの対象は張られる
+            check "判定できない（${how}、${scene}）: 残りはすべて張る" deployed_except "$NAME"
+        done
+    done
+}
+
+unit46() {
+    e_header "D-30: skill のリンク元が配置先に頼っていなければ、これまでどおり張るか、共存させる"
+    local scene count want before real_before
+    for scene in skill-absent skill-own skill-elsewhere skill-broken skill-shared skill-coexist; do
+        make_linked "$scene"
+        want=repo
+        case "$scene" in
+            skill-shared) want=mine ;;
+            *) echo "repo" > "$FIXTURE/$SRC/mark" ;;
+        esac
+        before="$(dst_state "$FHOME/$NAME")"
+        real_before="$(dst_state "$REAL")"
+        for count in "1 回目" "2 回目"; do
+            make_target deploy
+            check "${scene}（${count}）: 終了コード 0" [ "$RC" -eq 0 ]
+            check "${scene}（${count}）: もとのリンクの先が変わらない" [ "$real_before" = "$(dst_state "$REAL")" ]
+            check "${scene}（${count}）: .bak. を作らない" no_backup "$FHOME"
+            if [ "$scene" = skill-coexist ]; then
+                check "${scene}（${count}）: 共存すると表示する" \
+                    contains "$OUT" "skip (coexists with global skill): commit"
+                check "${scene}（${count}）: 実ディレクトリが変わらない" [ "$before" = "$(dst_state "$FHOME/$NAME")" ]
+                check "${scene}（${count}）: 残りはすべて張る" deployed_except "$NAME"
+            else
+                check "${scene}（${count}）: リンク元を指す" links_to "$FHOME/$NAME" "$FIXTURE/$SRC"
+                check "${scene}（${count}）: 配置先から内容を読める" [ "$(cat "$FHOME/$NAME/mark" 2>&1)" = "$want" ]
+                check "${scene}（${count}）: すべて張る" deployed_except ""
+            fi
         done
     done
 }
@@ -2348,7 +2436,7 @@ main() {
     if [ -z "${DEPLOY_TEST_NESTED:-}" ]; then
         # 検査の部品のテスト。繰り返しても確かめることは増えず、時間がかかる
         unit37
-        # D-22 から D-28 は、場面が多く時間がかかる
+        # D-22 から D-30 は、場面が多く時間がかかる
         unit38
         unit39
         unit40
@@ -2356,6 +2444,8 @@ main() {
         unit42
         unit43
         unit44
+        unit45
+        unit46
         unit11
         unit12
         unit23
