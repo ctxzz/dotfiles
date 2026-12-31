@@ -117,6 +117,7 @@ etc/test/
 ├── update_test.sh          # make update のテスト（使い捨てのリポジトリを使用）
 ├── verify_source_test.sh   # 取得したものの検証（etc/lib/verify_source.sh）のテスト（使い捨ての鍵を使用。gpg が必要）
 ├── zinit_test.sh           # zinit の固定のテスト（記録、make init、make zinit-lock、対話シェル。手元の git のリポジトリを使用）
+├── zsh_bench_test.sh       # 起動時間の計測（etc/bench/）のテスト（使い捨ての HOME と、待つ時間の決まった代わりの設定を使用）
 ├── zsh_fpath_test.sh       # zsh の更新で消えた FPATH を引き継がないことのテスト（一時 HOME と brew のスタブを使用）
 ├── zsh_fzf_test.sh         # fzf の入れ方と、端末があるときだけ統合スクリプトを読み込むことのテスト（一時 HOME と fzf のスタブを使用）
 └── osx/                    # macOS固有のテスト
@@ -142,6 +143,17 @@ etc/doctor/
 ```
 
 実行してよい外部コマンドは [docs/design/01-doctor.md](docs/design/01-doctor.md) 11 章で定める。
+
+### etc/bench/ - 計測（make bench-zsh）
+
+```
+etc/bench/
+├── zsh_startup.sh          # zsh の起動時間の計測の入口（引数の解析、計測の前の確認、表示、後始末）
+├── zsh_startup_loop.zsh    # 計測の繰り返し（上のスクリプトが、新しいセッションの中で実行する）
+└── zsh_startup_profile.awk # 内訳（--profile）の集計
+```
+
+設計は [docs/design/04-startup.md](docs/design/04-startup.md) を参照。
 
 ### etc/lib/ - 共通ライブラリ
 
@@ -169,6 +181,7 @@ etc/lib/
 - `make zinit-lock` - zinit の本体とプラグインの固定（`.zsh/zinit.lock`）を、取得元の先頭に上げる（`PLUGIN=<owner>/<repo>` で 1 件だけ。コミットはしない）
 - `make test` - テストを実行
 - `make doctor` - 実マシンの構成を診断（読み取り専用。`make doctor-verbose` で詳細を表示）
+- `make bench-zsh` - zsh の起動時間を計測（`BENCH_ARGS="--profile"` で内訳も表示。目標を超えていても失敗しない）
 - `make update` - 現在のブランチの追跡先を早送りで取り込み、submodule を記録どおりのコミットに合わせる
   （追跡先が無い場合と、手元と追跡先が分かれている場合は失敗する）
 - `make install` - update, deploy, initをこの順に実行

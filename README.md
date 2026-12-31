@@ -324,6 +324,22 @@ Exit codes of `etc/doctor/doctor.sh`: `0` no failures (warnings are allowed),
 `1` at least one failure, `2` usage error or invalid `DOTPATH`. Through `make`,
 any non-zero code becomes `2`.
 
+### zsh の起動時間
+
+`make bench-zsh` は、この機械の本物の設定で zsh を繰り返し起動し、起動時間の中央値、最小、最大を表示する。
+
+```bash
+make bench-zsh                                     # 準備 2 回のあと、10 回ずつ
+make bench-zsh BENCH_ARGS="--profile"              # どのファイルと処理に時間がかかっているかも表示
+make bench-zsh BENCH_ARGS="--runs 30 --target 200" # 回数と、比べる目標（ミリ秒）を変える
+```
+
+- 計測であって、合否ではない。目標（既定は 300 ms）を超えていても、終了コードは 0 である。
+- zinit かプラグインが未導入なら、計測しない。先に、新しいターミナルを 1 度開く。
+- 端末ありの条件と内訳には、`python3` が要る。無ければ、その分だけを「計測できない」と表示する。
+- 端末に表示が出るまでの時間とは違う。計測に含まれないものと、内訳の限界は、
+  [docs/design/04-startup.md](docs/design/04-startup.md) にある。
+
 ## Claude Code config
 
 `make deploy` also symlinks `claude/` into `~/.claude` directly from the Makefile,

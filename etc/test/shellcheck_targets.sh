@@ -79,6 +79,7 @@ list_shellcheck_targets() {
     for f in \
         "$DOTPATH"/etc/install \
         "$DOTPATH"/etc/lib/*.sh \
+        "$DOTPATH"/etc/bench/*.sh \
         "$DOTPATH"/etc/doctor/*.sh \
         "$DOTPATH"/etc/doctor/checks/*.sh \
         "$DOTPATH"/etc/init/*.sh \
@@ -106,6 +107,7 @@ list_zsh_targets() {
         "$DOTPATH"/.zshrc \
         "$DOTPATH"/.zshenv \
         "$DOTPATH"/.zsh/*.zsh \
+        "$DOTPATH"/etc/bench/*.zsh \
         "$DOTPATH"/bin/*
     do
         [ -f "$f" ] || continue
