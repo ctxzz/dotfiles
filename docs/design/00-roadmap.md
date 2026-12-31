@@ -29,7 +29,8 @@
 | Neovim | `nvim/`（`lazy-lock.json` あり） | `make deploy` が `~/.config/nvim` へ個別リンク |
 | Claude Code | `claude/`（`CLAUDE.md` `settings.json` `ai.env` `skills/*`） | `make deploy` が `~/.claude/` 配下へ項目単位でリンク |
 | mise | `.config/mise/config.toml` `etc/init/linux/mise-tools.toml` | `make init` が `~/.config/mise/conf.d/` へリンク（`etc/lib/mise.sh`） |
-| macOS デスクトップ | `.config/aerospace` `.config/sketchybar` `.config/raycast` | `make init` がコピー（リンクではない） |
+| macOS デスクトップ | `.config/aerospace` `.config/sketchybar` | `make init` がコピー（リンクではない） |
+| Raycast | `.config/raycast` | 配置しない。`.config/raycast/README.md` の手順で、Raycast の設定画面から手で取り込む（アプリは Brewfile で入る） |
 | セットアップ | `etc/install` `etc/init/init.sh` `etc/init/{osx,linux,win}/` | `make init` が OS 別に番号順で実行 |
 | 共通ライブラリ | `etc/lib/vital.sh` `etc/lib/mise.sh` | 各スクリプトが source |
 | テスト | `etc/test/*_test.sh` `etc/test/{osx,linux,win}/` `Containerfile` | `make test` `make test-container` |

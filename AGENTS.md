@@ -19,7 +19,8 @@ Claude Code と Codex が読む。人が読む説明は README.md、構成は ST
 - 変数の直後に全角の文字を置かない。`$var（` ではなく `${var}（` と書く。macOS の bash 3.2 は全角の文字の先頭のバイトまでを、zsh は仮名と漢字を、変数名の一部として読むことがある。シェルのファイル、Makefile、文書のシェルのコードブロックが対象で、etc/test/bash32_test.sh が検査する
 - macOS の bash は 3.2、make は 3.81 である。`/bin/sh` は、macOS では bash 3.2、Debian と Ubuntu では dash である。連想配列、`mapfile`、`${var,,}` は使えない
 - テストは、本物の HOME と、このリポジトリを変えない。一時ディレクトリの中に HOME を作る
-- テストは、TMPDIR が空白や `..` を含む場合と、umask 077 の場合にも成功させる。ただし、umask 077 での init_test.sh の IN-10 の失敗は、以前からのものである
+- テストは、TMPDIR が空白や `..` を含む場合と、umask 077 の場合にも成功させる
+- `make test` は、テストのファイルを同時に実行する（数は CPU の数。`DOTFILES_TEST_JOBS=1` で 1 つずつ）。時間を計るテストや、プロセスが残らないことを確かめるテストには、`# 単独で実行する: 理由` の行を書く
 - テストに必要な道具が無いとき、手元ではスキップし、`CI=true` では失敗にする（etc/test/test_lib.sh の決まり）
 - `claude/` は、名前にドットが無い。このリポジトリを編集する Claude Code に、配る前の設定とスキルが効かないようにするためである。`claude/CLAUDE.md` は `~/.claude/` に配る全体の設定で、このファイルとは別のものである
 - `~/.zprofile` は、このリポジトリが管理しない。`~/.config` は丸ごとは配らない。`make deploy` が配るのは `nvim` だけで、mise、AeroSpace、SketchyBar の設定は `make init` が置く

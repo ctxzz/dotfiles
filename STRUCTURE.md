@@ -78,6 +78,7 @@ etc/init/
 etc/test/
 ├── test.sh                 # メインテストランナー
 ├── test_lib.sh             # スキップの記録（test_skip、test_require）
+├── parallel_lib.sh         # テストを並行に実行する共通関数（test.sh と deploy_test.sh が使う）
 ├── bash32_test.sh          # 変数の直後に全角の文字を置いていないことの検査（bash、sh、zsh のファイルと、文書のコードブロック）
 ├── claude_hook_test.sh     # Claude Code の hook（claude/hooks/、settings.json の hooks）のテスト
 ├── claude_settings_test.sh # claude/settings.json の権限規則と sandbox の静的な検査
@@ -100,6 +101,7 @@ etc/test/
 ├── deploy_helpers.sh       # deploy / clean / uninstall のテストの補助関数（run_make、fixture、安全確認）
 ├── deploy_test.sh          # deploy / clean / uninstall のテスト（一時 HOME と fixture を使用）
 ├── doctor_test.sh          # make doctor / make list-links のテスト（一時 HOME とスタブを使用）
+├── doctor_makeflags_test.sh # doctor_test.sh が MAKEFLAGS で指定された HOME に触れないことのテスト（doctor_test.sh をもう 1 度実行）
 ├── init_helpers.sh         # 初期化スクリプトを隔離して実行する補助関数（スタブ、リポジトリの写し、一覧の比較）
 ├── init_linux_test.sh      # make init（Linux）のテスト（一時 HOME とスタブを使用。どの OS でも実行）
 ├── init_static_test.sh     # 全 OS 分の初期化スクリプトの静的検査（存在、構文、入力待ち、Brewfile の書式）
