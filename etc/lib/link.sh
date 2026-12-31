@@ -45,10 +45,40 @@ link_state() {
 # 同じものかどうかは、文字列ではなく -ef で比べる。~/.zsh と ~/.zshrc のような似た名前を取り違えず、
 # 大文字と小文字を区別しないファイルシステム（macOS の既定）で、違う書き方のパスも見落とさない。
 link_src_state() {
-    local dst="$2" rest="${1#/}" dir="" path name target depth=0
+    if [ ! -e "$2" ] || [ -L "$2" ]; then return 1; fi
+    walk_link_src "$1" "$2"
+}
+
+# link_dst_state SRC DST
+# DST（リンク、実ファイル、実ディレクトリのどれか）を SRC へのリンクに置き換えても、SRC が見えるか
+# どうかを返す。語と戻り値は link_src_state と同じで、DST がリンクでなければ、結果も同じである。
+# DST がリンクのときに比べるのは、そのリンク自身であり、リンクの先ではない。SRC と DST が同じものを
+# 指していても、SRC をたどる途中に DST が無ければ、置き換えたあとも読めるので、clear とする。
+link_dst_state() {
+    if [ -L "$2" ]; then
+        walk_link_src "$1" "$2"
+    else
+        link_src_state "$1" "$2"
+    fi
+}
+
+# link_inode PATH: PATH の i ノード番号を標準出力に返す。リンクなら、その先ではなくリンク自身の番号。
+# 調べられなければ 1 を返す
+link_inode() {
+    local out
+    out="$(ls -di "$1")" || return 1
+    out="${out#"${out%%[0-9]*}"}"
+    out="${out%%[!0-9]*}"
+    [ -n "$out" ] || return 1
+    printf '%s\n' "$out"
+}
+
+# walk_link_src SRC DST: link_src_state と link_dst_state の本体
+walk_link_src() {
+    local dst="$2" rest="${1#/}" dir="" path name target depth=0 inode dst_inode=""
     case "$1" in /*) ;; *) return 1 ;; esac
     case "$dst" in /*) ;; *) return 1 ;; esac
-    if [ ! -e "$dst" ] || [ -L "$dst" ]; then return 1; fi
+    if [ -L "$dst" ]; then dst_inode="$(link_inode "$dst")" || return 1; fi
     while [ -n "$rest" ]; do
         name="${rest%%/*}"
         case "$rest" in
@@ -61,6 +91,12 @@ link_src_state() {
         esac
         path="$dir/$name"
         if [ -L "$path" ]; then
+            # -ef はリンクをたどった先を比べるので、リンク自身は i ノード番号で比べる。名前の文字列では、
+            # 大文字と小文字だけが違う書き方を見落とす。親も比べるのは、下のファイルの場合と同じ理由である
+            if [ -n "$dst_inode" ] && [ "$dir/." -ef "${dst%/*}/." ]; then
+                inode="$(link_inode "$path")" || return 1
+                if [ "$inode" = "$dst_inode" ]; then echo inside; return 0; fi
+            fi
             depth=$((depth + 1))
             [ "$depth" -le 40 ] || return 1
             # 末尾の改行を失わないよう、目印を付けて読み取る（walk_parents と同じ）
@@ -74,7 +110,7 @@ link_src_state() {
         [ -e "$path" ] || return 1
         # ファイルは、親のディレクトリも同じときだけ、同じものとみなす。ほかのディレクトリにある
         # ハードリンクは、DST を移しても残るためである
-        if [ "$path" -ef "$dst" ] && { [ -d "$path" ] || [ "$dir/." -ef "${dst%/*}/." ]; }; then
+        if [ -z "$dst_inode" ] && [ "$path" -ef "$dst" ] && { [ -d "$path" ] || [ "$dir/." -ef "${dst%/*}/." ]; }; then
             echo inside
             return 0
         fi

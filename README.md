@@ -203,20 +203,22 @@ zsh -lc 'env | grep "^FPATH="'
   linked, and `make deploy` fails at the end.
 - If `make deploy` fails with `リンク元が、配置先かその中を指しています`, a file in the repo is
   a symlink to its own target path (or into it), for example `.tmux.conf` -> `~/.tmux.conf`.
-  Moving the target aside would break it, so neither was changed. Put the repo's file
-  back, then deploy again:
+  Linking would break it, so neither was changed, whether the target is a real file, a
+  directory or a symlink. Put the repo's file back, then deploy again:
 
   ```bash
   git checkout -- .tmux.conf
   make deploy
   ```
 
-  Your own file is then moved to `~/.tmux.conf.bak.<timestamp>`. To keep its content in the
-  repo instead, run `cp ~/.tmux.conf .tmux.conf` between the two commands.
+  Your own file is then moved to `~/.tmux.conf.bak.<timestamp>` (a symlink is replaced, and
+  the file it points to is left alone). To keep its content in the repo instead, run
+  `cp ~/.tmux.conf .tmux.conf` between the two commands.
 - Older versions did not check this and left two symlinks pointing at each other: reading
   `~/.tmux.conf` gives `Too many levels of symbolic links`, and `make deploy` now fails with
   `リンク元がありません`. The two commands above fix that too. The original content is in
   `~/.tmux.conf.bak.<timestamp>`; to use it, copy it over `.tmux.conf` in the repo.
+  If the target was a symlink, there is no `.bak`, but the file it pointed to is unchanged.
   If you staged or committed the symlink, `git checkout --` brings the symlink back; use
   `git checkout <commit> -- .tmux.conf` with a commit from before the change.
 - `make clean` removes only symlinks that point into this repo; real files,

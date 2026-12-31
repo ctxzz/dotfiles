@@ -1933,6 +1933,134 @@ unit42() {
     done
 }
 
+# make_linked CASE: 配置先がすでにリンクである状態を作り、NAME と SRC に名前を入れる。REAL は、リンクの先に
+# ある、リポジトリの外の実体である。配置先が X を指す場合は、X が REAL である
+REAL=""
+make_linked() {
+    local up outside kind=file
+    setup_fixture
+    new_tmp_dir; outside="$NEW_DIR"
+    up="../../${FHOME##*/}"     # fixture の直下から見た HOME
+    NAME=.tmux.conf; SRC=.tmux.conf
+    case "$1" in
+        settings-*) NAME=.claude/settings.json; SRC=claude/settings.json ;;
+        hook-*) NAME=".claude/hooks/$HOOK_NAME"; SRC="claude/hooks/$HOOK_NAME" ;;
+        nvim-*) NAME=.config/nvim; SRC=nvim; kind=dir ;;
+        zsh-*) NAME=.zsh; SRC=.zsh; kind=dir ;;
+    esac
+    mkdir -p "$(dirname "$FHOME/$NAME")"
+    REAL="$outside/real"
+    if [ "$kind" = dir ]; then
+        mkdir -p "$REAL/sub"; echo "mine" > "$REAL/mark"; echo "mine" > "$REAL/sub/mark"
+    else
+        echo "mine" > "$REAL"
+    fi
+    case "$1" in
+        own) ln -s "$FIXTURE/$SRC" "$FHOME/$NAME" ;;
+        broken|*-broken) ln -s "$outside/none" "$FHOME/$NAME" ;;
+        *) ln -s "$REAL" "$FHOME/$NAME" ;;
+    esac
+    case "$1" in
+        # リンク元が、配置先（リンク）に頼っている
+        absolute|to-broken|settings-absolute|hook-absolute|zsh-self) put_source_link "$SRC" "$FHOME/$NAME" ;;
+        relative) put_source_link "$SRC" "$up/$NAME" ;;
+        chain)
+            ln -s .tmux.conf "$FHOME/middle"
+            put_source_link "$SRC" "$FHOME/middle" ;;
+        zsh-inside|nvim-inside) put_source_link "$SRC" "$FHOME/$NAME/sub" ;;
+        other-case) put_source_link "$SRC" "$FHOME/.TMUX.CONF" ;;
+        # リンク元が、配置先に頼っていない
+        own|broken|elsewhere|zsh-elsewhere) ;;
+        unrelated) echo "other" > "$outside/other"; put_source_link "$SRC" "$outside/other" ;;
+        shared|zsh-shared) put_source_link "$SRC" "$REAL" ;;
+        shared-chain) ln -s "$REAL" "$outside/middle"; put_source_link "$SRC" "$outside/middle" ;;
+        zsh-shared-inside) put_source_link "$SRC" "$REAL/sub" ;;
+        *) ng "未定義の場面: $1" ;;
+    esac
+}
+
+unit43() {
+    e_header "D-27: 配置先がすでにリンクでも、リンク元が見えなくなるときは、触れずに、失敗として返す"
+    local scene before repo_before real_before message
+    for scene in absolute relative chain zsh-inside nvim-inside zsh-self settings-absolute hook-absolute \
+        to-broken other-case; do
+        make_linked "$scene"
+        if [ "$scene" = other-case ] && [ ! -e "$FIXTURE/$SRC" ]; then
+            test_skip "D-27 $scene" "このファイルシステムは、大文字と小文字を区別する"
+            continue
+        fi
+        message="error: リンク元が、配置先かその中を指しています: $FIXTURE/$SRC -> $FHOME/$NAME"
+        if [ "$scene" = to-broken ]; then
+            # 配置先の先が無いので、リンク元も見えない。先に D-22 の検査で止まる
+            check "前提（${scene}）: リンク元をたどれない" [ ! -e "$FIXTURE/$SRC" ]
+            message="error: リンク元がありません: $FIXTURE/$SRC"
+        else
+            check "前提（${scene}）: リンク元をたどれる" [ -e "$FIXTURE/$SRC" ]
+        fi
+        before="$(dst_state "$FHOME/$NAME")"
+        repo_before="$(snapshot "$FIXTURE")"
+        real_before="$(dst_state "$REAL")"
+        make_target deploy
+        expect_untouched "$scene" "$before" "$repo_before"
+        check "$scene: 配置先のリンクの先が変わらない" [ "$real_before" = "$(dst_state "$REAL")" ]
+        check "$scene: 理由と場所が出る" contains "$OUT" "$message"
+        [ "$scene" = to-broken ] || check "$scene: 次にすることが出る" contains "$OUT" "git checkout -- <ファイル>"
+        check "$scene: 残りはすべて張る" deployed_except "$NAME"
+    done
+
+    # 判定できないときは、「該当しない」とみなさない。リンク元が配置先に頼っていなくても、触れない
+    local how stub
+    for how in fail silent clear-but-fail no-function broken-function no-inode; do
+        for scene in absolute elsewhere broken; do
+            make_linked "$scene"
+            new_tmp_dir; stub="$NEW_DIR"
+            case "$how" in
+                fail) printf '#!/bin/sh\nexit 1\n' > "$stub/bash" ;;
+                silent) printf '#!/bin/sh\nexit 0\n' > "$stub/bash" ;;
+                clear-but-fail) printf '#!/bin/sh\necho clear\nexit 1\n' > "$stub/bash" ;;
+                no-function) printf '\nunset -f link_dst_state\n' >> "$FIXTURE/etc/lib/link.sh" ;;
+                broken-function) printf '\nlink_dst_state() { echo unknown; }\n' >> "$FIXTURE/etc/lib/link.sh" ;;
+                no-inode) printf '\nls() { return 1; }\n' >> "$FIXTURE/etc/lib/link.sh" ;;
+            esac
+            if [ -e "$stub/bash" ]; then chmod +x "$stub/bash"; fi
+            before="$(dst_state "$FHOME/$NAME")"
+            repo_before="$(snapshot "$FIXTURE")"
+            PATH="$stub:$PATH" make_target deploy
+            expect_untouched "判定できない（${how}、${scene}）" "$before" "$repo_before"
+            check "判定できない（${how}、${scene}）: 場所が出る" contains "$OUT" \
+                "error: 配置先を退避してよいか確認できないため、変更していません: $FIXTURE/$SRC -> $FHOME/$NAME"
+        done
+    done
+}
+
+unit44() {
+    e_header "D-28: 配置先がすでにリンクで、リンク元が配置先に頼っていなければ、これまでどおり置き換える"
+    local scene count want read real_before
+    for scene in own broken elsewhere zsh-elsewhere unrelated shared shared-chain zsh-shared zsh-shared-inside; do
+        make_linked "$scene"
+        real_before="$(dst_state "$REAL")"
+        # 配置先から読めるはずの内容。リンク元が実体のときは、リポジトリに目印を書く
+        read="$FHOME/$NAME"
+        case "$scene" in
+            own|broken|elsewhere) echo "repo" > "$FIXTURE/$SRC"; want=repo ;;
+            zsh-elsewhere) echo "repo" > "$FIXTURE/$SRC/mark"; read="$read/mark"; want=repo ;;
+            unrelated) want=other ;;
+            zsh-*) read="$read/mark"; want=mine ;;
+            *) want=mine ;;
+        esac
+        # 2 回目は、すでに正しいリンクである
+        for count in "1 回目" "2 回目"; do
+            make_target deploy
+            check "${scene}（${count}）: 終了コード 0" [ "$RC" -eq 0 ]
+            check "${scene}（${count}）: リンク元を指す" links_to "$FHOME/$NAME" "$FIXTURE/$SRC"
+            check "${scene}（${count}）: 配置先から内容を読める" [ "$(cat "$read" 2>&1)" = "$want" ]
+            check "${scene}（${count}）: もとのリンクの先が変わらない" [ "$real_before" = "$(dst_state "$REAL")" ]
+            check "${scene}（${count}）: .bak. を作らない" no_backup "$FHOME"
+            check "${scene}（${count}）: すべて張る" deployed_except ""
+        done
+    done
+}
+
 # cleaned_outside DIR: 直前の make のあと、DIR の下のリンクだけが残り、ほかがすべて消えている。
 # HIDDEN に、残ったリンクを 1 行 1 件で入れる
 HIDDEN=""
@@ -2220,12 +2348,14 @@ main() {
     if [ -z "${DEPLOY_TEST_NESTED:-}" ]; then
         # 検査の部品のテスト。繰り返しても確かめることは増えず、時間がかかる
         unit37
-        # D-22 から D-26 は、場面が多く時間がかかる
+        # D-22 から D-28 は、場面が多く時間がかかる
         unit38
         unit39
         unit40
         unit41
         unit42
+        unit43
+        unit44
         unit11
         unit12
         unit23
