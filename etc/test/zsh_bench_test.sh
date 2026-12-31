@@ -249,6 +249,13 @@ preflight_checks() {
     run_bench --runs 1 --warmup 1
     check "引数が無いと .zshrc が途中で終わる: 終了コードが 1" rc_is 1
     check "引数が無いと .zshrc が途中で終わる: 理由を示す" has_err "設定の読み込みの途中で終わりました"
+
+    # 1 度目（準備）は最後まで進み、2 度目（本番）だけが途中で終わる
+    new_home
+    printf '%s\n' 'print x >> ~/count' '[[ $(grep -c x ~/count) != 2 ]] || exit 42' >> "$H/.zshrc"
+    run_bench --runs 1 --warmup 1
+    check "本番だけ .zshrc が途中で終わる: 終了コードが 1" rc_is 1
+    check "本番だけ .zshrc が途中で終わる: 理由を示す" has_err "設定の読み込みの途中で終わりました"
     check "一時ファイルが残らない" no_temp_files
 }
 
