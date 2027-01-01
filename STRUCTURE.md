@@ -17,7 +17,6 @@
 │   └── mise/         # mise設定とドキュメント
 ├── .gitignore         # Git除外設定
 ├── .gitmodules        # Gitサブモジュール設定
-├── .tmp.gitconfig     # Git設定テンプレート
 ├── .tmux/             # tmuxプラグインディレクトリ
 ├── .tmux.conf         # tmux設定
 ├── nvim/              # Neovim設定（Lua + lazy.nvim、~/.config/nvim）
@@ -126,6 +125,7 @@ etc/test/
 ├── verify_source_test.sh   # 取得したものの検証（etc/lib/verify_source.sh）のテスト（使い捨ての鍵を使用。gpg が必要）
 ├── zinit_test.sh           # zinit の固定のテスト（記録、make init、make zinit-lock、対話シェル。手元の git のリポジトリを使用）
 ├── zsh_bench_test.sh       # 起動時間の計測（etc/bench/）のテスト（使い捨ての HOME と、待つ時間の決まった代わりの設定を使用）
+├── zsh_compinit_test.sh    # 古い .zcompdump の全体の確認が、起動のたびに走らないことのテスト（一時 HOME を使用）
 ├── zsh_fpath_test.sh       # zsh の更新で消えた FPATH を引き継がないことのテスト（一時 HOME と brew のスタブを使用）
 ├── zsh_fzf_test.sh         # fzf の入れ方と、端末があるときだけ統合スクリプトを読み込むことのテスト（一時 HOME と fzf のスタブを使用）
 └── osx/                    # macOS固有のテスト
