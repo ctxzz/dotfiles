@@ -76,9 +76,10 @@ local _i_fail=use _stub_real
 _stub_real=( ${^fpath[2,-1]}/compaudit(N) )
 builtin . "$_stub_real[1]"
 END
-    # compdump の保存先を記録して、本物に渡す
+    # compdump の保存先を記録して、本物に渡す。/dev/null なら、置き換えてしまわないよう、本物を呼ばない
     cat > "$TMP/functions/compdump" <<'END'
 print -r -- "$_comp_dumpfile" >> "$DUMPS"
+[[ $_comp_dumpfile != /dev/null ]] || return 1
 local _stub_real
 _stub_real=( ${^fpath[2,-1]}/compdump(N) )
 builtin . "$_stub_real[1]"
