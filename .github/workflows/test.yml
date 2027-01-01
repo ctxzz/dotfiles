@@ -16,12 +16,22 @@ concurrency:
 
 jobs:
   test:
+    name: test (${{ matrix.name }})
     # macOS では master でも 15 分近くかかり、ランナーの速さの差で時間切れになっていた
     timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest]
+        include:
+          - name: ubuntu-latest
+            os: ubuntu-latest
+          # macOS に付いている /bin/bash（3.2）
+          - name: macos-latest
+            os: macos-latest
+          # 利用者の Mac と同じ、Homebrew の bash（5.3 以降）。この組み合わせでだけ起きる不具合がある
+          - name: macos-latest, Homebrew bash
+            os: macos-latest
+            homebrew_bash: true
     runs-on: ${{ matrix.os }}
     steps:
       # コミット SHA で固定する（タグは書き換え可能なため）。更新は Dependabot が行う
@@ -39,6 +49,38 @@ jobs:
       - name: Install dependencies (macOS)
         if: runner.os == 'macOS'
         run: brew install shellcheck tmux
+
+      - name: Install Homebrew bash
+        if: matrix.homebrew_bash
+        # 版は固定しない。利用者の Mac も、Homebrew の最新を使っているためである
+        run: brew install bash
+
+      - name: Ensure bash is the Homebrew one
+        if: matrix.homebrew_bash
+        # Homebrew の bash が使われていないのに、成功と表示されるのを防ぐ
+        run: |
+          command -v bash
+          bash --version
+          major="$(bash -c 'echo "${BASH_VERSINFO[0]}"')"
+          if [ "$major" -lt 5 ]; then
+            echo "PATH の bash が 5 以降ではありません" >&2
+            exit 1
+          fi
+
+      - name: Match language and region to the user's Mac
+        if: matrix.homebrew_bash
+        # 利用者の Mac と同じ設定にして、PR #96 の不具合（bash 5.3 が、ロケールを戻すときに落ちる）を
+        # 見つけられるようにする。ランナーの標準（en_US）では、起きなかった
+        env:
+          APPLE_LOCALE: en_JP
+          APPLE_LANGUAGES: en-JP ja-JP
+        run: |
+          defaults write -g AppleLocale "$APPLE_LOCALE"
+          # 空白で区切った値を、配列の要素に分ける
+          # shellcheck disable=SC2086
+          defaults write -g AppleLanguages -array $APPLE_LANGUAGES
+          defaults read -g AppleLocale
+          defaults read -g AppleLanguages
 
       - name: Install Neovim
         # nvim が要る検査（nvim_bootstrap_test.sh と run_integration_test.sh の NV）で使う。

@@ -2,11 +2,13 @@
 # コマンドを見つけて、「行番号:内容」で出力する。env_locale_test.sh が使う。
 #
 #   env LC_ALL=C awk -f env_locale.awk FILE              bash のファイル
-#   env LC_ALL=C awk -v make=1 -f env_locale.awk FILE    Makefile（レシピと $(shell ...)）
+#   env LC_ALL=C awk -v make=1 -f env_locale.awk FILE    Makefile（レシピと $(shell ...) に直接書いた行）
 #
 # 引用符、$( )、${ }、` `、ヒアドキュメントの入れ子をたどって、コマンドの位置にある指定だけを見る。
 # "$(LC_ALL=C sort)" は見つけ、'LC_ALL=C sort' は見つけない。文字列として書いてから別のシェルに渡すもの
 # （bash -c '...'、eval、引用符付きのヒアドキュメント）の中は、調べない。
+# Makefile の $(foreach ...) の本体と、レシピの外で定義したシェルの関数の本体も、調べない。レシピは /bin/sh
+# （macOS では bash 3.2、Linux では dash）が実行し、bash 5.3 の不具合の対象ではないためである。
 # 最後まで読んで入れ子が閉じていなければ、読み違えているので、2 で終わる。
 #
 # 入れ子の種類 T: c いちばん外側、p ( ) と $( )、b ` `、d " "、v ${ }、a (( ))、h ヒアドキュメント
