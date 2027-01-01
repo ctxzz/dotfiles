@@ -13,9 +13,9 @@ export ERR
 #
 # -- END
 
-# README.md の「~/.claude の移行」に載せたスクリプトのテスト
+# docs/migration-claude-dir.md の「~/.claude の移行」に載せたスクリプトのテスト
 # （docs/design/03a-deploy-targets.md 5.3 節、受け入れ条件 7）。
-# README から取り出したものをそのまま、一時 HOME と fixture に対して実行する。
+# この文書から取り出したものをそのまま、一時 HOME と fixture に対して実行する。
 
 # 実 HOME に触れない。削除の対象は、あとから変わらない専用の変数で持つ。
 TEST_HOME="$(make_test_home)" || exit 1
@@ -57,11 +57,11 @@ check() {
     fi
 }
 
-# README に書いた 1 つのブロック（bash の起動からヒアドキュメントの終わりまで）を取り出す
+# 文書に書いた 1 つのブロック（bash の起動からヒアドキュメントの終わりまで）を取り出す
 extract_script() {
     awk '/^BASH_ENV= bash --noprofile --norc <</ { on = 1 }
         on { print }
-        on && /^BASH$/ { exit }' "$DOTPATH/README.md" > "$SCRIPT"
+        on && /^BASH$/ { exit }' "$DOTPATH/docs/migration-claude-dir.md" > "$SCRIPT"
 }
 
 # setup_migration [HOME_NAME]: 移行が必要な状態の HOME を作る
@@ -220,7 +220,7 @@ main() {
     local sh ver done_vers=" "
     extract_script
     if [ "$(tail -n 1 "$SCRIPT")" != "BASH" ]; then
-        ng "README.md から移行スクリプトを取り出せない"
+        ng "docs/migration-claude-dir.md から移行スクリプトを取り出せない"
         exit 1
     fi
     # テストを実行している bash と、/bin/bash（macOS では 3.2）の両方で確かめる

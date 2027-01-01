@@ -967,7 +967,7 @@ unit37() {
     run_doctor
     expect_rc 0 "inside"
     expect_out "! ~/.claude がリポジトリ内を指しています: .*/claude\$" "DOT-07 が WARN で、物理パスが出る"
-    expect_out "→ Claude Code の状態がリポジトリの中にあります。README の" "移行手順への案内が出る"
+    expect_out "→ Claude Code の状態がリポジトリの中にあります。docs/migration-claude-dir.md の「~/.claude の移行」" "移行手順への案内が出る"
     expect_out "- ~/.claude/ 配下のリンク: ~/.claude の状態を先に解消してください" "配下のリンクは SKIP"
     expect_out "✓ リンク: [0-9]* 件すべて正常" "ほかのリンクは判定する"
     reject_out "~/.claude/skills が実ディレクトリではありません" "DOT-04 は出ない"
@@ -1226,7 +1226,7 @@ unit47() {
     run_doctor -- --only zsh
     expect_rc 0 "WARN だけでは失敗にならない"
     expect_out "! zinit の fzf のプラグインに fzf-tmux がありません: ~/.local/share/zinit/plugins/junegunn---fzf" "WARN に場所を示す"
-    expect_out "→ README の「fzf-tmux が無いとき」の手順でこのディレクトリを退避して、対話シェルを開き直してください" "対処を示す"
+    expect_out "→ docs/troubleshooting.md の「fzf-tmux が無いとき」の手順でこのディレクトリを退避して、対話シェルを開き直してください" "対処を示す"
     if [ -x "$plugin/fzf" ]; then
         ok "doctor は、プラグインのディレクトリを消さない"
     else
@@ -1444,12 +1444,12 @@ unit48() {
     run_gh_keyring "$keyring"
     expect_rc 0 "以前の鍵だけ"
     expect_out "^WARN|GitHub CLI の現在の apt の署名鍵を確認できません|$keyring|" "以前の鍵だけなら WARN"
-    expect_out "README.md の「GitHub CLI の apt の署名鍵を置き直す」" "対処の手順の場所を示す"
+    expect_out "docs/troubleshooting.md の「GitHub CLI の apt の署名鍵を置き直す」" "対処の手順の場所を示す"
     if [ "$(cksum < "$keyring")" = "$before" ]; then ok "鍵のファイルが変わらない"; else ng "鍵のファイルが変わった"; fi
-    if grep -q '^#* *GitHub CLI の apt の署名鍵を置き直す$' "$DOTPATH/README.md"; then
-        ok "README.md に、案内した見出しがある"
+    if grep -q '^#* *GitHub CLI の apt の署名鍵を置き直す$' "$DOTPATH/docs/troubleshooting.md"; then
+        ok "docs/troubleshooting.md に、案内した見出しがある"
     else
-        ng "README.md に、案内した見出しが無い"
+        ng "docs/troubleshooting.md に、案内した見出しが無い"
     fi
 
     # 本体は、環境変数で鍵のファイルを変えられない

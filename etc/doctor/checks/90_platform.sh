@@ -120,7 +120,7 @@ platform_gh_keyring() {
         doc_pass "GitHub CLI の apt の署名鍵"
     elif [ "$rc" -eq 1 ]; then
         doc_warn "GitHub CLI の現在の apt の署名鍵を確認できません" "$keyring" \
-            "以前の鍵だけが残っている可能性があります。README.md の「GitHub CLI の apt の署名鍵を置き直す」を見てください"
+            "以前の鍵だけが残っている可能性があります。docs/troubleshooting.md の「GitHub CLI の apt の署名鍵を置き直す」を見てください"
     else
         doc_warn "GitHub CLI の apt の署名鍵を読めません" "$keyring" "ファイルの権限を確認してください"
     fi

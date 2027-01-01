@@ -232,7 +232,7 @@ make の既定のシェルは `/bin/sh` であり、Ubuntu では bash ではな
 ```text
 warning: ~/.claude がリポジトリ内（<物理パス>）を指しています。
          Claude Code の設定と skill のリンクは更新しません。
-         README の「~/.claude の移行」を参照してください。
+         docs/migration-claude-dir.md の「~/.claude の移行」を参照してください。
 ```
 
 `broken` のときは 1 行目を「~/.claude が壊れたリンク、またはディレクトリではありません。」に変える。
@@ -311,7 +311,7 @@ uninstall_guard HOME_DIR REPO
 
 | ID | 診断 | 状態ごとの結果 | 対処方法の表示 |
 |---|---|---|---|
-| DOT-07 | `claude_home_state "$HOME/.claude" "$DOTPATH"` | `dir`：PASS。`absent`：SKIP（理由「Claude Code が未使用」）。`inside`：WARN（DETAIL に物理パス）。`broken`：WARN。`outside`：PASS とし、INFO でリンク先を表示 | `inside`：「Claude Code の状態がリポジトリの中にあります。README の「~/.claude の移行」を参照してください」。`broken`：「~/.claude のリンク先を確認してください」 |
+| DOT-07 | `claude_home_state "$HOME/.claude" "$DOTPATH"` | `dir`：PASS。`absent`：SKIP（理由「Claude Code が未使用」）。`inside`：WARN（DETAIL に物理パス）。`broken`：WARN。`outside`：PASS とし、INFO でリンク先を表示 | `inside`：「Claude Code の状態がリポジトリの中にあります。docs/migration-claude-dir.md の「~/.claude の移行」を参照してください」。`broken`：「~/.claude のリンク先を確認してください」 |
 
 `inside` はデータを失うおそれがある状態であり、移行を勧める。
 FAIL ではなく WARN とするのは、既存マシンで診断を続けられるようにするためである。
@@ -554,7 +554,7 @@ X-01 から X-04 は、入れ子の実行では行わない。
 
 ## 5. 既存マシンの移行手順
 
-README に「`~/.claude` の移行」という節を作り、次の内容を載せる。
+「`~/.claude` の移行」という手順を、`docs/migration-claude-dir.md` に置き、次の内容を載せる（はじめは README の節だった。Phase 6 で移した）。
 手順は、途中で想定外の状態を見つけたら何も変更せずに止まるように書く。
 
 ### 5.1 前提

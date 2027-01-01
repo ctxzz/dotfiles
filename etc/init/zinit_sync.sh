@@ -151,7 +151,7 @@ switch_repo() {
     local repo="$1" dir="$2" commit="$3" head changes own state message foreign
     foreign="$(foreign_git "$dir")"
     if [ -n "$foreign" ]; then
-        warn "$repo: 自分で管理している可能性があるため（${foreign}）、切り替えません。README の「zinit の固定」を見てください: $dir"
+        warn "$repo: 自分で管理している可能性があるため（${foreign}）、切り替えません。docs/troubleshooting.md の「zinit の固定」を見てください: $dir"
         return 1
     fi
     if ! head="$(zinit_head "$dir")"; then
@@ -252,7 +252,7 @@ main() {
     fi
 
     if [ "$WARNINGS" -gt 0 ]; then
-        e_warning "zinit: 警告 $WARNINGS 件（切り替え $SWITCHED 件）。対処は README の「zinit の固定」にあります"
+        e_warning "zinit: 警告 $WARNINGS 件（切り替え $SWITCHED 件）。対処は docs/troubleshooting.md の「zinit の固定」にあります"
     elif [ "$SWITCHED" -gt 0 ]; then
         e_success "zinit: $SWITCHED 件を切り替えました。開いているシェルには、開き直すと反映されます"
     else

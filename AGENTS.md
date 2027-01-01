@@ -1,6 +1,6 @@
 # このリポジトリで作業する AI への指示
 
-Claude Code と Codex が読む。人が読む説明は README.md、構成は STRUCTURE.md、設計と決定は docs/design/ にある。
+Claude Code と Codex が読む。人が読む説明は README.md、困ったときの手順は docs/troubleshooting.md、構成は STRUCTURE.md、設計と決定は docs/design/ にある。
 作業の前に、docs/design/00-roadmap.md の該当する章を読むこと。
 
 ## 確認の方法
