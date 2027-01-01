@@ -122,6 +122,9 @@ On Linux:
   "Development Tools" group.
 - The login shell is not changed. To use zsh, run `make login-shell` once.
 
+`zsh-completions` is no longer in the Brewfile, because zinit loads its own pinned copy; an already
+installed one is not removed, and you can run `brew uninstall zsh-completions` yourself if you do not need it.
+
 Older versions of `make init` left two things behind. Neither is cleaned up automatically.
 
 - Brewfile backups in the repo. To list and delete them:

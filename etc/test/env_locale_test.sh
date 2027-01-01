@@ -171,7 +171,7 @@ file_checks() {
     fi
     check "読めなかったファイルが無い" is_equal "$broken" ""
     # 拡張子の無いもの、Makefile、テスト自身
-    for file in etc/install etc/test/mock/brew bin/path .bashrc Makefile etc/init/linux/10_install.sh etc/test/env_locale_test.sh; do
+    for file in etc/install etc/test/mock/brew .config/sketchybar/sketchybarrc .bashrc Makefile etc/init/linux/10_install.sh etc/test/env_locale_test.sh; do
         note=""
         if is_makefile "$file"; then note="（レシピと \$(shell ...) に直接書いた行だけ）"; fi
         case "$seen" in

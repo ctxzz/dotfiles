@@ -12,7 +12,6 @@ brew "wget"
 
 # Shell and terminal utilities
 brew "zsh-async"
-brew "zsh-completions"
 brew "tmux"
 brew "neovim"  # Main editor (config in nvim/, Lua + lazy.nvim)
 brew "tree-sitter-cli"  # nvim-treesitter のパーサビルドに必要

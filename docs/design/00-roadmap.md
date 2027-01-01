@@ -179,18 +179,18 @@ PR-6 で、Edit と Write のツールによる編集に確認を求めるよう
 
 | ID | 重要度 | 課題 | 根拠 |
 |---|---|---|---|
-| R-1 | 中 | 【fzf は解消済み（Z-3）。zsh-completions は未対応】fzf が 3 経路で入る（Brewfile、zinit の `gh-r` が 2 回、Linux の mise）。zsh-completions も Brewfile と zinit の両方にある | `Brewfile`、`.zsh/60_zinit.zsh` 28–32 行目、`mise-tools.toml` |
+| R-1 | 中 | 【解消済み：fzf は Z-3、zsh-completions は Phase 6】fzf が 3 経路で入る（Brewfile、zinit の `gh-r` が 2 回、Linux の mise）。zsh-completions も Brewfile と zinit の両方にあった。読み込んでいて、コミットで固定もしている zinit の側だけを残し、Brewfile から外した | `Brewfile`、`.zsh/60_zinit.zsh` 28–32 行目、`mise-tools.toml` |
 | R-2 | 低 | mise の shims を `.zshenv` で PATH に入れたうえで、`.zsh/00_base.zsh` で `mise activate` も実行する。利用者の Mac では、`mise activate` が起動の内訳の 16.7 %（およそ 19 ms）だった。実装担当の環境では、片方だけを外しても速くならなかった（`04-startup.md` 4 章）。Phase 5b-2 で扱う | `.zshenv` 4 行目、`.zsh/00_base.zsh` 15–17 行目 |
-| R-3 | 低 | `bin/path` が存在しない `etc/lib/standard.sh` を source しており、動作しない | `bin/path` 4 行目 |
-| R-4 | 低 | `etc/install` が `vital.sh` 相当の関数を別実装で持つ。`.zsh/Makefile` は使われていない | `etc/install`、`.zsh/Makefile` |
+| R-3 | 低 | 【解消済み：Phase 6】`bin/path` が存在しない `etc/lib/standard.sh` を source しており、動作しなかった。`bin/path` を消した | `bin/path` 4 行目（消す前） |
+| R-4 | 低 | 【対応済み：Phase 6】`etc/install` が `vital.sh` 相当の関数を別実装で持つ。`.zsh/Makefile` は使われていない。`.zsh/Makefile` は消した。`etc/install` が共通の関数を別に持っている点は、そのままにする。`etc/install` は、リポジトリを取得する前に単独で動くので、ほかのファイルを読み込めないためである | `etc/install`、`.zsh/Makefile`（消す前） |
 
 ### 2.6 文書
 
 | ID | 重要度 | 課題 | 根拠 |
 |---|---|---|---|
-| X-1 | 中 | `STRUCTURE.md` が実在しないファイルを列挙している（`mise_setup.sh`、`linux_install.sh`、`.tmp.gitconfig`、`windows_install.ps1` など） | `STRUCTURE.md` と `git ls-files` の比較 |
+| X-1 | 中 | 【解消済み：Phase 6】`STRUCTURE.md` が実在しないファイルを列挙していた（`mise_setup.sh`、`linux_install.sh`、`.tmp.gitconfig`、`windows_install.ps1` など）。最後に残っていた `.tmp.gitconfig` の行を消した。ほかは、それより前に消えていた | `STRUCTURE.md` と `git ls-files` の比較 |
 | X-2 | 中 | 【解消済み：`AGENTS.md`】このリポジトリを編集する AI エージェント向けの規約（`AGENTS.md`、リポジトリ直下の `CLAUDE.md`）がない | `git ls-files` |
-| X-3 | 低 | 複数のスクリプトが存在しない `etc/README.md` を参照している | `etc/init/init.sh` 9 行目ほか |
+| X-3 | 低 | 【解消済み：Phase 6】複数のスクリプトのコメントが、存在しない `etc/README.md` を参照していた。5 つのファイルから、その行を消した | `etc/init/init.sh` 9 行目ほか（消す前） |
 
 ### 2.7 調査中に判明した mise の挙動
 
@@ -512,16 +512,17 @@ flowchart TD
 - テストの時間を減らした（PR #95、`03b-test-runner.md` 3.9 節）。CI のジョブ全体の時間は、macOS が 18 分 25 秒から約 10 分に、Ubuntu が 8 分 37 秒から約 5 分になった。応急の対応として 30 分に延ばした制限（PR #93）は、時間が安定して縮んだことを確かめて、20 分に戻した。
 - README は導入と日常操作、`STRUCTURE.md` は構成、`docs/` は設計と手順に役割を分ける。
 - `AGENTS.md` を正とし、リポジトリ直下の `CLAUDE.md` からはそれを参照する。この形で追加した（X-2）。
-- 次の小さな課題を扱うかどうかを決める。
-  - `.zcompdump` が 24 時間より古いと、補完の関数の数が変わるまで、起動のたびに `compinit` の全体が走る（再現の条件は `04-startup.md` 2.5 節）
-  - `brew shellenv` が、`~/.zprofile` と `.zsh/00_base.zsh` の 2 か所で実行される。合計で起動の内訳の 11.0 % で、片方を省いても 5 ms から 7 ms なので、いまは対処しない
-  - `DOCTOR_ARGS` と `BENCH_ARGS` が、シェルのコマンドとして解釈される（`Makefile` のレシピに、引用符なしで展開される）
+- 次の小さな課題は、扱うかどうかを決めた。
+  - 【解消済み】`.zcompdump` の更新から約 24 時間（実際には、25 時間を過ぎてから）たつと、補完の関数の数が変わるまで、起動のたびに `compinit` の全体が走っていた。全体の確認のあとで、更新の時刻を新しくするようにした（`04-startup.md` 2.5 節）
+  - 【対処しない】`brew shellenv` が、`~/.zprofile` と `.zsh/00_base.zsh` の 2 か所で実行される。合計で起動の内訳の 11.0 % で、片方を省いても 5 ms から 7 ms しか縮まない
+  - 【対処しない】`DOCTOR_ARGS` と `BENCH_ARGS` が、シェルのコマンドとして解釈される（`Makefile` のレシピに、引用符なしで展開される）。利用者が自分で打つ引数であり、自分のシェルでコマンドを実行できることと変わらない。make の中で安全に直そうとすると、空白を含む普通の使い方（`--only mise,nvim` など）が壊れやすい
+- 使われていないファイルと古い記述を消した（R-1、R-3、R-4、X-1、X-3）。
 
 ---
 
 ## 12. 追加の改善提案
 
 - `make help` を、ターゲット横のコメントから自動生成する形にする。現在は手書きで、ターゲットの追加時に更新漏れが起きる。
-- `etc/install` の関数群を `etc/lib/vital.sh` と共通化するか、インストーラに必要な最小限だけに削る。
+- `etc/install` の関数群を、インストーラに必要な最小限だけに削る。`etc/lib/vital.sh` との共通化はしない（R-4）。
 - `make uninstall` に確認を入れる。
 - macOS の `zsh.sh` と `macos_defaults.sh` が番号なしで自動実行される点を見直す。`macos_defaults.sh` は `killall` を含むため、明示的なターゲットに分ける。
