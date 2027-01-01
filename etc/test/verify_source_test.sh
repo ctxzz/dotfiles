@@ -169,6 +169,12 @@ vs02() {
         esac
     }
     expect_verify "別の鍵の署名（鍵束にある）" wrong_signer "$WORK/good.asc" "$GOOD" "$WORK/other.sig"
+    # 鍵束に無いとき（ERRSIG）も、同じ wrong_signer になる。署名者の指紋は、別の鍵が鍵束にあり、署名を
+    # 検証できたとき（VALIDSIG）だけ、理由に入る
+    case "$VERIFY_MESSAGE" in
+        *"$OTHER"*) ok "別の鍵の署名（鍵束にある）: 別の鍵で検証したうえで、断っている" ;;
+        *) ng "別の鍵の署名（鍵束にある）: 別の鍵が鍵束に入っていない（${VERIFY_MESSAGE}）" ;;
+    esac
     unset -f gpg
 }
 
