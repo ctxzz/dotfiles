@@ -957,7 +957,7 @@ rs10() {
     passes "すべてあれば成功する（標準エラーに出力があってもよい）"
     check "対話シェルとして起動する" grep -qx -- '-i' "$BOX/zsh.args"
     check "PATH に、mise のディレクトリを足さない" not grep -qF "$FHOME/.local" "$BOX/zsh.env"
-    check "渡す環境変数は、決めたものだけ" [ "$(sed 's/=.*//' "$BOX/zsh.env" | grep -vxE 'PWD|SHLVL|_|OLDPWD' | LC_ALL=C sort | tr '\n' ' ')" = "HOME LANG PATH TERM USER " ]
+    check "渡す環境変数は、決めたものだけ" [ "$(sed 's/=.*//' "$BOX/zsh.env" | grep -vxE 'PWD|SHLVL|_|OLDPWD' | env LC_ALL=C sort | tr '\n' ' ')" = "HOME LANG PATH TERM USER " ]
     stub zsh "$FIRST_ZSH; rm -r \"\$data/plugins/sindresorhus---pure\""
     in_run merged eval 'rm -r "$HOME/.local/share/zinit"; stage_6'
     fails "プラグインが 1 件足りなければ失敗する"

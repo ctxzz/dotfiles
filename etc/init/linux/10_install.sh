@@ -78,7 +78,7 @@ query_pkg() {
     case "$PM" in
         apt)
             # shellcheck disable=SC2016
-            QUERY_OUT="$(LC_ALL=C dpkg-query -W -f='${db:Status-Status}\n' "$pkg" 2>&1)" || rc=$?
+            QUERY_OUT="$(env LC_ALL=C dpkg-query -W -f='${db:Status-Status}\n' "$pkg" 2>&1)" || rc=$?
             if [ "$rc" -eq 0 ] && [ -n "$QUERY_OUT" ]; then
                 if printf '%s\n' "$QUERY_OUT" | grep -Fxq "installed"; then return 0; fi
                 return 1
@@ -87,7 +87,7 @@ query_pkg() {
             return 2
             ;;
         dnf)
-            QUERY_OUT="$(LC_ALL=C rpm -q --whatprovides "$pkg" 2>&1)" || rc=$?
+            QUERY_OUT="$(env LC_ALL=C rpm -q --whatprovides "$pkg" 2>&1)" || rc=$?
             if printf '%s\n' "$QUERY_OUT" | has_error_line; then return 2; fi
             if [ "$rc" -eq 0 ]; then return 0; fi
             if [ "$rc" -eq 1 ] && printf '%s\n' "$QUERY_OUT" | grep -Fxq "no package provides $pkg"; then
@@ -96,7 +96,7 @@ query_pkg() {
             return 2
             ;;
         pacman)
-            QUERY_OUT="$(LC_ALL=C pacman -Qi "$pkg" 2>&1)" || rc=$?
+            QUERY_OUT="$(env LC_ALL=C pacman -Qi "$pkg" 2>&1)" || rc=$?
             not_found="error: package '$pkg' was not found"
             if printf '%s\n' "$QUERY_OUT" | grep -Fxv "$not_found" | has_error_line; then return 2; fi
             if [ "$rc" -eq 0 ]; then return 0; fi

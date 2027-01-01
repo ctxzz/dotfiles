@@ -171,7 +171,7 @@ state() {
     (
         unset CDPATH
         cd "$WORK" || exit 1
-        find . -name .git -prune -o -type f -exec cksum {} + | LC_ALL=C sort
+        find . -name .git -prune -o -type f -exec cksum {} + | env LC_ALL=C sort
     )
     g "$WORK/$SUB_PATH" rev-parse HEAD
 }

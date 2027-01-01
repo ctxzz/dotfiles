@@ -30,7 +30,7 @@ DOCTOR_BASH="/bin/bash"
 
 # doctor が使ってよい基本コマンド（01-doctor.md 11 章）と、vital.sh の ostype が
 # 使う tr、list_zsh_targets が使う head。これ以外を doctor が呼ぶと失敗する。
-BASE_COMMANDS="uname readlink cksum cmp sed awk grep sort ls sleep tr head"
+BASE_COMMANDS="env uname readlink cksum cmp sed awk grep sort ls sleep tr head"
 
 # 存在だけを確認するコマンド。実行されると calls.log に残り、T-07 が検出する。
 PRESENCE_COMMANDS="gh ghq curl direnv zoxide bat eza fd rg delta git-lfs claude shellcheck

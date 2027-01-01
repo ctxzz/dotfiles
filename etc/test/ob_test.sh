@@ -240,7 +240,7 @@ unit8() {
     base="$(mktemp -d "${TMPDIR:-/tmp}/ob-test.XXXXXX")" || exit 1
     mkdir -p "$base/home" "$base/outer/00_Inbox" "$base/outer/outer_only"
     printf 'export OBSIDIAN_VAULT=%q\n: > %q\n' "$base/outer" "$base/zshenv-was-read" > "$base/home/.zshenv"
-    before="$(find "$base" | LC_ALL=C sort)"
+    before="$(find "$base" | env LC_ALL=C sort)"
     ZDOTDIR="$base/home" HOME="$base/home" ob_new inbox "隔離"
     assert_file "$VAULT/00_Inbox/${DATE}_隔離.md" "ノートは一時 Vault に作成される"
     out="$(ZDOTDIR="$base/home" HOME="$base/home" ob_notebooks)
@@ -251,7 +251,7 @@ $(ZDOTDIR="$base/home" HOME="$base/home" ob_dirs)"
         e_failure "一覧か検索が、外の Vault を調べている"
         ERR=1
     fi
-    if [ "$(find "$base" | LC_ALL=C sort)" = "$before" ]; then
+    if [ "$(find "$base" | env LC_ALL=C sort)" = "$before" ]; then
         e_success ".zshenv を読まず、外の Vault が変わらない"
     else
         e_failure ".zshenv を読んだか、外の Vault に書き込んだ"

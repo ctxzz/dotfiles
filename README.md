@@ -258,6 +258,8 @@ zsh -lc 'env | grep "^FPATH="'
   machine configuration.
 - `bash32_test.sh` checks shell files and the shell code blocks in the docs for a variable
   directly followed by a full-width character, which bash 3.2 (macOS) and zsh can misread.
+- `env_locale_test.sh` checks bash files and the `Makefile` for a temporary locale setting without `env`
+  (`LC_ALL=C sort`), which can crash bash 5.3 on macOS.
 - Each test file's duration is shown, and the five slowest are listed at the end.
 - PowerShell syntax checks run when `pwsh` or `powershell.exe` is available.
   PowerShell is required on Linux CI.

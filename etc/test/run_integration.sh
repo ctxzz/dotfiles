@@ -55,12 +55,12 @@ lock_images() {
     fi
     exec 9>> "$LOCK_DIR/lock" || fail "排他のためのファイルを開けません: $LOCK_DIR/lock"
     # 2 は LOCK_EX、4 は LOCK_NB
-    if LC_ALL=C perl -e 'open(my $l, ">>&=", 9) or exit 1; exit(flock($l, 2 | 4) ? 0 : 1)'; then
+    if env LC_ALL=C perl -e 'open(my $l, ">>&=", 9) or exit 1; exit(flock($l, 2 | 4) ? 0 : 1)'; then
         return 0
     fi
     echo "別の統合テストが実行中です。終わるのを待ちます（Ctrl-C で中止できます）"
     # 裏で待つのは、待っているあいだもシグナルを受け取るためである
-    LC_ALL=C perl -e 'open(my $l, ">>&=", 9) or exit 1; exit(flock($l, 2) ? 0 : 1)' &
+    env LC_ALL=C perl -e 'open(my $l, ">>&=", 9) or exit 1; exit(flock($l, 2) ? 0 : 1)' &
     LOCK_WAIT=$!
     wait "$LOCK_WAIT" || fail "排他のロックを取れませんでした"
     LOCK_WAIT=""

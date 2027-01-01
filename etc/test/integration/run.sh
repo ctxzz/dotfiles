@@ -201,7 +201,7 @@ zsh_session() {
 show_terminal() {
     [ -s "$WORK/tty-$1" ] || return 0
     echo "zsh の端末に、次の出力があります（末尾だけ。判定には使いません）:"
-    excerpt "$SUMMARY_LINES" "$WORK/tty-$1" | LC_ALL=C tr -d '\000-\010\013-\037\177'
+    excerpt "$SUMMARY_LINES" "$WORK/tty-$1" | env LC_ALL=C tr -d '\000-\010\013-\037\177'
 }
 
 stage_6() {
@@ -329,7 +329,7 @@ stage_9() {
         return 1
     fi
     commits="$(lock_commits "$INT_REPO/nvim/lazy-lock.json")"
-    if [ "$(cut -d ' ' -f 1 <<< "$commits" | LC_ALL=C sort)" != "$(LC_ALL=C sort <<< "$names")" ]; then
+    if [ "$(cut -d ' ' -f 1 <<< "$commits" | env LC_ALL=C sort)" != "$(env LC_ALL=C sort <<< "$names")" ]; then
         echo "lazy-lock.json の commit を読めないプラグインがあります"
         return 1
     fi
@@ -475,8 +475,8 @@ run_all() {
 # excerpt LINES FILE: FILE の末尾を、貼り付けられる形にして出す。色の指定を除き、長い行を切る
 excerpt() {
     local esc=$'\033' cr=$'\r' nl=$'\n'
-    tr "$cr" "$nl" < "$2" | LC_ALL=C sed "s/${esc}\[[0-9;?]*[A-Za-z]//g" | grep -v '^[[:space:]]*$' \
-        | tail -n "$1" | LC_ALL=C cut -c 1-300
+    tr "$cr" "$nl" < "$2" | env LC_ALL=C sed "s/${esc}\[[0-9;?]*[A-Za-z]//g" | grep -v '^[[:space:]]*$' \
+        | tail -n "$1" | env LC_ALL=C cut -c 1-300
 }
 
 # doctor_problems FILE: make doctor の出力から、FAIL と WARN の行と、その対処の行だけを出す。
@@ -514,19 +514,19 @@ summarize() {
     done
     if [ "$(result 8)" = fail ] && [ -s "$WORK/doctor.out" ]; then
         printf '\n---------- make doctor の FAIL と WARN ----------\n'
-        doctor_problems "$WORK/doctor.out" | head -n "$SUMMARY_DIFFS" | LC_ALL=C cut -c 1-300
+        doctor_problems "$WORK/doctor.out" | head -n "$SUMMARY_DIFFS" | env LC_ALL=C cut -c 1-300
     fi
     for n in $STAGES; do
         [ "$(result "$n")" = fail ] || continue
         if [ -s "$WORK/diff-$n" ]; then
             printf '\n---------- 段階 %s の状態の差 ----------\n' "$n"
-            head -n "$SUMMARY_DIFFS" "$WORK/diff-$n" | LC_ALL=C cut -c 1-300
+            head -n "$SUMMARY_DIFFS" "$WORK/diff-$n" | env LC_ALL=C cut -c 1-300
             total="$(grep -c '' "$WORK/diff-$n")"
             [ "$total" -le "$SUMMARY_DIFFS" ] || echo "（残りの $((total - SUMMARY_DIFFS)) 行は省略。全体は、段階 $n の出力にあります）"
         fi
         if [ -s "$WORK/lock-diff-$n" ]; then
             printf '\n---------- 段階 %s の lazy-lock.json の違い（実行の前から） ----------\n' "$n"
-            head -n "$SUMMARY_DIFFS" "$WORK/lock-diff-$n" | LC_ALL=C cut -c 1-300
+            head -n "$SUMMARY_DIFFS" "$WORK/lock-diff-$n" | env LC_ALL=C cut -c 1-300
             total="$(grep -c '' "$WORK/lock-diff-$n")"
             [ "$total" -le "$SUMMARY_DIFFS" ] || echo "（残りの $((total - SUMMARY_DIFFS)) 行は省略。続きは、段階 $n の出力にあります）"
         fi

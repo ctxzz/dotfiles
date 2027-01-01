@@ -70,14 +70,14 @@ is_equal() { [ "$1" = "$2" ] || { printf '期待: %s\n実際: %s\n' "$2" "$1" | 
 # grep は、見つからなければ 1、エラーなら 2 以上を返す。エラーのときだけ失敗する
 find_wide() {
     local rc=0
-    LC_ALL=C grep -n -e "$WIDE" || rc=$?
+    env LC_ALL=C grep -n -e "$WIDE" || rc=$?
     [ "$rc" -le 1 ]
 }
 
 # code_blocks: 標準入力の Markdown のうち、bash、sh、zsh のコードブロックの中だけを残す。
 # 行番号が変わらないように、ほかの行は空にする
 code_blocks() {
-    LC_ALL=C awk '
+    env LC_ALL=C awk '
         /^[ \t]*```/ {
             lang = $0
             sub(/^[ \t]*```/, "", lang)
@@ -224,20 +224,20 @@ zsh_checks() {
     e_header "BV-03: zsh も、変数の直後の仮名と漢字を、名前の一部と読む"
     test_require zsh "BV-03" || return 0
     local loc char got
-    loc="$(locale -a 2>/dev/null | grep -Ei '^(C|en_US|ja_JP)\.utf-?8$' | LC_ALL=C sort | awk 'NR == 1')"
+    loc="$(locale -a 2>/dev/null | grep -Ei '^(C|en_US|ja_JP)\.utf-?8$' | env LC_ALL=C sort | awk 'NR == 1')"
     if [ -z "$loc" ]; then
         test_skip "BV-03" "UTF-8 のロケールがありません"
         return 0
     fi
     echo "$(zsh --version)、ロケール: $loc" | e_indent
     for char in を 漢 （ 。; do
-        got="$(LC_ALL="$loc" zsh -fuc 'eval "a=x; print -r -- \"\$a$1\""' - "$char" 2>/dev/null)" || got="名前の一部と読む"
+        got="$(env LC_ALL="$loc" zsh -fuc 'eval "a=x; print -r -- \"\$a$1\""' - "$char" 2>/dev/null)" || got="名前の一部と読む"
         echo "直後が「${char}」: $got" | e_indent
         case "$char" in
             を|漢) check "「${char}」を名前の一部と読む" is_equal "$got" "名前の一部と読む" ;;
         esac
         check "「${char}」の前を波括弧で囲めば、正しく読む" is_equal \
-            "$(LC_ALL="$loc" zsh -fuc 'eval "a=x; print -r -- \"\${a}$1\""' - "$char" 2>&1)" "x$char"
+            "$(env LC_ALL="$loc" zsh -fuc 'eval "a=x; print -r -- \"\${a}$1\""' - "$char" 2>&1)" "x$char"
     done
 }
 

@@ -14,7 +14,7 @@
 #     使い捨ての環境の中であることを確かめる（check_isolation）。
 
 # 初期化スクリプトが使う、基本のコマンド。ほかに要るものがあれば init_harness に渡す。
-INIT_BASE_COMMANDS="bash basename dirname tr sed awk grep cksum cmp readlink id date
+INIT_BASE_COMMANDS="bash env basename dirname tr sed awk grep cksum cmp readlink id date
     mkdir ln cp mv rm chmod mktemp"
 
 REAL_MAKE=""
@@ -449,7 +449,7 @@ check_isolation() {
             for (i = 1; i <= n; i++) if (outside(dirs[i])) print "環境の外の PATH: " dirs[i]
         }
         END { if (NR == 0) print "記録が 1 件も無い" }
-    ' "$SB_LOG" | LC_ALL=C sort -u)" || bad="記録を確認できない"
+    ' "$SB_LOG" | env LC_ALL=C sort -u)" || bad="記録を確認できない"
     if [ -n "$bad" ]; then
         ng "隔離されていない: $bad"
         show_run
@@ -537,8 +537,8 @@ snapshot() {
             mode = substr($1, 1, 10)
             for (i = 1; i <= 8; i++) sub(/^[^ ]+ +/, "")
             print mode " " $0
-        }' | LC_ALL=C sort
-        find . -type f -exec cksum {} + | LC_ALL=C sort
+        }' | env LC_ALL=C sort
+        find . -type f -exec cksum {} + | env LC_ALL=C sort
     )
 }
 

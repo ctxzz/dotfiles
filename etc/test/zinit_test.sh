@@ -76,8 +76,8 @@ lock_checks() {
         is_equal "$(grep -vE '^(#.*|[A-Za-z0-9._-]+/[A-Za-z0-9._-]+ [0-9a-f]{40})?$' "$file" || :)" ""
     check "プラグインの一覧を読める" [ -n "$PLUGINS" ]
     check "本体とすべてのプラグインに行があり、余分な行が無い" \
-        is_equal "$(zinit_lock_rows "$file" | sed 's/ .*//' | LC_ALL=C sort)" \
-        "$(printf '%s\n' "$ZINIT_REPO" "$PLUGINS" | LC_ALL=C sort)"
+        is_equal "$(zinit_lock_rows "$file" | sed 's/ .*//' | env LC_ALL=C sort)" \
+        "$(printf '%s\n' "$ZINIT_REPO" "$PLUGINS" | env LC_ALL=C sort)"
     check "取得した日付の行がある" grep -qE '^# 最後に取得した日付: [0-9]{4}-[0-9]{2}-[0-9]{2}$' "$file"
     # zinit ice は、次の zinit light だけに効き、2 回続けて書くと前の指定が捨てられる
     check "すべてのプラグインで、直前の 1 行の ice に、同じ名前の ver がある" \
@@ -104,7 +104,7 @@ lock_checks() {
         printf 'a/last %s' "$NONE"
     } > "$TMP/lock"
     check "正しい行だけを読む。重なる行は、はじめの行を使う。最後に改行が無くてもよい" \
-        is_equal "$({ LC_ALL=en_US.UTF-8 zinit_lock_rows "$TMP/lock"; } 2>/dev/null)" "a/one $NONE
+        is_equal "$({ export LC_ALL=en_US.UTF-8; zinit_lock_rows "$TMP/lock"; } 2>/dev/null)" "a/one $NONE
 a/last $NONE"
     check "正しくない行の番号を出す" is_equal "$(zinit_lock_errors "$TMP/lock" | sed 's/ .*//' | tr '\n' ' ')" "4 5 6 7 8 9 "
 }
@@ -285,8 +285,8 @@ stop_script() {
 
 # snapshot: 取得済みのものの、ファイルの内容と HEAD の一覧
 snapshot() {
-    (unset CDPATH; cd "$TMP/home" && find . -type f ! -name .gitconfig -exec cksum {} + | LC_ALL=C sort -k 3
-        find . -type l | LC_ALL=C sort)
+    (unset CDPATH; cd "$TMP/home" && find . -type f ! -name .gitconfig -exec cksum {} + | env LC_ALL=C sort -k 3
+        find . -type l | env LC_ALL=C sort)
 }
 
 # --- make init（zinit_sync.sh） ----------------------------------------------------
@@ -526,7 +526,7 @@ second_start() {
     check "$1: 2 回目は、標準出力にも標準エラーにも何も出さない" is_equal "$RC $OUT" "0 alive"
     check "$1: 2 回目は、git を実行しない" is_equal "$(cat "$TMP/git.log")" ""
 }
-data_names() { find "$TMP/home/.local/share/zinit" -mindepth 1 -maxdepth 1 | sed 's|.*/||' | LC_ALL=C sort | tr '\n' ' '; }
+data_names() { find "$TMP/home/.local/share/zinit" -mindepth 1 -maxdepth 1 | sed 's|.*/||' | env LC_ALL=C sort | tr '\n' ' '; }
 
 zsh_checks() {
     local repo p="sindresorhus/pure" wrong="" n name
@@ -600,7 +600,7 @@ $PLUGINS"
 }
 
 # outside: 外のリポジトリの HEAD、index、作業ツリーを含む、$TMP/outside の中のすべて
-outside() { (unset CDPATH; cd "$TMP/outside" && find . | LC_ALL=C sort && find . -type f -exec cksum {} + | LC_ALL=C sort -k 3); }
+outside() { (unset CDPATH; cd "$TMP/outside" && find . | env LC_ALL=C sort && find . -type f -exec cksum {} + | env LC_ALL=C sort -k 3); }
 # env_case NAME ASSIGNMENT...: 環境変数がある状態で、まっさらな HOME から起動する
 env_case() {
     local name="$1" repo before want wrong=""; shift
@@ -609,7 +609,7 @@ env_case() {
     # 固定のコミットを持つリポジトリ（プラグインの写し）なら、HEAD まで変えられてしまう
     g clone -q "$(origin sindresorhus/pure)" "$TMP/outside/repo"
     before="$(outside)"
-    want="$(printf '%s\n' "$@" | grep -v '=not-exported$' | LC_ALL=C sort)"
+    want="$(printf '%s\n' "$@" | grep -v '=not-exported$' | env LC_ALL=C sort)"
     new_home
     ln -s "$TMP/repo/.zsh" "$TMP/home/.zsh"
     run_zsh "$@"
@@ -729,12 +729,12 @@ keep"
     ln -s "$out/moved" "$dir"
     mkdir "$links"
     ln -s "$dir/none" "$links/_none"
-    before="$(cd "$out" && find . -type f -exec cksum {} + | LC_ALL=C sort)"
+    before="$(cd "$out" && find . -type f -exec cksum {} + | env LC_ALL=C sort)"
     run_script zinit_sync.sh
     check "プラグインのディレクトリがリンク: 終了コードが 0 で、警告する" \
         has_out "$p: 自分で管理している可能性があるため（ディレクトリがリンク）、切り替えません"
     check "プラグインのディレクトリがリンク: リンクの先が変わらず、補完のリンクも残る" \
-        is_equal "$RC $(cd "$out" && find . -type f -exec cksum {} + | LC_ALL=C sort) $(ls "$links")" "0 $before _none"
+        is_equal "$RC $(cd "$out" && find . -type f -exec cksum {} + | env LC_ALL=C sort) $(ls "$links")" "0 $before _none"
     rm "$dir"
     mv "$out/moved" "$dir"
     mv "$dir/.git" "$out/moved.git"
@@ -819,7 +819,7 @@ keep"
 
 # state_of DIR: DIR の中のすべての種類、時刻、リンク先と、ファイルの内容。HEAD、index、作業ツリーを含む
 state_of() {
-    (unset CDPATH; cd "$1" && LC_ALL=C ls -lAR . && find . -type f -exec cksum {} + | LC_ALL=C sort -k 3)
+    (unset CDPATH; cd "$1" && env LC_ALL=C ls -lAR . && find . -type f -exec cksum {} + | env LC_ALL=C sort -k 3)
 }
 
 # foreign_case KIND: プラグインの git の管理ディレクトリを、$1 の形で、別のリポジトリに向ける

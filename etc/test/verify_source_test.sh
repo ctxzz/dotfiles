@@ -114,6 +114,15 @@ prepare() {
     cat "$WORK/unsigned.pgp" "$WORK/good.sig" > "$WORK/prepended.pgp"
 }
 
+# env: gpg を関数で差し替えているときに、verify_gpg が env を通して呼ぶ gpg も、その関数にする
+env() {
+    if [ "${3:-}" = gpg ] && [ "$(type -t gpg)" = function ]; then
+        (export "$1" "$2"; shift 2; "$@")
+    else
+        command env "$@"
+    fi
+}
+
 # expect_verify LABEL WANT KEY FINGERPRINT SIGNED [DIR]: WANT は ok か、期待する VERIFY_ERROR（| で区切って
 # 複数）。DIR は、一時ディレクトリの名前
 expect_verify() {
@@ -341,12 +350,14 @@ vs13() {
 # CASE は、good（検証に成功）、bad（失敗）、stop（途中で、終了コード 3 で終わる）。
 # bash 3.2 は、コマンド置換の中の case を正しく読めないので、先にファイルに書く
 write_caller() {
+    declare -f env > "$WORK/env.sh"
     cat > "$WORK/caller.sh" <<'END'
 trap 'echo "ERR trap"; exit 1' ERR INT
 set -eu
 . "$DOTPATH"/etc/lib/vital.sh
 . "$DOTPATH"/etc/lib/verify_source.sh
 trap 'verify_end; echo "片付けのあと"' EXIT
+. "${0%/*}/env.sh"
 case_name="$1"; shift
 locks="$*"
 gpg_path="$(command -v gpg)"
@@ -457,7 +468,7 @@ listed_files() {
     awk -v start="$2" -v end="$3" '
         index($0, start) == 1 { on = 1; next }
         on && index($0, end) == 1 { exit }
-        on && /^ *\| `[^`]*` \|/ { split($0, part, "`"); print part[2] }' "$DOTPATH/$1" | LC_ALL=C sort
+        on && /^ *\| `[^`]*` \|/ { split($0, part, "`"); print part[2] }' "$DOTPATH/$1" | env LC_ALL=C sort
 }
 
 # files_with FINGERPRINT: 指紋を含むファイル。調べられなければ 1 を返す
@@ -465,14 +476,14 @@ files_with() {
     local file rc names=""
     while IFS= read -r -d '' file; do
         rc=0
-        LC_ALL=C grep -qF -e "$1" "$DOTPATH/$file" || rc=$?
+        env LC_ALL=C grep -qF -e "$1" "$DOTPATH/$file" || rc=$?
         case "$rc" in
             0) names="$names$(display_name "$file")"$'\n' ;;
             1) ;;
             *) echo "調べられません: $(display_name "$file")" >&2; return 1 ;;
         esac
     done < "$TEST_HOME/files"
-    printf '%s' "$names" | LC_ALL=C sort
+    printf '%s' "$names" | env LC_ALL=C sort
 }
 
 # expect_listed LABEL FINGERPRINT LISTED: 手順書の一覧が、指紋を含むファイルと同じである

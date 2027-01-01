@@ -499,6 +499,13 @@ flowchart TD
 - `hyperfine` は使わない。疑似端末の中で繰り返しだけを実行する形にすると、`hyperfine` の利点が小さく、macOS と Linux の両方に導入するものが増えるためである。時間は、zsh の `zsh/datetime` で測る。
 - 対話シェルの起動が 300 ms を超える場合に限り、上位の要因を特定して対処する。300 ms は暫定値で、計測後に見直す。
 
+### 個別の不具合：macOS の bash 5.3 とロケールの指定
+
+- **経緯。** 利用者の Mac（Apple silicon、Homebrew の bash 5.3.20）で、`init_linux_test.sh` が、実行のたびに違う検査で失敗した。macOS に付いている bash 3.2 では、3 回とも成功した。PR #95 の前の版（`68e67cd`）でも失敗したので、テストの並行の実行とは関係が無い。
+- **原因。** macOS の bash 5.3 の、既知の不具合と見ている（bug-bash の [2026 年 10 月](https://lists.gnu.org/archive/html/bug-bash/2026-10/msg00049.html)と [11 月](https://lists.gnu.org/archive/html/bug-bash/2026-11/msg00004.html)の報告）。コマンド置換などの、fork した子のプロセスの中で、`LC_ALL=C dpkg-query` のように指定を前に付けてコマンドを実行すると、そのあとで bash がロケールを戻すときに、SIGSEGV で落ちることがある。出力は正しく届くが、終了コードが 139 になる。
+- **対応。** 指定を前に付ける書き方を、`env LC_ALL=C コマンド` に替えた。bash が自分のロケールを変えないので、戻す処理も起きない。`env` で実行できない組み込みのコマンドと関数は、サブシェルの中で `export` してから呼ぶ。
+- **検査。** `etc/test/env_locale_test.sh`（EL-01、EL-02）が、bash のファイルと `Makefile` に、もとの書き方が無いことを確かめる。Linux では再現しないので、動かすのではなく、書き方を調べる。
+
 ### Phase 6 文書
 
 - テストの時間を減らした（PR #95、`03b-test-runner.md` 3.9 節）。CI のジョブ全体の時間は、macOS が 18 分 25 秒から約 10 分に、Ubuntu が 8 分 37 秒から約 5 分になった。応急の対応として 30 分に延ばした制限（PR #93）は、時間が安定して縮んだことを確かめてから、別の PR で戻す。

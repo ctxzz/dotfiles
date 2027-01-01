@@ -62,7 +62,7 @@ no_temp_files() { is_equal "$(ls -A "$TMP/tmp")" ""; }
 
 # median LABEL: LABEL の行の中央値を、小数点より下を切り捨てて出力する。行が無ければ空
 median() {
-    LC_ALL=C awk -v label="$1" 'index($0, "  " label " ") == 1 { sub(/^ *[^ ]+ +/, ""); print int($1) }' "$TMP/out"
+    env LC_ALL=C awk -v label="$1" 'index($0, "  " label " ") == 1 { sub(/^ *[^ ]+ +/, ""); print int($1) }' "$TMP/out"
 }
 median_between() {
     local value
@@ -312,7 +312,7 @@ END
 
 # in_order TITLE: TITLE の表が、割合の大きい順に並んでいる
 in_order() {
-    rows "$1" | LC_ALL=C awk 'NR > 1 && $1 > last { bad = 1 } { last = $1 } END { exit bad || NR < 2 }' || { show_out; return 1; }
+    rows "$1" | env LC_ALL=C awk 'NR > 1 && $1 > last { bad = 1 } { last = $1 } END { exit bad || NR < 2 }' || { show_out; return 1; }
 }
 
 # slow_share: 20_slow.zsh の 1 行目の時間が、少なくとも sleep の 0.2 秒ある。時間は、割合、倍率、中央値を掛けて求める。
@@ -321,7 +321,7 @@ slow_share() {
     local share factor
     share="$(rows 時間のかかった行 | awk '$3 == ".zsh/20_slow.zsh:1" { print $1 }')"
     factor="$(sed -n 's/^.*通常の \([0-9.]*\) 倍.*$/\1/p' "$TMP/out")"
-    LC_ALL=C awk -v share="$share" -v factor="$factor" -v median="$(median "対話、ログイン、端末あり")" \
+    env LC_ALL=C awk -v share="$share" -v factor="$factor" -v median="$(median "対話、ログイン、端末あり")" \
         'BEGIN { exit !(share / 100 * factor * median >= 160) }' || { show_out; return 1; }
 }
 
@@ -331,10 +331,10 @@ profile_checks() {
     # 集計の計算は、時刻の決まった記録で確かめる。実際に待つ時間の順は、遅い機械で入れ替わる
     { trace_lines 100; trace_lines 200; } > "$TMP/trace"
     RC=0
-    HOME="$H" RC_DIR="$H" RUNS=2 LC_ALL=C awk -f "$DOTPATH/etc/bench/zsh_startup_profile.awk" "$TMP/trace" \
+    env HOME="$H" RC_DIR="$H" RUNS=2 LC_ALL=C awk -f "$DOTPATH/etc/bench/zsh_startup_profile.awk" "$TMP/trace" \
         > "$TMP/out" 2> "$TMP/err" || RC=$?
     check "決まった記録: 終了コードが 0" rc_is 0
-    check "決まった記録: 1 回の平均と、ファイル、行、処理ごとの割合" is_equal "$(LC_ALL=C sort "$TMP/out" | tr '\t' ' ')" "$(LC_ALL=C sort <<'END'
+    check "決まった記録: 1 回の平均と、ファイル、行、処理ごとの割合" is_equal "$(env LC_ALL=C sort "$TMP/out" | tr '\t' ' ')" "$(env LC_ALL=C sort <<'END'
 mean 900000 1 回の平均（マイクロ秒）
 file 556 zsh 本体の起動
 file 556 .zshenv
@@ -360,7 +360,7 @@ item 556 mise activate（eval）
 END
 )"
     RC=0
-    HOME="$H" RC_DIR="$H" RUNS=3 LC_ALL=C awk -f "$DOTPATH/etc/bench/zsh_startup_profile.awk" "$TMP/trace" \
+    env HOME="$H" RC_DIR="$H" RUNS=3 LC_ALL=C awk -f "$DOTPATH/etc/bench/zsh_startup_profile.awk" "$TMP/trace" \
         > "$TMP/out" 2> "$TMP/err" || RC=$?
     check "決まった記録: 回数が足りないと、終了コードが 1" rc_is 1
 
@@ -398,12 +398,12 @@ END
     check "通常の計測も表示する" median_between "対話、ログイン、端末あり" 200 20000
     check "ファイルごと: 待つ時間の長い順になる" in_order ファイルごと
     check "ファイルごと: 読んだファイルが、すべて出る" is_equal \
-        "$(rows ファイルごと | awk '{ print $3 }' | grep '^\.' | LC_ALL=C sort | tr '\n' ' ')" \
+        "$(rows ファイルごと | awk '{ print $3 }' | grep '^\.' | env LC_ALL=C sort | tr '\n' ' ')" \
         ".zlogin .zlogout .zprofile .zsh/10_functions.zsh .zsh/20_slow.zsh .zsh/30_mise.zsh .zsh/40_ps4.zsh .zshenv .zshrc（本体） "
     check "ファイルごと: 合計が 100 % になる（表示の丸めの分を除く）" is_equal \
-        "$(rows ファイルごと | LC_ALL=C awk '{ sum += $1 } END { print (sum > 99 && sum < 101) }')" 1
+        "$(rows ファイルごと | env LC_ALL=C awk '{ sum += $1 } END { print (sum > 99 && sum < 101) }')" 1
     check "処理ごと: 外部のコマンドの実行と eval、compinit、fzf を分けて出す" is_equal \
-        "$(rows 処理ごと | sed 's/^.*%  //' | LC_ALL=C sort | tr '\n' '|')" \
+        "$(rows 処理ごと | sed 's/^.*%  //' | env LC_ALL=C sort | tr '\n' '|')" \
         "compinit|fzf --zsh（実行と、出力の読み込み）|mise activate（eval）|mise activate（実行）|zoxide init（eval）|zoxide init（実行）|"
     check "処理ごと: 待つ時間の長い順になる" in_order 処理ごと
     check "行ごと: 待つ時間の長い順になる" in_order 時間のかかった行
@@ -435,7 +435,7 @@ secret_checks() {
 }
 
 # list_home: HOME の中身の一覧（名前、権限、大きさ、更新の時刻、チェックサム）
-list_home() { (cd "$H" && find . -exec ls -ld {} \; && find . -type f -exec cksum {} \;) | LC_ALL=C sort; }
+list_home() { (cd "$H" && find . -exec ls -ld {} \; && find . -type f -exec cksum {} \;) | env LC_ALL=C sort; }
 
 home_checks() {
     e_header "ZB-07: HOME と履歴を変えない"

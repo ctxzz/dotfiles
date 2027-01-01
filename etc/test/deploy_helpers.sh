@@ -97,7 +97,7 @@ make_fixture() {
 
 # list_tree DIR: DIR の中身を、ドットで始まる名前も含めて一覧にする
 list_tree() {
-    (unset CDPATH; cd "$1" && find . | LC_ALL=C sort)
+    (unset CDPATH; cd "$1" && find . | env LC_ALL=C sort)
 }
 
 # ファイルの状態を調べる関数
@@ -231,7 +231,7 @@ repo_is_unchanged() {
 # .git か git が無いとき（make test-container の中など）は、すべてのファイルの一覧
 repo_status() {
     if [ -e "$1/.git" ] && has git; then
-        (unset CDPATH; cd "$1" && find . -maxdepth 1 | LC_ALL=C sort) || return 1
+        (unset CDPATH; cd "$1" && find . -maxdepth 1 | env LC_ALL=C sort) || return 1
         if ! (unset "${!GIT_@}"; GIT_OPTIONAL_LOCKS=0 git -C "$1" status --porcelain); then
             echo "リポジトリの状態を調べられません（git status が失敗しました）: $1" >&2
             return 1
@@ -249,7 +249,7 @@ tree_state() {
     (unset CDPATH; cd "$1" && find . -print0) > "$list" || return 1
     out="$(cd "$1" || exit 1
         while IFS= read -r -d '' path; do
-            mode="$(LC_ALL=C ls -ld "$path")" || exit 1
+            mode="$(env LC_ALL=C ls -ld "$path")" || exit 1
             value=-
             if [ -L "$path" ]; then
                 # コマンド置換で末尾の改行が消えないよう、x を付けてから外す（container_context.sh と同じ）
@@ -260,5 +260,5 @@ tree_state() {
             fi
             printf '%s %q %q\n' "${mode%% *}" "$value" "$path"
         done < "$list")" || return 1
-    printf '%s\n' "$out" | LC_ALL=C sort
+    printf '%s\n' "$out" | env LC_ALL=C sort
 }
