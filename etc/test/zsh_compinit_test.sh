@@ -32,7 +32,7 @@ trap 'unlock_dir; rm -rf "${TMP:?}"' EXIT
 TMP="$(unset CDPATH; cd -P "$TMP" && pwd -P)"
 RC=0
 RC_DIR=""   # .zshrc と .zcompdump の場所
-TOUCH='compinit && command touch -c -- "${ZDOTDIR:-$HOME}/.zcompdump" 2>/dev/null'
+TOUCH='compinit && [[ -w ${ZDOTDIR:-$HOME} ]] && command touch -c -- "${ZDOTDIR:-$HOME}/.zcompdump" 2>/dev/null'
 
 # check DESCRIPTION COMMAND...
 check() {
@@ -65,7 +65,8 @@ new_home() {
     # この環境の /etc/zshrc などに、結果を左右させない
     printf '%s\n' 'unsetopt GLOBAL_RCS' "fpath=(\"\$STUB_FPATH\" \$fpath)" > "$RC_DIR/.zshenv"
     # 最後まで進んだことと、補完が使えることを出力して終わる
-    { cat "$DOTPATH/.zshrc"; echo 'print -r -- "done ${_comps[cd]-}"; exit 0'; } > "$RC_DIR/.zshrc"
+    { cat "$DOTPATH/.zshrc"; echo 'print -r -- "${_comps[dotfiles-example]-missing}" >| "$EXAMPLE"
+print -r -- "done ${_comps[cd]-}"; exit 0'; } > "$RC_DIR/.zshrc"
     # compinit は、全体の確認のときだけ compaudit を呼ぶ。呼ばれたことを記録して本物に渡す代わりを置く。
     # この環境のディレクトリの権限に結果を左右させないため、権限の確認だけを省かせる（compinit -u と同じ指定）
     cat > "$TMP/functions/compaudit" <<'END'
@@ -75,18 +76,28 @@ local _i_fail=use _stub_real
 _stub_real=( ${^fpath[2,-1]}/compaudit(N) )
 builtin . "$_stub_real[1]"
 END
+    # compdump の保存先を記録して、本物に渡す
+    cat > "$TMP/functions/compdump" <<'END'
+print -r -- "$_comp_dumpfile" >> "$DUMPS"
+local _stub_real
+_stub_real=( ${^fpath[2,-1]}/compdump(N) )
+builtin . "$_stub_real[1]"
+END
     printf '#!/bin/sh\necho touch >> "$CALLS"\n[ -z "$TOUCH_FAIL" ] || { echo "touch: denied" >&2; exit 1; }\nexec /usr/bin/touch "$@"\n' \
         > "$TMP/bin/touch"
     chmod +x "$TMP/bin/touch"
 }
 
-# start_zsh [VAR=VALUE...]: 対話の zsh を起動する。呼ばれたもの（full は全体の確認）は $TMP/calls に入る
+# start_zsh [VAR=VALUE...]: 対話の zsh を起動する。呼ばれたもの（full は全体の確認）は $TMP/calls に、
+# compdump の保存先は $TMP/dumps に、dotfiles-example の補完（無ければ missing）は $TMP/example に入る
 start_zsh() {
     : > "$TMP/calls"
+    : > "$TMP/dumps"
+    : > "$TMP/example"
     RC=0
     [ "$RC_DIR" = "$TMP/home" ] || set -- "$@" ZDOTDIR="$RC_DIR"
     env -i HOME="$TMP/home" PATH="$TMP/bin:/usr/bin:/bin" TERM=xterm-256color LANG=C \
-        STUB_FPATH="$TMP/functions" CALLS="$TMP/calls" "$@" \
+        STUB_FPATH="$TMP/functions" CALLS="$TMP/calls" DUMPS="$TMP/dumps" EXAMPLE="$TMP/example" "$@" \
         "$ZSH_BIN" -i < /dev/null > "$TMP/out" 2> "$TMP/err" || RC=$?
 }
 calls() { tr '\n' ' ' < "$TMP/calls"; }
@@ -176,8 +187,15 @@ rebuild_checks() {
         is_equal "$(marked) $(grep -c 'dotfiles-example' "$RC_DIR/.zcompdump" || :)" "no 0"
 }
 
+# saves_only_dump LABEL: /dev/null を置き換えようとしていない。/dev に書けない環境では、置き換えの失敗が
+# 表に出ないので、権限に頼らず、compdump に渡った保存先を確かめる
+saves_only_dump() {
+    check "$1: compdump の保存先は .zcompdump だけ" is_equal "$(cat "$TMP/dumps")" "$RC_DIR/.zcompdump"
+    check "$1: /dev/null は文字デバイスのまま" [ -c /dev/null ]
+}
+
 failure_checks() {
-    local message
+    local message count
     e_header "CD-05: 更新の時刻を変えられない場合と、確認を途中でやめた場合"
     new_home
     start_zsh
@@ -201,6 +219,7 @@ failure_checks() {
     start_zsh
     starts_well "読めない"
     check "読めない: 読めるものに作り直す" [ -r "$RC_DIR/.zcompdump" ]
+    saves_only_dump "読めない"
     start_zsh
     starts_well "読めない（次の起動）"
     check "読めない（次の起動）: 全体の確認をしない" is_equal "$(calls)" ""
@@ -209,17 +228,38 @@ failure_checks() {
     start_zsh
     unlock_dir
     starts_well "読めず、ディレクトリにも書けない"
+    saves_only_dump "読めず、ディレクトリにも書けない"
     chmod 400 "$RC_DIR/.zcompdump"
     make_old
     lock_dir 0500 "$RC_DIR"
     start_zsh
     unlock_dir
     starts_well "古く、ファイルにもディレクトリにも書けない"
+    check "古く、ファイルにもディレクトリにも書けない: 時刻を変えない" is_equal "$(calls)$(age)" "full old"
     rm -f "$RC_DIR/.zcompdump"
     lock_dir 0500 "$RC_DIR"
     start_zsh
     unlock_dir
     starts_well "無く、ディレクトリに書けない"
+
+    # 作り直しに失敗した古い中身を、新しいものとして扱わない
+    new_home
+    start_zsh
+    make_old
+    echo '#compdef dotfiles-example' > "$TMP/functions/_dotfiles_example"
+    chmod 400 "$RC_DIR/.zcompdump"
+    lock_dir 0500 "$RC_DIR"
+    for count in 1 2; do
+        start_zsh
+        starts_well "書けないときに補完が増えた（$count 回目）"
+        check "書けないときに補完が増えた（$count 回目）: 全体の確認をし、新しい補完を使える" \
+            is_equal "$(calls)$(cat "$TMP/example")" "full _dotfiles_example"
+    done
+    unlock_dir
+    start_zsh
+    start_zsh
+    check "権限を戻したあと: 作り直したものから、新しい補完を読む" \
+        is_equal "$(calls)$(cat "$TMP/example") $(age)" "_dotfiles_example new"
 }
 
 ZSH_BIN="$(command -v zsh)" || ZSH_BIN=""

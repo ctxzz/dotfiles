@@ -35,15 +35,18 @@ if (( $+functions[_mosh_tmux_autoattach] )); then
 fi
 
 # 補完システムの初期化（プラグイン読み込み後に一度だけ）。
-# 全体の確認は、.zcompdump が 24 時間より古いときだけ行う。compinit は、補完の関数の数が同じなら
-# ファイルを書き直さないので、確認のあとで更新の時刻を新しくする。しないと、起動のたびに確認が走る。
+# 全体の確認は、.zcompdump の更新から約 24 時間（実際には、25 時間を過ぎてから）たったときだけ行う。
+# compinit は、補完の関数の数が同じならファイルを書き直さないので、確認のあとで更新の時刻を新しくする。
+# しないと、起動のたびに確認が走る。
 # compinit が途中でやめたとき（安全でない場所の質問に n と答えたとき）は、次の起動でもう一度確認する。
+# ディレクトリに書けないときも同じ。作り直しに失敗した古い中身を、新しいものとして扱わないためである。
 autoload -Uz compinit
 if [[ -f ${ZDOTDIR:-$HOME}/.zcompdump && ! -r ${ZDOTDIR:-$HOME}/.zcompdump ]]; then
-    # 読めないと compinit がエラーを出すので、使わずに初期化し、置き換えられるなら作り直す
-    compinit -D -d /dev/null && _comp_dumpfile=${ZDOTDIR:-$HOME}/.zcompdump && compdump 2>/dev/null
+    # 読めないと compinit がエラーを出すので、使わずに初期化し、置き換えられるなら作り直す。
+    # -d は保存を有効に戻すので、-D を後に書く。逆にすると、/dev/null を置き換えようとする
+    compinit -d /dev/null -D && _comp_dumpfile=${ZDOTDIR:-$HOME}/.zcompdump && compdump 2>/dev/null
 elif [[ -n ${ZDOTDIR:-$HOME}/.zcompdump(#qN.mh+24) ]]; then
-    compinit && command touch -c -- "${ZDOTDIR:-$HOME}/.zcompdump" 2>/dev/null
+    compinit && [[ -w ${ZDOTDIR:-$HOME} ]] && command touch -c -- "${ZDOTDIR:-$HOME}/.zcompdump" 2>/dev/null
 else
     compinit -C
 fi
