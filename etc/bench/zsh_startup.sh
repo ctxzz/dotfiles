@@ -218,13 +218,15 @@ show_environment() {
     echo "  補完:   $(dump_state)"
 }
 
-# dump_state: .zshrc は、.zcompdump が 24 時間より古いと、毎回 compinit の全体を実行する。結果が変わるので表示する
+# dump_state: 計測を始める前の .zcompdump の状態を表示する。
+# .zshrc は、更新から約 24 時間（実際には、25 時間を過ぎてから）たっていると、compinit の全体を実行し、更新の
+# 時刻を新しくする。そのあとの起動は compinit -C になるので、全体を実行するのは、ふつうは、はじめの 1 回だけである
 dump_state() {
-    # 値は zsh が展開する。条件は .zshrc と同じ
+    # 値は zsh が展開する。古さの条件は .zshrc と同じ
     # shellcheck disable=SC2016
     "$ZSH_PATH" -f -c 'setopt extended_glob
         if [[ ! -e $1 ]]; then print -r -- ".zcompdump が無い（はじめの起動で作られる）"
-        elif [[ -n $1(#qN.mh+24) ]]; then print -r -- ".zcompdump が 24 時間より古い（compinit の全体を実行する）"
+        elif [[ -n $1(#qN.mh+24) ]]; then print -r -- ".zcompdump が 24 時間より古い（はじめの起動で compinit の全体を実行する）"
         else print -r -- ".zcompdump が新しい（compinit -C で読む）"; fi' \
         - "$RC_DIR/.zcompdump" < /dev/null
 }
