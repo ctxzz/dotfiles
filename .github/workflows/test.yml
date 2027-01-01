@@ -17,8 +17,9 @@ concurrency:
 jobs:
   test:
     name: test (${{ matrix.name }})
-    # macOS では master でも 15 分近くかかり、ランナーの速さの差で時間切れになっていた
-    timeout-minutes: 30
+    # テストの並行の実行（PR #95）のあと、macOS は 8 分から 12 分、Ubuntu は 4 分から 6 分で終わる。
+    # ランナーの速さの差を見込んで、長めにする
+    timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
@@ -57,10 +58,18 @@ jobs:
 
       - name: Ensure bash is the Homebrew one
         if: matrix.homebrew_bash
-        # Homebrew の bash が使われていないのに、成功と表示されるのを防ぐ
+        # Homebrew の bash が使われていないのに、成功と表示されるのを防ぐ。
+        # Homebrew のものでない bash 5 もありうるので、版だけでなく、場所も確かめる
         run: |
-          command -v bash
+          path_bash="$(command -v bash)"
+          brew_bash="$(brew --prefix bash)/bin/bash"
+          echo "PATH の bash: $path_bash"
+          echo "Homebrew の bash: $brew_bash"
           bash --version
+          if ! [ "$path_bash" -ef "$brew_bash" ]; then
+            echo "PATH の bash が Homebrew のものではありません: ${path_bash}（Homebrew は ${brew_bash}）" >&2
+            exit 1
+          fi
           major="$(bash -c 'echo "${BASH_VERSINFO[0]}"')"
           if [ "$major" -lt 5 ]; then
             echo "PATH の bash が 5 以降ではありません" >&2
