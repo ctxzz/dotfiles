@@ -210,7 +210,7 @@ same_sandbox() {
     same_text "$want" "$got"
 }
 
-# op_run_lines SKILL: SKILL.md の行のうち、「op run」で始まるものを出力する。
+# op_run_lines SKILL: SKILL.md の「op run」で始まる行を出力する。
 # 字下げと、Claude Code の入力欄で付ける先頭の「! 」は除く
 # shellcheck disable=SC2329
 op_run_lines() {

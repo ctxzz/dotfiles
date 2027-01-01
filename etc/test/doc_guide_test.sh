@@ -26,7 +26,10 @@ export ERR
 # 次の書き方は、案内を拾えないか、文書が分からないので、失敗にする。
 #   - README のように、.md を省いた名前
 #   - 名前のあとで改行したもの
-#   - 実在する見出しをかぎ括弧で囲み、文書の名前を前に付けていないもの（名前があとにあるものを含む）
+#   - docs/ の直下の文書の見出しをかぎ括弧で囲み、文書の名前を前に付けていないもの（名前があとにあるものを含む）。
+#     README.md や docs/design/ などの見出しとは比べない。「概要」のようなありふれた語が多く、案内と区別できないため
+# SKILL.md のように、ディレクトリを省いた名前で、同じ名前の文書がいくつもあるものは、1 つの文書を指していないので、
+# 案内として扱わない。同じ名前の文書が 1 つなら、ディレクトリの書き忘れとして、失敗にする
 
 TMP="$(mktemp -d "${TMPDIR:-/tmp}/doc_guide_test.XXXXXX")"
 trap 'rm -rf "${TMP:?}"' EXIT
@@ -50,10 +53,11 @@ sub slurp {
 sub plain { my ($s) = @_; $s =~ s/[\\`]//g; return $s; }
 
 my @files = split /\0/, slurp($list);
-my (%headings, %known);
+my (%headings, %known, %same_name);
 for my $doc (grep { /\.md\z/ } @files) {
     my $fence = '';
     $headings{$doc} = {};
+    $same_name{$1}++ if $doc =~ m{([^/]+)\z};
     for (split /\n/, slurp("$root/$doc")) {
         if ($fence ne '') {
             $fence = '' if /^\s*(`{3,}|~{3,})\s*$/ && index($1, $fence) == 0;
@@ -62,7 +66,7 @@ for my $doc (grep { /\.md\z/ } @files) {
         } elsif (/^#{1,6}\s+(.*?)(?:\s+#+)?\s*$/) {
             my $name = plain($1);
             $headings{$doc}{$name} = 1;
-            $known{$name} = $doc;
+            $known{$name} = $doc if $doc =~ m{\Adocs/[^/]+\z};
         }
     }
 }
@@ -77,6 +81,7 @@ for my $file (grep { m{\A(?:etc/|\.zsh/|Makefile\z)} } @files) {
         while ($line =~ s/([A-Za-z0-9_.\/-]+\.md)\\?`? *の *$quoted/<案内>/) {
             my ($doc, $name) = ($1, plain($3));
             if (!$headings{$doc}) {
+                next if ($same_name{$doc} || 0) > 1;
                 print "ng\t$at\t文書がありません: $doc\n";
             } elsif (!$headings{$doc}{$name}) {
                 print "ng\t$at\t$doc に見出しがありません: $name\n";
@@ -161,12 +166,16 @@ expect_scan() {
 
 # このファイルも検査の対象なので、試す文は、文書の名前と見出しを変数で組み立てる
 form_checks() {
-    local doc=docs/a.md none=docs/b.md name="直し方" bare=README
+    local doc=docs/a.md none=docs/b.md name="直し方" bare=README word
+    local root="$bare.md" design=docs/design/b.md short=a.md many=GUIDE.md
     e_header "案内の書き方ごとの結果"
-    mkdir -p "$TMP/fixture/etc" "$TMP/fixture/docs"
+    mkdir -p "$TMP/fixture/etc" "$TMP/fixture/docs/design" "$TMP/fixture/claude/x" "$TMP/fixture/claude/y"
     # shellcheck disable=SC2016
     printf '%s\n' '# 題名' '```bash' '# 注釈' '```' '### `x` の直し方' '## 直し方' '## 「警告」と出たとき' > "$TMP/fixture/$doc"
-    printf '%s\0' "$doc" etc/sample.sh > "$TMP/fixture.list"
+    echo '## Tests' > "$TMP/fixture/$root"
+    echo '## 概要' > "$TMP/fixture/$design"
+    echo '## 目的' | tee "$TMP/fixture/claude/x/$many" > "$TMP/fixture/claude/y/$many"
+    printf '%s\0' "$doc" "$root" "$design" "claude/x/$many" "claude/y/$many" etc/sample.sh > "$TMP/fixture.list"
     expect_scan "見出しがある" "echo '$doc の「${name}」を見てください'" "ok $doc $name"
     expect_scan "見出しの深さが違い、バッククォートを含む" "# \`$doc\` の「\`x\` の${name}」" "ok $doc x の$name"
     expect_scan "見出しがかぎ括弧を含む" "# $doc の「「警告」と出たとき」" "ok $doc 「警告」と出たとき"
@@ -177,6 +186,14 @@ form_checks() {
     expect_scan "文書の名前に .md が無い" "# $bare の「無い見出し」" "文書の名前を .md まで書いてください"
     expect_scan "文書の名前があとにある" "# see 「${name}」 in $doc" "見出しの前に、文書の名前がありません: ${name}（${doc}）"
     expect_scan "文書の名前のあとで改行している" "# $doc の"$'\n'"# 「無い見出し」" "文書の名前と見出しを、1 行に書いてください"
+    expect_scan "ディレクトリを省いた名前で、文書が 1 つ" "# $short の「${name}」" "文書がありません: $short"
+    expect_scan "ディレクトリを省いた名前で、文書がいくつもある" "# $many の「手引」で始まる行" ""
+    for word in Tests 概要 目的; do
+        expect_scan "docs/ の直下ではない文書の見出しと同じ語は、調べない: $word" "# 利用者が「${word}」と入力した場合" ""
+    done
+    expect_scan "docs/ の直下ではない文書の見出しも、案内なら確かめる" \
+        "# $root の「Tests」と、$design の「概要」と、$root の「概要」" \
+        "ok $root Tests"$'\n'"ok $design 概要"$'\n'"$root に見出しがありません: 概要"
     expect_scan "案内ではないかぎ括弧は、調べない" "# 「はい」と答える。$doc は別の文書" ""
 }
 
