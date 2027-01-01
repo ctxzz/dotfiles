@@ -20,8 +20,11 @@ export ERR
 # SIGSEGV で落ちることがある（終了コード 139。出力は正しく届く）。env LC_ALL=C sort と書けば、bash は自分の
 # ロケールを変えないので、起きない。Linux では再現しないので、動かすのではなく、書き方を調べる。
 #
-# 対象: git が追跡している bash と sh のファイルと、Makefile。
+# 対象: git が追跡している bash と sh のファイルと、Makefile のレシピと $(shell ...) に直接書いた行。
 # 対象外: zsh のファイル。文字列として書いてから別のシェルに渡すコード（bash -c '...' など）。文書。
+# Makefile の $(foreach ...) の本体と、LINK のようにレシピの外で定義したシェルの関数の本体も、調べない。
+# レシピは /bin/sh が実行し（Makefile は SHELL を指定していない）、/bin/sh は、macOS では bash 3.2、
+# Linux では dash なので、この不具合の対象ではないためである。
 # 読み方は env_locale.awk にある。一時ファイルは作らない。
 
 check() {
@@ -119,7 +122,7 @@ MY_LANG=C sort
 echo "${x#"${x%%[! ]*}"}" "${x//\'/}" $((1 << 2)) x#y
 case LC_ALL=C in LC_ALL=*) ;; esac
 END
-    check_lines "Makefile は、レシピと shell 関数を調べる" Makefile "4 6 7 9" <<'END'
+    check_lines "Makefile は、レシピと \$(shell ...) に直接書いた行だけを調べる" Makefile "4 6 7 9" <<'END'
 export LC_ALL = C
 LANG=C
 # $(shell LC_ALL=C sort)
@@ -137,7 +140,7 @@ END
 }
 
 file_checks() {
-    local file rc hits line name found="" broken="" listed=0 total=0 seen="//"
+    local file rc hits line name note found="" broken="" listed=0 total=0 seen="//"
     e_header "EL-02: ロケールを一時的に指定するときは、env を使う"
     can_list_repo_files "EL-02" || return 0
     # 名前に // は現れないので、一覧を最後まで作れたことの目印に使う
@@ -169,9 +172,11 @@ file_checks() {
     check "読めなかったファイルが無い" is_equal "$broken" ""
     # 拡張子の無いもの、Makefile、テスト自身
     for file in etc/install etc/test/mock/brew bin/path .bashrc Makefile etc/init/linux/10_install.sh etc/test/env_locale_test.sh; do
+        note=""
+        if is_makefile "$file"; then note="（レシピと \$(shell ...) に直接書いた行だけ）"; fi
         case "$seen" in
-            *"//$file//"*) e_success "$file も調べる" ;;
-            *) e_failure "$file も調べる"; ERR=1 ;;
+            *"//$file//"*) e_success "$file も調べる$note" ;;
+            *) e_failure "$file も調べる$note"; ERR=1 ;;
         esac
     done
     for file in bin/tmuxx .zshrc etc/bench/zsh_startup_loop.zsh; do
