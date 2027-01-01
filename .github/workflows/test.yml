@@ -67,6 +67,21 @@ jobs:
             exit 1
           fi
 
+      - name: Match language and region to the user's Mac
+        if: matrix.homebrew_bash
+        # 利用者の Mac と同じ設定にして、PR #96 の不具合（bash 5.3 が、ロケールを戻すときに落ちる）を
+        # 見つけられるようにする。ランナーの標準（en_US）では、起きなかった
+        env:
+          APPLE_LOCALE: en_JP
+          APPLE_LANGUAGES: en-JP ja-JP
+        run: |
+          defaults write -g AppleLocale "$APPLE_LOCALE"
+          # 空白で区切った値を、配列の要素に分ける
+          # shellcheck disable=SC2086
+          defaults write -g AppleLanguages -array $APPLE_LANGUAGES
+          defaults read -g AppleLocale
+          defaults read -g AppleLanguages
+
       - name: Install Neovim
         # nvim が要る検査（nvim_bootstrap_test.sh と run_integration_test.sh の NV）で使う。
         # 公式の配布物を版で固定し、SHA-256 を照合してから展開する。更新は手で行い、版と 2 つのハッシュを
