@@ -17,7 +17,7 @@ Claude Code と Codex が読む。人が読む説明は README.md、構成は ST
 ## 間違えやすい所
 
 - 変数の直後に全角の文字を置かない。`$var（` ではなく `${var}（` と書く。macOS の bash 3.2 は全角の文字の先頭のバイトまでを、zsh は仮名と漢字を、変数名の一部として読むことがある。シェルのファイル、Makefile、文書のシェルのコードブロックが対象で、etc/test/bash32_test.sh が検査する
-- ロケールを一時的に指定するときは、`LC_ALL=C sort` ではなく `env LC_ALL=C sort` と書く。macOS の bash 5.3（Homebrew）は、コマンド置換などの中で、前に付けた指定を元に戻すときに、落ちることがある（終了コード 139）。bash のファイルと、Makefile のレシピと `$(shell ...)` に直接書いた行が対象で、etc/test/env_locale_test.sh が検査する。CI では、ジョブ `test (macos-latest, Homebrew bash)` が、この組み合わせでテストを実行する
+- ロケールを一時的に指定するときは、`LC_ALL=C sort` ではなく `env LC_ALL=C sort` と書く。macOS の bash 5.3（Homebrew）は、コマンド置換などの中で、前に付けた指定を元に戻すときに、落ちることがある（終了コード 139）。bash のファイルと、Makefile のレシピと `$(shell ...)` に直接書いた行が対象で、etc/test/env_locale_test.sh が検査する。CI では、ジョブ `test (macos-latest, Homebrew bash)` が、この組み合わせでテストを実行する（不具合が起きるよう、macOS の言語と地域を en_JP にしてある）
 - macOS の bash は 3.2、make は 3.81 である。`/bin/sh` は、macOS では bash 3.2、Debian と Ubuntu では dash である。連想配列、`mapfile`、`${var,,}` は使えない
 - テストは、本物の HOME と、このリポジトリを変えない。一時ディレクトリの中に HOME を作る
 - テストは、TMPDIR が空白や `..` を含む場合と、umask 077 の場合にも成功させる

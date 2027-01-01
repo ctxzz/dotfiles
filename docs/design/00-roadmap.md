@@ -505,7 +505,7 @@ flowchart TD
 - **原因。** macOS の bash 5.3 の、既知の不具合と見ている（bug-bash の [2026 年 10 月](https://lists.gnu.org/archive/html/bug-bash/2026-10/msg00049.html)と [11 月](https://lists.gnu.org/archive/html/bug-bash/2026-11/msg00004.html)の報告）。コマンド置換などの、fork した子のプロセスの中で、`LC_ALL=C dpkg-query` のように指定を前に付けてコマンドを実行すると、そのあとで bash がロケールを戻すときに、SIGSEGV で落ちることがある。出力は正しく届くが、終了コードが 139 になる。
 - **対応。** 指定を前に付ける書き方を、`env LC_ALL=C コマンド` に替えた。bash が自分のロケールを変えないので、戻す処理も起きない。`env` で実行できない組み込みのコマンドと関数は、サブシェルの中で `export` してから呼ぶ。
 - **検査。** `etc/test/env_locale_test.sh`（EL-01、EL-02）が、bash のファイルと、`Makefile` のレシピと `$(shell ...)` に直接書いた行に、もとの書き方が無いことを確かめる。Linux では再現しないので、動かすのではなく、書き方を調べる。
-- **CI。** macOS の CI は `/bin/bash`（3.2）だけでテストしていて、この組み合わせを試していなかった。Homebrew の bash で実行するジョブを足した（`03b-test-runner.md` 3.10 節）。
+- **CI。** macOS の CI は `/bin/bash`（3.2）だけでテストしていて、この組み合わせを試していなかった。Homebrew の bash で実行するジョブを足した。macOS の言語と地域を利用者の Mac と同じ `en_JP` にすると、この不具合を見つけられる。ランナーの標準の `en_US` では、起きなかった。起きる場面は実行のたびに変わる（`03b-test-runner.md` 3.10 節）。
 - **残っている課題。** `verify_source_test.sh` の VS-02 は、追加の鍵を鍵束に取り込めていなくても成功する（PR #96 のレビューの P3-1）。「別の鍵が鍵束にある」という前提を、確かめていないためである。
 
 ### Phase 6 文書
