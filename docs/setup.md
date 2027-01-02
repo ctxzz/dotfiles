@@ -67,8 +67,18 @@ make install
 | `make init` | 足りないものを導入し、設定ファイルを置く。いつ再実行しても安全である。 |
 | `make upgrade` | 導入済みの Homebrew のパッケージと mise のツールを更新する。[アップグレード](#アップグレードmake-upgrade)を参照。 |
 | `make macos-defaults` | macOS のシステム設定を書き込んでから Finder、Dock、メニューバーを再起動する（macOS だけ）。 |
-| `make login-shell` | `chsh` でログインシェルを zsh に変える。`sudo` を使うのは `/etc/shells` に zsh を足すためだけである。 |
+| `make login-shell` | `chsh` でログインシェルを zsh に変える（macOS と Linux）。`sudo` を使うのは `/etc/shells` に zsh を足すためだけである。 |
 | `make zinit-lock` | zinit とプラグインを固定するコミット（`.zsh/zinit.lock`）を取得元の先頭に上げる。コミットはしない。[zinit の固定](troubleshooting.md#zinit-の固定)を参照。 |
+
+Node.js や Bun などのツールは OS ごとのスクリプト（`osx/40_mise.sh`、`linux/20_mise.sh`、`win/20_mise.ps1`）が mise で導入する。ni は npm で導入する。
+
+この設定で使う主な開発ツールは次のとおりである。
+
+- git：版の管理
+- gh：GitHub の CLI
+- ghq：リポジトリの管理
+- fzf：あいまい検索
+- ripgrep：高速な grep
 
 macOS と Linux で `make init` が実行するスクリプトは、機械がどのような状態でも次のことを守る。
 
