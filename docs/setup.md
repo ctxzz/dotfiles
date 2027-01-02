@@ -95,6 +95,8 @@ macOS と Linux で `make init` が実行するスクリプトは、機械がど
 上書きの前にそれぞれを `<file>.bak.<timestamp>` にコピーする。
 シンボリックリンクは `FORCE=1` でも、たどることも置き換えることもない。
 
+自分で `mise use -g` を実行するとこのリポジトリの設定が書き換わることがある。[機械ごとに mise のツールの版を変える](#機械ごとに-mise-のツールの版を変える)を参照。
+
 次のことはこの保証に含まれない。
 
 - 導入済みの zinit とプラグインは `.zsh/zinit.lock` のコミットに切り替える。
@@ -102,6 +104,7 @@ macOS と Linux で `make init` が実行するスクリプトは、機械がど
 - Homebrew、Cask のインストーラ、Mac App Store は足りないものを導入する間にパスワードやサインインを求めることがある。
   その依存先を更新することもある。
 - mise の設定の `node = "lts"` は新しい LTS が出ると新しいメジャーバージョンを導入する。
+  mise が選ぶのは公開から 7 日たった版である。[mise が選ぶ版](#mise-が選ぶ版)を参照。
 - Homebrew、mise、npm は導入済みのものを調べるためにネットワークを使うことがある。
   それぞれのキャッシュの手入れをすることもある。
 - Linux では `gsettings` があれば `make init` は今も毎回 GNOME の設定を書き込む。
@@ -143,6 +146,49 @@ Linux では次のとおりである。
   この設定が今の macOS でどこまで効くかは確かめていない。
   Gatekeeper の全体を有効や無効にするスイッチではない。
 
+### mise が選ぶ版
+
+mise が `latest` や `lts` から選ぶのは、公開から 7 日たった版である（`.config/mise/config.toml` の `minimum_release_age`）。
+悪意のある版が公開されても、気づかれて取り下げられるまでの時間を置くためである（供給網への攻撃への備え）。
+
+- すでに入っている版は 7 日より新しくても使い続ける。古い版には戻さない。
+- `bun@1.4.0` のように版を厳密に指定したときは待たない。
+- 公開の時刻が分からない版は待たずに入る。そのとき mise は `has no release date` と警告する。
+- この設定は自分のプロジェクトで mise を使うときにも効く。`mise self-update` にも効く。Homebrew には効かない。
+
+急ぎの修正などで 1 つだけ早く上げるには次を実行する。
+
+```bash
+mise upgrade --minimum-release-age 0s delta
+```
+
+### 機械ごとに mise のツールの版を変える
+
+共通のツール（`.config/mise/config.toml` と、Linux では `etc/init/linux/mise-tools.toml` にあるもの）に `mise use -g` を実行しない。
+`~/.config/mise/conf.d/` のリンクをたどって、このリポジトリのファイルの版が書き換わる。
+共通の設定に無いツールなら `~/.config/mise/config.toml` に書かれるので問題ない。
+
+書き換わったかどうかは `git status` で分かる。
+`.config/mise/config.toml` か `etc/init/linux/mise-tools.toml` が変更ありと出る。
+
+その機械だけ版を変えるには、`--path` で自分の設定ファイルを指定する。
+
+```bash
+mise use --path ~/.config/mise/config.toml bun@1.4.0
+```
+
+`~/.config/mise/config.toml` の `[tools]` に `bun = "1.4.0"` と手で書いて `mise install` を実行しても同じである。
+どちらの場合も共通の設定より優先される。
+このリポジトリの `mig` と `mise-quick-install` は、いつも自分の設定に書く。`mig bun@1.4.0` は上のコマンドと同じ動きになる。
+共通の版に戻すには次を実行する。`latest` は入っている版でも満たされるので `mise upgrade` も要る。
+
+```bash
+mise unuse --path ~/.config/mise/config.toml bun
+mise upgrade bun
+```
+
+自分の設定に書いたあとで同じツールに `mise use -g` を実行すると、`declared in multiple global config files` というエラーで止まり、どちらのファイルも変わらない。
+
 ## アップグレード（make upgrade）
 
 `make upgrade` は導入済みのものを更新する。`make init` と `make install` がこれを行うことはない。
@@ -159,6 +205,7 @@ make doctor
   1 回目は更新に使う空き容量を作る。2 回目は `brew upgrade` が失敗しても実行する。
 - ディスクがいっぱいで `brew upgrade` が失敗したら、自分で `brew cleanup --prune=all` を実行して Homebrew のキャッシュをすべて消す。
   そのあと `make upgrade` をもう一度実行する。
+- `mise upgrade` は公開から 7 日たった版までしか上げない。[mise が選ぶ版](#mise-が選ぶ版)を参照。
 - Linux では `mise upgrade` だけを実行する。
   OS のパッケージは更新せず、実行するコマンドを表示する（`sudo apt-get update && sudo apt-get upgrade` など）。
 - 更新の前の `brew cleanup` を除き、最初に失敗した段階で止まる。

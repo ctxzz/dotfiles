@@ -32,7 +32,7 @@ mise use -g node@lts
 mise use -g bun@latest
 
 # Pythonをインストール
-mise use -g python@3.11
+mise use --path ~/.config/mise/config.toml python@3.11
 
 # インストール済みツールを確認
 mise list
@@ -79,7 +79,7 @@ echo $DATABASE_URL
 nvm current
 
 # 同じバージョンをmiseでインストール
-mise use -g node@$(nvm current)
+mise use --path ~/.config/mise/config.toml node@$(nvm current)
 ```
 
 ### Bunの移行
@@ -203,8 +203,9 @@ mise cache clear
   リポジトリを更新して `mise install` を実行すれば反映される。
 - `~/.config/mise/config.toml` はユーザーのものとして**触らない**。mise は `conf.d` も
   読み込み、同じキーは `config.toml` 側が優先される。マシン固有のバージョン指定は
-  `mise use -g <tool>@<version>` で `config.toml` に書けばよく、リポジトリのファイルは
-  書き換えられない。
+  `mise use --path ~/.config/mise/config.toml <tool>@<version>` で `config.toml` に書く。
+  リポジトリの設定にあるツールに `mise use -g` を実行すると、リンクをたどって
+  リポジトリのファイルが書き換わる。
 - グローバルで使う言語ランタイム（node / bun / python / go / uv）は Homebrew ではなく
   mise で管理する。
 - 非対話シェル（スクリプト、エディタ、Claude Code など）でも同じツールが見えるよう、

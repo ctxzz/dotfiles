@@ -180,7 +180,7 @@ PR-6 で、Edit と Write のツールによる編集に確認を求めるよう
 | ID | 重要度 | 課題 | 根拠 |
 |---|---|---|---|
 | R-1 | 中 | 【解消済み：fzf は Z-3、zsh-completions は Phase 6】fzf が 3 経路で入る（Brewfile、zinit の `gh-r` が 2 回、Linux の mise）。zsh-completions も Brewfile と zinit の両方にあった。読み込んでいて、コミットで固定もしている zinit の側だけを残し、Brewfile から外した | `Brewfile`、`.zsh/60_zinit.zsh` 28–32 行目、`mise-tools.toml` |
-| R-2 | 低 | mise の shims を `.zshenv` で PATH に入れたうえで、`.zsh/00_base.zsh` で `mise activate` も実行する。利用者の Mac では、`mise activate` が起動の内訳の 16.7 %（およそ 19 ms）だった。実装担当の環境では、片方だけを外しても速くならなかった（`04-startup.md` 4 章）。Phase 5b-2 で扱う | `.zshenv` 4 行目、`.zsh/00_base.zsh` 15–17 行目 |
+| R-2 | 低 | 【対処しない：併用を続けると決めて閉じた。`05c-mise-evaluation.md` 7 章】mise の shims を `.zshenv` で PATH に入れたうえで、`.zsh/00_base.zsh` で `mise activate` も実行する。利用者の Mac では、`mise activate` が起動の内訳の 16.7 %（およそ 19 ms）だった。実装担当の環境では、片方だけを外しても速くならなかった（`04-startup.md` 4 章）。試した形のうち併用だけが、`zsh -c` でのツールと、対話シェルでの `[env]` の両方を満たす（`05c-mise-evaluation.md` 3.5 節） | `.zshenv` 4 行目、`.zsh/00_base.zsh` 15–17 行目 |
 | R-3 | 低 | 【解消済み：Phase 6】`bin/path` が存在しない `etc/lib/standard.sh` を source しており、動作しなかった。`bin/path` を消した | `bin/path` 4 行目（消す前） |
 | R-4 | 低 | 【対応済み：Phase 6】`etc/install` が `vital.sh` 相当の関数を別実装で持つ。`.zsh/Makefile` は使われていない。`.zsh/Makefile` は消した。`etc/install` が共通の関数を別に持っている点は、そのままにする。`etc/install` は、リポジトリを取得する前に単独で動くので、ほかのファイルを読み込めないためである | `etc/install`、`.zsh/Makefile`（消す前） |
 
@@ -355,7 +355,7 @@ flowchart TD
 | PR-8 | Phase 5a-2。`make update` の修正（現在のブランチを対象にし、submodule は記録済みコミットに合わせる）。PR #69（`05a-init-upgrade.md` の PR-C） | 小 | I-2、I-4 |
 | PR-9 | Phase 3b。コンテナでの冪等性テスト（init を 2 回実行して差分なし）、Neovim のヘッドレス起動、zsh の起動スモークテスト。CI で Ubuntu コンテナだけを定期実行。PR-9A（イメージに写すファイルをコミット済みの内容に限る）と PR-9B（統合テスト）に分ける（`03c-integration-tests.md`） | 中 | T-7（PR-9A）、Phase 3.2、3.3、3.5（PR-9B） |
 | PR-10 | Phase 5b。外部スクリプトの取得元をバージョン固定し、可能なものはチェックサムを検証。ツールごとの管理主体の表を作成。fzf などの重複を解消。PR-10A（Linux の取得元の検証と、取得元の一覧。`05b-sources.md`）と PR-10B（zinit の本体とプラグインの固定。同 9 章）に分ける | 中 | S-3、S-4、R-1 |
-| PR-11 | Phase 4。計測スクリプト（`04-startup.md`。実装済み）と計測結果。目標を下回ったので、最適化はしない。R-2 は Phase 5b-2 で扱う | 小〜中 | — |
+| PR-11 | Phase 4。計測スクリプト（`04-startup.md`。実装済み）と計測結果。目標を下回ったので、最適化はしない。R-2 は Phase 5b-2 で、併用を続けると決めて閉じた | 小〜中 | — |
 | PR-12 | Phase 6。README、`STRUCTURE.md` の全面更新、トラブルシューティング、デッドコードの削除 | 中 | X-1、X-3、R-3、R-4 |
 
 各 PR は、その変更に対応する文書の更新とテストの追加を含める。
@@ -424,7 +424,7 @@ flowchart TD
 | シークレット検出ツールの導入（Phase 2.4） | 公開リポジトリでは GitHub の secret scanning と push protection が使える。ローカルの hook を増やすより、その有効化を確認するほうが保守コストが低い |
 | tmux のキーバインド、zsh の補完、mise の優先順位の統合テスト（Phase 3.3、3.4、3.6 の一部） | 検証対象の大半が上流ツールの挙動であり、設定の誤りは起動スモークテストと doctor で検出できる |
 | `windows-latest` での CI（Phase 3.7） | 判断事項 1 の推奨が A であるため。構文チェックはコンテナの `pwsh` で足りる |
-| 全ツールのバージョン固定、mise の lockfile（Phase 5.2） | グローバルな CLI ツールは最新を使う運用のほうが実態に合う。固定は外部スクリプトの取得元、Actions、submodule、Neovim プラグインに限る。mise の lockfile は、グローバル設定での挙動を Phase 5b-1 で確認し、いまの配置では採用しないと決めた（`05b-sources.md` 6.2 節） |
+| 全ツールのバージョン固定、mise の lockfile（Phase 5.2） | グローバルな CLI ツールは最新を使う運用のほうが実態に合う。固定は外部スクリプトの取得元、Actions、submodule、Neovim プラグインに限る。mise の lockfile は、グローバル設定での挙動を Phase 5b-1 で確認し、いまの配置では採用しないと決めた（`05b-sources.md` 6.2 節）。設定を分ける形も Phase 5b-2 で評価し、採用しないと決めた（`05c-mise-evaluation.md` 7 章） |
 | 完全なロールバック機構（Phase 5.4） | Homebrew は旧バージョンへの復帰を公式には支援しない。ツールごとの復旧手順を文書に書くにとどめる |
 | zsh の非同期初期化や遅延読み込み（Phase 4.3） | 利用者の Mac での起動時間が、目標の半分以下だった（`04-startup.md` 4 章） |
 
@@ -489,7 +489,7 @@ flowchart TD
 
 **5b-2 mise bootstrap と mise dot の評価**
 
-状態：評価した。結果と、利用者が決めることは `05c-mise-evaluation.md` にある。置き換えるかどうかはまだ決めていない。以下は評価の前に決めた対象である。
+状態：評価して、どれも置き換えないと決めた（2027-01-02）。評価の結果と決定は `05c-mise-evaluation.md` にある（決定は 7 章）。機械ごとに入れるものを分ける仕組み（`MISE_ENV` や `env`）はいまは入れず、ロードマップが一通り終わってから議論する。以下は評価の前に決めた対象である。
 
 - mise bootstrap と mise dot（どちらも 2026 年 7 月に experimental を外れた）で、make deploy と make clean のリンク処理、Linux の apt、macOS の Brewfile と defaults、ログインシェルの変更を置き換えられるかを評価する。置き換えるかどうかは、評価のあとに決める。評価では、~/.claude の状態の保護、グローバルの skill との共存、設定から行を消したときの動作、mise が無い時点での初回の手順を確かめる。track と自動同期は、公開のリポジトリなので使わない
 - 設定とロックファイルを `MISE_ENV` で分ける案も、あわせて評価する。いまの配置（`conf.d` へのリンク）では、普段の操作でロックファイルが書き換わることを、5b-1 の実験で確かめた。結果は `05b-sources.md` 6.2 節にある

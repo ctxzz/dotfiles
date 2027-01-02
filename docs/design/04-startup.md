@@ -276,7 +276,10 @@ R-2（mise の shims と `activate` の両方）については、実装担当�
 - shims を `PATH` に入れるだけなら、時間はほとんどかからない
 - `activate` は約 20 ms かかる。ただし、これだけを外しても速くならない。`.zshrc` が実行する zoxide と fzf が shims を通り、1 回に約 14 ms かかる（直接の実行は約 3 ms）ためである
 - 導入できていないツールがあると、shims は、呼ばれるたびに版を調べようとして遅くなる。neovim を導入できないままの設定では、1 回に 150 ms から 660 ms かかり、`activate` を外した起動は約 424 ms になった
-- macOS では、zoxide と fzf を Homebrew で入れるので、結果が違いうる。利用者の Mac では、`mise activate` は内訳の 16.7 %（実行と eval の合計。およそ 19 ms）だった。外したときの差は測っていない。R-2 は Phase 5b-2 で扱う
+- macOS では、zoxide と fzf を Homebrew で入れるので、結果が違いうる。利用者の Mac では、`mise activate` は内訳の 16.7 %（実行と eval の合計。およそ 19 ms）だった。外したときの差は測っていない
+
+R-2 は Phase 5b-2 で、併用を続けると決めて閉じた。
+併用だけが、`zsh -c` でのツールと、対話シェルでの `[env]` の両方を満たすためである（`05c-mise-evaluation.md` 3.5 節と 7 章）。
 
 ### 4.3 結論
 

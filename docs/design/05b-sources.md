@@ -25,8 +25,8 @@ PR-10B では、対話シェルが取得する zinit の本体とプラグイン
 
 | 対象 | 取得元 | 管理する人 | 固定と検証（現状） | 更新の方法 |
 |---|---|---|---|---|
-| mise のインストーラ（Linux） | `https://mise.jdx.dev/install.sh.sig` | mise の開発者 | GPG の署名を検証する（3 章）。版は固定せず、インストーラが、公開から 24 時間たった版を選ぶ | `make init` は、mise があれば何もしない。mise 自体は `mise self-update` で更新する |
-| mise のツール | `etc/init/linux/mise-tools.toml`、`.config/mise/config.toml` にあるツールの、それぞれの配布元 | 各ツールの開発者 | 固定しない（`latest`、Node.js は `lts`）。検証は mise に任せる | `make upgrade` |
+| mise のインストーラ（Linux） | `https://mise.jdx.dev/install.sh.sig` | mise の開発者 | GPG の署名を検証する（3 章）。版は固定せず、インストーラが、公開から 24 時間たった版を選ぶ | `make init` は、mise があれば何もしない。mise 自体は `mise self-update` で更新する（こちらは 7 日待つ。6.2 節） |
+| mise のツール | `etc/init/linux/mise-tools.toml`、`.config/mise/config.toml` にあるツールの、それぞれの配布元 | 各ツールの開発者 | 固定しない（`latest`、Node.js は `lts`）。公開から 7 日たった版を選ぶ（6.2 節）。検証は mise に任せる | `make upgrade` |
 | Homebrew のインストーラ | `raw.githubusercontent.com/Homebrew/install/HEAD/install.sh` | Homebrew | 固定も検証もしない（6.1 節）。HTTPS だけに頼る | Homebrew が無いときだけ使う |
 | Brewfile の項目 | Homebrew の本体、3 つの tap（`felixkratz/formulae`、`nikitabobko/tap`、`typewhisper/tap`）、Mac App Store、VS Code の拡張 | Homebrew、tap の管理者、各配布元 | 版は固定しない。formula と cask のチェックサムは Homebrew が照合する | `make upgrade` |
 | zinit の本体とプラグイン | GitHub の各リポジトリ（`.zsh/60_zinit.zsh`） | 各プラグインの開発者 | `.zsh/zinit.lock` のコミットで固定（9 章）。コミットの署名は検証しない | `make zinit-lock` で記録を上げ、差分を読んでコミットし、`make init` で切り替える（9.7 節） |
@@ -234,10 +234,31 @@ ASCII Armor の形式で置かれていると、いまの鍵があっても見�
 
 設定を `config.<環境>.toml` に分け、`MISE_ENV` で選ぶと、ロックファイルも設定ごとに分かれた。
 この配置では、`mise install` と `mise use -g` で、リポジトリに差は出なかった。
+`mise use -g` で差が出ないのは、共通の設定に無いツールの場合に限る。共通の設定にあるツールでは、設定とロックファイルが書き換わる（`05c-mise-evaluation.md` 3.4 節）。
 ただし、`MISE_ENV` をシェルと `make init` の両方で設定することと、doctor とテストの変更が要る。
-採用するかどうかは、設定の配置を見直す Phase 5b-2（mise bootstrap と mise dot の評価）で決める。
+Phase 5b-2 の評価を読んで、この形のロックファイルも採用しないと決めた（2027-01-02。`05c-mise-evaluation.md` 7 章）。
 
-残るリスク：ツールの開発元が悪意のある版を公開した場合、`make init` と `make upgrade` で入る。
+代わりに、`.config/mise/config.toml` に `minimum_release_age = "7d"` を足した（2027-01-02）。
+公開から 7 日たっていない版を選ばない設定である。
+値を決めないときの既定は 24 時間である。
+
+mise 2027.1.0 で確かめたことは次のとおり。
+
+- この日に選ばれる版が変わったのは 14 個のうち `delta`（0.26.3 から 0.25.0）と `fzf`（0.77.0 から 0.76.0）だけだった
+- 待つ長さを 30 日にすると `node = "lts"` も 26.15.1 から 26.14.0 に変わった。`lts` にも効く
+- 7 日より新しい版が入っている機械で `mise install` と `mise upgrade` を実行しても、古い版には戻らなかった
+- go は公開の時刻が分かり、30 日にすると古い版が選ばれた。一方で、導入のときに `has no release date` と警告することがあった。既定の 24 時間でも同じで、出る条件は分かっていない
+
+残るリスク：
+
+- ツールの開発元が悪意のある版を公開し、7 日の間に気づかれなければ、`make init` と `make upgrade` で入る
+- 公開の時刻が分からない版は待たずに入る（警告だけが出る）
+- 公開の時刻は配布元の記録に頼る。文書によれば、Git のタグから版を調べるツールではコミットの日時を使うので、日時を偽ると待たずに入る
+- 版を厳密に指定したものは待たない
+- 急ぎの修正も 7 日遅れる。1 つだけ早く上げる方法は `docs/setup.md` にある
+
+この設定は `mise self-update` にも引き継がれる。2026.12.23 で実行すると、24 時間なら 2026.12.23、7 日なら 2026.12.18 を選び、古い版には戻さなかった。
+Linux で `make init` が使うインストーラは、決めた環境変数だけを渡すので 24 時間のままである（3 章）。
 
 ### 6.3 tmux のプラグイン、`@antfu/ni`
 

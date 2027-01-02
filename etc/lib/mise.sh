@@ -5,8 +5,10 @@
 # 方針: ~/.config/mise/config.toml はユーザーのものとして触らない。リポジトリの
 # 設定は ~/.config/mise/conf.d/ 配下へリンクする。mise は conf.d も読み込み、
 # 同じキーは config.toml 側が優先されるので、既存のカスタマイズを保ったまま
-# リポジトリで追加したツールが反映される。`mise use -g` の書き込み先も
-# config.toml になるため、リポジトリのファイルは書き換えられない。
+# リポジトリで追加したツールが反映される。
+# 注意: リポジトリの設定にあるツールに `mise use -g` を実行すると、conf.d のリンクを
+# たどってリポジトリのファイルが書き換わる。マシン固有の版は
+# `mise use --path ~/.config/mise/config.toml <tool>@<version>` で書く（docs/setup.md）。
 
 # 旧バージョン（コミット 14b944d）が ~/.config/mise/config.toml へコピーしていた
 # 設定ファイルの `cksum` 出力（CRC とバイト数）。
