@@ -1,361 +1,172 @@
-# Repository Structure
+# リポジトリの構造
 
-このドキュメントは、dotfilesリポジトリの構造と各ファイル・ディレクトリの役割を説明します。
+ディレクトリごとの役割と、何かを足すときにどこを触るかをまとめる。
 
-## ルートディレクトリ
+## リポジトリの直下
 
 ```
 .
-├── .bash_profile       # Bash起動時に読み込まれる設定
-├── .bashrc            # Bash設定（エイリアス、関数など）
-├── claude/            # Claude Code設定のデプロイ元（~/.claude へ個別シンボリンク）
+├── .bash_profile       # bash の起動時に読み込まれる設定
+├── .bashrc            # 互換性用の bash の設定（エイリアス、関数など）
+├── claude/            # Claude Code の設定の配置元（~/.claude へ個別にリンクする）
 │   ├── CLAUDE.md     # 全体の設定（~/.claude に配り、すべてのプロジェクトで効く。直下の CLAUDE.md とは別）
-│   ├── settings.json # 権限・フック等の設定
-│   ├── ai.env        # 画像スキル用の1Password秘密参照（op run で解決）
-│   └── skills/       # カスタムスキル群（commit, gen-image 等）
-├── .config/           # アプリケーション設定ディレクトリ（シンボリンク対象外）
-│   └── mise/         # mise設定とドキュメント
-├── .gitignore         # Git除外設定
-├── .gitmodules        # Gitサブモジュール設定
-├── .tmux/             # tmuxプラグインディレクトリ
-├── .tmux.conf         # tmux設定
-├── nvim/              # Neovim設定（Lua + lazy.nvim、~/.config/nvim）
-├── .zsh/              # zsh設定ファイル群（zinit.lock は、zinit とプラグインを固定するコミット）
-├── .zshenv            # zsh環境変数（常に読み込まれる）
-├── .zshrc             # zsh設定（インタラクティブシェル用）
-├── bin/               # 個人用スクリプト
+│   ├── settings.json # 権限や hook などの設定
+│   ├── ai.env        # 画像の skill 用の 1Password の参照（op run で解決する）
+│   └── skills/       # 自作の skill（commit、gen-image など）
+├── .config/           # アプリケーションの設定（ディレクトリごとはリンクしない）
+│   └── mise/         # mise の設定と説明
+├── .gitignore         # Git の除外の設定
+├── .gitmodules        # Git の submodule の設定
+├── .tmux/             # tmux のプラグイン
+├── .tmux.conf         # tmux の設定
+├── nvim/              # Neovim の設定（Lua と lazy.nvim。~/.config/nvim へリンクする）
+├── .zsh/              # zsh の設定ファイル（zinit.lock は zinit とプラグインを固定するコミット）
+├── .zshenv            # zsh の環境変数（常に読み込まれる）
+├── .zshrc             # zsh の設定（対話シェル用）
+├── bin/               # 個人用のスクリプト
 ├── docs/              # 文書
 │   ├── setup.md      # 導入と更新、初期化とアップグレード、配置と取り外しの詳しい説明
 │   ├── checks.md     # テスト、診断、zsh の起動時間の計測の詳しい説明
-│   ├── claude-settings.md # Claude Code の権限規則、sandbox、hook の説明
+│   ├── claude-settings.md # claude/ の配置と Claude Code の権限規則、sandbox、hook の説明
 │   ├── troubleshooting.md # 困ったときの手順（取得元の検証、fzf-tmux、zinit の固定、統合テストの時計のずれ）
-│   ├── migration-claude-dir.md # ~/.claude がリポジトリの中へのリンクになっている機械の、1 度きりの移行の手順
+│   ├── migration-claude-dir.md # ~/.claude がリポジトリの中へのリンクになっている機械の 1 度きりの移行の手順
 │   └── design/       # 設計書
-├── etc/               # 初期化・テストスクリプト
+├── etc/               # 初期化、テスト、診断などのスクリプト
 ├── AGENTS.md          # このリポジトリで作業する AI への指示（$HOME には配置しない）
 ├── CLAUDE.md          # AGENTS.md を読み込む 1 行だけ（Claude Code 用。$HOME には配置しない）
-├── Makefile           # デプロイとタスク管理
-└── README.md          # プロジェクトドキュメント
+├── Makefile           # 配置とタスクの管理
+└── README.md          # 要点の説明
 ```
 
-## etc/ ディレクトリ構造
+## etc/ の中
 
-### etc/init/ - 初期化スクリプト
+### etc/init/（初期化）
 
-```
-etc/init/
-├── init.sh                 # メイン初期化スクリプト（OS判別して、番号付きのスクリプトを名前順に実行）
-├── login_shell.sh          # ログインシェルを zsh に変更（make login-shell）
-├── upgrade.sh              # Homebrew のパッケージと mise のツールを更新（make upgrade）
-├── ws_setup.sh             # ワークスペース（ws）セットアップ
-├── zinit_lock.sh           # zinit の固定（.zsh/zinit.lock）を取得元の先頭に上げる（make zinit-lock）
-├── zinit_sync.sh           # 取得済みの zinit を固定したコミットに切り替える（osx / linux 共通。zsh の段階が呼ぶ）
-├── linux/                  # Linux固有の初期化
-│   ├── 10_install.sh      # OSのパッケージの不足分を導入（apt / dnf / pacman）
-│   ├── 20_mise.sh         # miseセットアップ
-│   ├── 30_zsh.sh          # zshがあることの確認（導入は10_install.sh、ログインシェルの変更はmake login-shell）
-│   ├── 40_settings.sh     # GNOMEの設定とワークスペースのディレクトリの作成
-│   ├── keys/              # 取得したものの検証に使う公開鍵
-│   │   ├── README.md      # 鍵の出どころ、指紋、期限、更新の手順
-│   │   └── mise-release.asc # miseのインストーラの署名の公開鍵
-│   └── mise-tools.toml    # Linuxで追加するmiseのツール
-├── osx/                    # macOS固有の初期化
-│   ├── 10_brew.sh         # Homebrewが無ければ導入
-│   ├── 20_bundle.sh       # Brewfileの不足分を導入
-│   ├── 30_workspace.sh    # ワークスペースセットアップ
-│   ├── 40_mise.sh         # miseセットアップ
-│   ├── 50_aerospace.sh    # AeroSpaceの設定ファイルを配置
-│   ├── 60_sketchybar.sh   # SketchyBarの設定ファイルを配置
-│   ├── 70_zsh.sh          # zshが無ければ導入
-│   ├── Brewfile           # インストールするパッケージリスト
-│   └── macos_defaults.sh  # macOSシステム設定（make macos-defaults。番号が無いため make init では実行しない）
-└── win/                    # Windows固有の初期化
-    ├── 10_install.ps1     # パッケージインストール（winget、無ければChocolatey）
-    ├── 20_mise.ps1        # miseセットアップ
-    └── 30_settings.ps1    # システム設定
-```
+`make init` が実行するスクリプトと、更新やログインシェルの変更など個別のコマンドが呼ぶスクリプトを置く。
 
-### etc/test/ - テストスクリプト
+- OS ごとのスクリプトは `linux/`、`osx/`、`win/` に分けて置く。
+- 番号付きのスクリプト（`10_install.sh` など）は `init.sh` が名前順に実行する。
+- 番号の無い `osx/macos_defaults.sh` は `make init` では実行しない。`make macos-defaults` で実行する。
+- `zinit_sync.sh` は `osx/` と `linux/` で共通であり、zsh の段階から呼ばれる。
+- 導入するものの一覧は `osx/Brewfile` と `linux/mise-tools.toml`（Linux で追加する mise のツール）に書く。
+- `linux/keys/` は取得したものの検証に使う公開鍵の置き場である。
+  出どころと更新の手順は [keys/README.md](etc/init/linux/keys/README.md) にある。
 
-```
-etc/test/
-├── test.sh                 # メインテストランナー
-├── test_lib.sh             # スキップの記録（test_skip、test_require）
-├── parallel_lib.sh         # テストを並行に実行する共通関数（test.sh と deploy_test.sh が使う）
-├── bash32_test.sh          # 変数の直後に全角の文字を置いていないことの検査（bash、sh、zsh のファイルと、文書のコードブロック）
-├── doc_guide_test.sh       # 案内の文（「文書の名前 の「見出し」」）が指す文書と見出しが、実際にあることの検査（etc/、Makefile、.zsh/）
-├── env_locale_test.sh      # ロケールの指定を、env を使わずにコマンドの前に付けていないことの検査（bash のファイルと Makefile）
-├── env_locale.awk          # 上記が使う、bash のコードの読み取り
-├── claude_hook_test.sh     # Claude Code の hook（claude/hooks/、settings.json の hooks）のテスト
-├── claude_settings_test.sh # claude/settings.json の権限規則と sandbox の静的な検査
-├── claude_migration_test.sh # docs/migration-claude-dir.md の移行スクリプトのテスト（一時 HOME と fixture を使用）
-├── container_context.sh    # コンテナのイメージに写すファイルを、コミット済みの内容から用意して照合する（source して使う）
-├── container_context_test.sh # 上記と run_container.sh のテスト（使い捨てのリポジトリと podman のスタブを使用）
-├── run_container.sh        # Podman のコンテナで make test を実行（make test-container）
-├── run_integration.sh      # 冪等性と起動の統合テストの入口（make test-integration。Podman とネットワークを使用）
-├── run_integration_test.sh # 上記と integration/ の中のスクリプトのテスト（スタブを使用。コンテナは使わない）
-├── run_integration_time_test.sh # 上記のうち、中断、残ったプロセス、時間切れの検査（単独で実行する）
-├── integration_snapshot_test.sh # integration/snapshot.py のテスト（一時ディレクトリと dpkg-query のスタブを使用）
-├── integration/            # 統合テストの本体（コンテナの中だけで実行する）
-│   ├── Containerfile       # Ubuntu 24.04、一般ユーザー、最小限のコマンド
-│   ├── run.sh              # 段階 0 〜 12（deploy と init を 2 回、状態の比較、zsh と Neovim の起動、集計）
-│   ├── snapshot.py         # 状態の一覧の作成と比較、lazy-lock.json で変わったプラグインの表示
-│   ├── pty_run.py          # 疑似端末の中でのコマンドの実行（zsh の起動に使用）
-│   ├── exclude.txt         # 比較から除くもの（1 件ごとに、直前の行に # で理由を書く）
-│   ├── check_zsh.zsh       # zsh の設定が読み込まれたことの確認
-│   ├── restore_nvim.lua    # 固定された版のプラグインの取得が、最後まで行われたことの確認
-│   └── check_nvim.lua      # Neovim の設定が読み込まれ、エラーが無いことの確認
-├── deploy_helpers.sh       # deploy / clean / uninstall のテストの補助関数（run_make、fixture、安全確認）
-├── deploy_test.sh          # deploy / clean / uninstall のテスト（一時 HOME と fixture を使用）
-├── doctor_test.sh          # make doctor / make list-links のテスト（一時 HOME とスタブを使用）
-├── doctor_time_test.sh     # 上記のうち、打ち切りの時間の上限の検査（単独で実行する）
-├── doctor_makeflags_test.sh # doctor_test.sh が MAKEFLAGS で指定された HOME に触れないことのテスト（doctor_test.sh をもう 1 度実行）
-├── init_helpers.sh         # 初期化スクリプトを隔離して実行する補助関数（スタブ、リポジトリの写し、一覧の比較）
-├── init_linux_test.sh      # make init（Linux）のテスト（一時 HOME とスタブを使用。どの OS でも実行）
-├── init_static_test.sh     # 全 OS 分の初期化スクリプトの静的検査（存在、構文、入力待ち、Brewfile の書式）
-├── init_test.sh            # make init（macOS）、upgrade、macos-defaults、login-shell のテスト（一時 HOME とスタブを使用）
-├── link_test.sh            # リンクと ~/.claude、~/.claude/hooks の状態の判定（etc/lib/link.sh）のテスト
-├── mise_config_test.sh     # mise 設定のリンク・旧設定からの移行テスト（etc/lib/mise.sh）
-├── fixtures/               # テスト用の固定データ（mise の旧設定など）
-├── skills_image_test.sh    # 画像スキルのスモークテスト（skills_image_check.py を実行）
-├── skills_image_check.py   # gen-image / review-image のネットワーク不要テスト（応答の読み方、読み書きするファイルの検査）
-├── redirect_test.sh        # dot.omata.meリダイレクトテスト
-├── runner_test.sh          # テストランナー（test.sh）とスキップの記録のテスト
-├── shellcheck_judge_test.sh # ShellCheck の判定（shellcheck_lib.sh）のテスト
-├── shellcheck_lib.sh       # ShellCheck の除外ルールと判定
-├── shellcheck_test.sh      # シェルスクリプト静的解析（ShellCheck + zsh -n、読み取り専用）
-├── shellcheck_targets.sh   # 上記のチェック対象定義と、リポジトリのファイルの一覧
-├── shellcheck_fix.sh       # ShellCheck 自動修正（make lint-fix）
-├── update_test.sh          # make update のテスト（使い捨てのリポジトリを使用）
-├── verify_source_test.sh   # 取得したものの検証（etc/lib/verify_source.sh）のテスト（使い捨ての鍵を使用。gpg が必要）
-├── zinit_test.sh           # zinit の固定のテスト（記録、make init、make zinit-lock、対話シェル。手元の git のリポジトリを使用）
-├── zsh_bench_test.sh       # 起動時間の計測（etc/bench/）のテスト（使い捨ての HOME と、待つ時間の決まった代わりの設定を使用）
-├── zsh_compinit_test.sh    # 古い .zcompdump の全体の確認が、起動のたびに走らないことのテスト（一時 HOME を使用）
-├── zsh_fpath_test.sh       # zsh の更新で消えた FPATH を引き継がないことのテスト（一時 HOME と brew のスタブを使用）
-├── zsh_fzf_test.sh         # fzf の入れ方と、端末があるときだけ統合スクリプトを読み込むことのテスト（一時 HOME と fzf のスタブを使用）
-└── osx/                    # macOS固有のテスト
-    └── init_workspace_test.sh  # ワークスペースセットアップテスト（一時 HOME を使用）
-```
+### etc/test/（テスト）
 
-### etc/doctor/ - 環境診断（make doctor）
+`make test` が実行するテスト、その補助の関数、コンテナを使うテストの入口を置く。
 
-```
-etc/doctor/
-├── doctor.sh               # エントリポイント（オプション解析、セクションの実行、終了コード）
-├── lib.sh                  # 結果の発行、整形、集計、時間制限付き実行
-└── checks/                 # セクションごとの診断（NN_<name>.sh が check_<name> を定義）
-    ├── 10_system.sh       # OS、シェル、必須・推奨コマンド
-    ├── 20_dotfiles.sh     # make deploy のリンク、submodule
-    ├── 30_git.sh
-    ├── 40_zsh.sh
-    ├── 50_tmux.sh
-    ├── 60_mise.sh
-    ├── 70_nvim.sh
-    ├── 80_claude.sh
-    └── 90_platform.sh     # macOS / Linux / Windows 固有
-```
+- `*_test.sh` という名前のファイルは `test.sh` が自動で実行する。
+- macOS 固有のテストは `osx/` に置く。その OS でだけ実行する。
+- 「単独で実行する」と書いたテストはほかのテストと並行に実行しない。
+- `*_lib.sh` や `*_helpers.sh` などはテストが読み込む関数である。テスト用の固定のデータは `fixtures/` に置く。
+- `integration/` は統合テスト（`make test-integration`）の本体である。中のスクリプトはコンテナの中だけで実行する。
+  状態の比較から除くものは `integration/exclude.txt` に書く。1 件ごとに直前の行に `#` で理由を書く。
 
-実行してよい外部コマンドは [docs/design/01-doctor.md](docs/design/01-doctor.md) 11 章で定める。
+### etc/doctor/（診断）
 
-### etc/bench/ - 計測（make bench-zsh）
+`make doctor` の入口と、区分ごとの検査を置く。
 
-```
-etc/bench/
-├── zsh_startup.sh          # zsh の起動時間の計測の入口（引数の解析、計測の前の確認、表示、後始末）
-├── zsh_startup_loop.zsh    # 計測の繰り返し（上のスクリプトが、新しいセッションの中で実行する）
-└── zsh_startup_profile.awk # 内訳（--profile）の集計
-```
+- 検査は `checks/` に置く。`NN_<name>.sh` が `check_<name>` を定義する。
+- 実行してよい外部コマンドは [docs/design/01-doctor.md](docs/design/01-doctor.md) の 11 章で定める。
 
-設計は [docs/design/04-startup.md](docs/design/04-startup.md) を参照。
+### etc/bench/（計測）
 
-### etc/lib/ - 共通ライブラリ
+`make bench-zsh` が使う zsh の起動時間の計測のスクリプトを置く。
+設計は [docs/design/04-startup.md](docs/design/04-startup.md) にある。
 
-```
-etc/lib/
-├── vital.sh                # 共通関数（ログ出力、OS判別など）
-├── link.sh                 # リンクと ~/.claude の状態の判定、uninstall の保護（読み取り専用）
-├── mise.sh                 # mise 設定のリンクと旧設定からの移行（osx / linux 共通）
-├── verify_source.sh        # 取得したもの（署名付きのファイル、公開鍵）の検証
-└── zinit.sh                # zinit の固定の記録と、取得済みのものの読み取り（読み取り専用）
-```
+### etc/lib/（共通の関数）
 
-## 主要ファイルの説明
+初期化、診断、Makefile、テストなどで共有する関数を置く。
+`link.sh`（リンクと `~/.claude` の状態の判定）と `zinit.sh`（zinit の固定の記録の読み取り）は読み取り専用である。
 
-### Makefile
+## 配置の仕組み
 
-シンボリンクの作成とタスク管理を行います。
+`make deploy` は Makefile に名前を書いたものだけをリンクする。
+配置と取り外しの細かい約束は [docs/setup.md](docs/setup.md#配置と取り外し) にある。
+設計は [docs/design/03a-deploy-targets.md](docs/design/03a-deploy-targets.md) にある。
 
-**主要なコマンド:**
-- `make deploy` - dotfilesをホームディレクトリにシンボリンク
-- `make init` - 初期化スクリプトを実行（不足分だけを導入。macOS では何度実行しても安全。`FORCE=1` で AeroSpace と SketchyBar の設定を上書き）
-- `make upgrade` - Homebrew のパッケージと mise のツールを更新（Linux の OS のパッケージは更新せず、コマンドの案内だけを行う。`make install` には含まれない）
-- `make macos-defaults` - macOS のシステム設定を書き込み、Finder、Dock、メニューバーを再起動
-- `make login-shell` - ログインシェルを zsh に変更（macOS と Linux）
-- `make zinit-lock` - zinit の本体とプラグインの固定（`.zsh/zinit.lock`）を、取得元の先頭に上げる（`PLUGIN=<owner>/<repo>` で 1 件だけ。コミットはしない）
-- `make test` - テストを実行
-- `make doctor` - 実マシンの構成を診断（読み取り専用。`make doctor-verbose` で詳細を表示）
-- `make bench-zsh` - zsh の起動時間を計測（`BENCH_ARGS="--profile"` で内訳も表示。目標を超えていても失敗しない）
-- `make update` - 現在のブランチの追跡先を早送りで取り込み、submodule を記録どおりのコミットに合わせる
-  （追跡先が無い場合と、手元と追跡先が分かれている場合は失敗する）
-- `make install` - update, deploy, initをこの順に実行
-- `make lint-fix` - ShellCheck の自動修正を適用（ファイルを書き換える。`make test` は読み取り専用）
-- `make clean` - リポジトリを指すシンボリンクだけを削除（実ファイルや他のリンクは残す）
-- `make uninstall` - `make clean` の後にリポジトリ自体を削除（Claude Code の状態がリポジトリ内にあれば、何も変更せずに中止）。
-  例外として、`make -i`（エラーを無視する指定）で起動した場合は、`clean` までは実行され、`~/.zshrc` などのリンクは削除される。
-  リポジトリ、Claude Code の状態、`~/.claude` のリンクは残る。リンクは `make deploy` で戻せる
+### DOTFILES と NOT_DEPLOYED
 
-`make deploy` はリンク先に実ファイル/実ディレクトリがある場合、上書きせず
-`<path>.bak.<timestamp>` に退避してからリンクする。
+- `DOTFILES` には `$HOME` へリンクするものを書く。
+  今は `.bash_profile`、`.bashrc`、`.gitconfig`、`.tmux`、`.tmux.conf`、`.zsh`、`.zshenv`、`.zshrc`、`bin` である。
+- `NOT_DEPLOYED` には直下にあってリンクしないものを書く。
+  今は `.config`、`.dockerignore`、`.github`、`.gitignore`、`.gitmodules` である。
 
-**リンクの対象（`DOTFILES`）:**
-`.bash_profile`, `.bashrc`, `.gitconfig`, `.tmux`, `.tmux.conf`, `.zsh`, `.zshenv`, `.zshrc`, `bin`
+リンクするものを作業ツリーのワイルドカードでは決めない。
+追跡していない `.claude/` や `.env` が `$HOME` にリンクされるのを防ぐためである。
+どちらにも書いていないドットファイルは `deploy_test.sh` が検出する。
 
-作業ツリーのワイルドカードでは決めないため、追跡されていない `.claude/` や `.env` が
-`$HOME` にリンクされることはない。直下にあってリンクしないもの（`.config`, `.dockerignore`,
-`.github`, `.gitignore`, `.gitmodules`）は `NOT_DEPLOYED` に書く。
-どちらにも書かれていないドットファイルは `deploy_test.sh` が検出する。
+### .config と nvim/
 
-`.config` はシンボリンクせず手動管理。Claude Code 設定はドットなしの `claude/` に
-置いてあるため自動リンク対象外だが、`make deploy` が Makefile 内で**個別に**
-`~/.claude` へシンボリンクする（下記参照）。
+`.config` は手動で管理するため、ディレクトリごとはリンクしない。
+`nvim/` はドットで始まらず `DOTFILES` にも入れていない。
+そのため `make deploy` が Makefile の中で個別に `~/.config/nvim` へリンクする。
 
-`nvim/` はドット始まりでも `bin` でもないため `DOTFILES` の自動シンボリンク対象外。
-そこで `claude/` と同様、`make deploy` が Makefile 内で**個別に** `~/.config/nvim`
-→ リポジトリの `nvim/` をシンボリンクする（`make clean` で除去）。手動で張る場合は:
+### claude/
 
-```bash
-ln -sfn $(pwd)/nvim ~/.config/nvim
-```
+リポジトリの側はドットを付けない `claude/` に置く。
+ドットを付けると Claude Code がこのリポジトリのプロジェクトの設定として読み込む。
+その結果、dotfiles 自体を編集するセッションに開発中の CLAUDE.md や skill が効いてしまう。
 
-### claude/ のデプロイ
+`~/.claude` はディレクトリごとリンクしない。
+Claude Code の実行時の状態（`projects/`、`todos/`、`history/`、`shell-snapshots/`、`settings.local.json` など）が同じ場所にあるためである。
+`make deploy` は次の 3 つを Makefile の中で個別にリンクする。
 
-リポジトリ側はドットなしの `claude/` に置く。ドット付きだと Claude Code が
-「このリポジトリのプロジェクト設定」として読み込んでしまい、dotfiles 自体を
-編集するセッションに開発中の CLAUDE.md やスキルが効いてしまうため。
+- `CLAUDE_FILES`：`CLAUDE.md`、`settings.json`、`ai.env` を `~/.claude/` の直下にリンクする。
+- `CLAUDE_SKILLS`：`~/.claude/skills/` は実ディレクトリのまま、skill を 1 つずつ `~/.claude/skills/<name>` にリンクする。
+  `session-start-hook` など実行時の skill やグローバルの skill と共存させるためである。
+- `CLAUDE_HOOKS`：`~/.claude/hooks/` は実ディレクトリのまま、スクリプトを 1 つずつ `~/.claude/hooks/<name>` にリンクする。
 
-`~/.claude` には Claude Code のランタイム状態（`projects/`, `todos/`, `history/`,
-`shell-snapshots/`, `settings.local.json` 等）が同居するため、ディレクトリごと
-シンボリンクはしない。`make deploy` が本体と同じ `ln -sfnv` で（`Makefile` の
-`CLAUDE_FILES` / `CLAUDE_SKILLS` / `CLAUDE_HOOKS` を用いて）次のように貼る：
+hook の動きと画像の skill の使い方は [docs/claude-settings.md](docs/claude-settings.md) にある。
 
-- `CLAUDE.md` / `settings.json` / `ai.env` … `~/.claude/` 直下に個別リンク
-- `skills/` … 実ディレクトリのまま、リポジトリの各スキルを `~/.claude/skills/<name>`
-  に個別リンク（`session-start-hook` 等のランタイム/グローバルスキルと共存）
-- `hooks/` … 実ディレクトリのまま、リポジトリの各スクリプトを `~/.claude/hooks/<name>`
-  に個別リンク（`~/.claude/hooks` 自体がリンクなら、警告を表示して hook だけを飛ばす）
+## zsh と mise の設定
 
-スキルと hook のスクリプトは、`Makefile` に名前を書いたものだけが対象になる。追加したら
-`CLAUDE_SKILLS` か `CLAUDE_HOOKS` にも書く（食い違いは `deploy_test.sh` が検出する）。
+- `.zshenv` には環境変数と PATH の設定を書く。すべての zsh が読み込む。
+- `.zshrc` にはエイリアス、プロンプト、プラグインの設定を書く。対話シェルだけが読み込む。
+- `.zsh/` の中のファイルの役割は [.zsh/README.md](.zsh/README.md) にある。
+- `.config/mise/` には mise（版の管理のツール）の設定を置く。
+  `config.toml` はすべての機械で使うツールの設定（Node.js、Bun、Python、Go、uv）である。
+  `~/.config/mise/conf.d/dotfiles.toml` にリンクされる。
+  mise と ni の使い方は [.config/mise/README.md](.config/mise/README.md) にある。
 
-`make clean` でこれらのリンク（と他の dotfile のリンク）が除去される。リポジトリ本体の削除は `make uninstall`。
+## 何かを足すとき
 
-`~/.claude` がリポジトリ内を指すリンクか、壊れたリンクの場合、`make deploy` と `make clean` は
-警告を表示してこれらのリンクに触れない。実ディレクトリに戻す手順は `docs/migration-claude-dir.md` の「`~/.claude` の移行」、
-設計は [docs/design/03a-deploy-targets.md](docs/design/03a-deploy-targets.md) を参照。
+### ファイル
 
-権限規則、sandbox、hook の分担と、確認が出る操作は
-[docs/claude-settings.md](docs/claude-settings.md) を参照。
+1. リポジトリの直下に置く。
+2. `Makefile` の `DOTFILES`（`$HOME` へリンクする）か `NOT_DEPLOYED`（リンクしない）に足す。
+3. `make deploy` でリンクを作る。
 
-#### 画像スキルの秘密管理（ai.env / 1Password）
+### テスト
 
-`gen-image` / `review-image` は API キーを `claude/ai.env` の **1Password 参照**
-（`op://...`）で持ち、実行時に `op run --env-file="$HOME/.claude/ai.env" -- ...` で
-解決する。鍵そのものはリポジトリに含めない。利用前に `op signin` が必要。
-Claude Code の sandbox の中では `op` が設定を読めずに失敗したため、コマンドは利用者が「!」を付けて
-（またはターミナルで）実行する。
+1. `etc/test/` に `*_test.sh` を作る。
+2. `unit1()`、`unit2()` などの関数でテストを書く。
+3. `make test` で自動的に実行される。
+4. 前提が無くて検査を飛ばすときは `etc/test/test_lib.sh` の `test_skip` か `test_require` を使う。
+   `test_require` は CI では前提の不足を失敗にする。
 
-### .zshenv vs .zshrc
+### 初期化スクリプト
 
-- **.zshenv**: 環境変数とPATH設定（全てのzshで読み込まれる）
-- **.zshrc**: エイリアス、プロンプト、プラグイン（インタラクティブシェルのみ）
+1. `etc/init/<os>/` に新しいスクリプトを置く。番号を付けると `init.sh` が名前順に実行する。
+2. 番号を付けないものは `etc/init/init.sh` か OS 固有の初期化スクリプトから呼び出す。
 
-### .config/mise/
+### skill か hook のスクリプト
 
-mise（バージョン管理ツール）の設定ディレクトリ。
+1. skill は `claude/skills/` に、hook のスクリプトは `claude/hooks/` に置く。
+2. `Makefile` の `CLAUDE_SKILLS` か `CLAUDE_HOOKS` にも書く。書いたものだけがリンクされる。
+   食い違いは `deploy_test.sh` が検出する。
 
-- `config.toml` - グローバルツール設定（Node.js, Bun, Python, Go, uv）。`~/.config/mise/conf.d/dotfiles.toml` にシンボリックリンクされる
-- `README.md` - miseとniの使い方ガイド（日本語）
+### make doctor の検査
 
-## デプロイフロー
+1. `etc/doctor/checks/` に `NN_<name>.sh` を置き、その中で `check_<name>` を定義する。
+2. 外部コマンドを使うときは [docs/design/01-doctor.md](docs/design/01-doctor.md) の 11 章に合わせる。
 
-1. **Clone**: リポジトリをクローン
-2. **Deploy**: `make deploy` でシンボリンクを作成
-3. **Init**: `make init` で初期化スクリプトを実行（OS固有の設定）
-4. **mise Setup**: `make init` の中で、OS別のスクリプト（`osx/40_mise.sh`、`linux/20_mise.sh`、`win/20_mise.ps1`）がNode.js、Bunなどのツールをmiseで、niをnpmでインストール
+## 関連する文書
 
-## テストフロー
-
-`make test` を実行すると：
-
-1. 共通テスト（`etc/test/*_test.sh`）を実行
-2. OS固有のテストがあれば実行（現在は osx/ だけ）
-3. 実行したファイルと失敗したファイルの数、スキップした検査の一覧、時間のかかった上位 5 件を表示
-
-実行権限の有無によらず、すべての `*_test.sh` を `bash` で実行する。
-1 つでも失敗するか、テストファイルが 1 つも無ければ、終了コードは 1 になる。
-検査の対象はリポジトリのファイルと、テストが作った一時環境だけである。
-実行中のマシンの診断は `make doctor` で行う。
-
-## 管理されているツール
-
-### バージョン管理
-- **mise**: Node.js, Bun, Python, Ruby等の統一管理
-- **ni**: npm/yarn/pnpm/bunの統一インターフェース
-
-### シェル
-- **zsh**: メインシェル（プラグイン: zinit）
-- **bash**: 互換性用
-
-### エディタ・ターミナル
-- **neovim**: メインエディタ（Lua + lazy.nvim、`nvim/` = `~/.config/nvim`）
-- **tmux**: ターミナルマルチプレクサ
-
-### 開発ツール
-- **git**: バージョン管理
-- **gh**: GitHub CLI
-- **ghq**: リポジトリ管理
-- **fzf**: ファジーファインダー
-- **ripgrep**: 高速grep
-
-## ワークスペース（ws）システム
-
-作業ディレクトリの一元管理システムです。詳細は [WORKSPACE.md](WORKSPACE.md) を参照してください。
-
-### 概要
-
-* `~/ws/` - 唯一の作業入口
-* `~/ws/slide`, `~/ws/paper`, `~/ws/note` - Google Drive 同期ディレクトリ
-* `~/ws/obsidian` - Obsidian（iCloud 同期）
-* `~/ws/local/` - ローカル専用（非同期）
-
-### セットアップ
-
-```bash
-# 自動セットアップ（dotfiles インストール時）
-make install
-
-# 手動セットアップ
-bash ~/.dotfiles/etc/init/ws_setup.sh
-```
-
-詳細な運用ルールやトラブルシューティングについては [WORKSPACE.md](WORKSPACE.md) を参照してください。
-
-## メンテナンス
-
-### ファイルの追加
-新しいdotfileを追加する場合：
-1. ルートディレクトリに配置
-2. `Makefile` の `DOTFILES`（`$HOME` へリンクする）か `NOT_DEPLOYED`（しない）に追加
-3. `make deploy` でシンボリンクを作成
-
-### テストの追加
-新しいテストを追加する場合：
-1. `etc/test/` に `*_test.sh` を作成
-2. `unit1()`, `unit2()` などの関数でテストを記述
-3. `make test` で自動的に実行される
-4. 前提が無くて検査を飛ばすときは、`etc/test/test_lib.sh` の `test_skip` か `test_require` を使う
-   （`test_require` は、CI では前提の不足を失敗にする）
-
-### 初期化スクリプトの追加
-1. `etc/init/[os]/` に新しいスクリプトを追加
-2. `etc/init/init.sh` または OS固有の初期化スクリプトから呼び出す
+- [README.md](README.md)：概要、導入、よく使うコマンド
+- [docs/setup.md](docs/setup.md)：導入と更新、初期化とアップグレード、配置と取り外し
+- [docs/checks.md](docs/checks.md)：テスト、診断、zsh の起動時間の計測
+- [docs/claude-settings.md](docs/claude-settings.md)：`claude/` の配置と Claude Code の設定
+- [WORKSPACE.md](WORKSPACE.md)：作業ディレクトリをまとめるワークスペース（ws）
+- [docs/design/](docs/design/)：設計と決定の記録

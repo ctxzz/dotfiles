@@ -6,7 +6,7 @@
 
 - `make test` は読み取り専用である。
   ShellCheck で bash と sh のスクリプトを検査する（`etc/install`、`etc/lib`、`bin/` を含む）。
-  `zsh -n` で `.zshrc`、`.zshenv`、`.zsh/` を検査する。
+  `zsh -n` で `.zshrc`、`.zshenv`、`.zsh/*.zsh` を検査する。`etc/bench/*.zsh` と `bin/` の zsh のスクリプトも検査する。
   配置のテストも実行する。これは一時的な `$HOME` に対して実行する。
 - テストの対象は主にリポジトリのファイルと一時的な環境である。
   すべての OS の初期化のスクリプトをどの OS でも静的に検査する。
@@ -15,7 +15,11 @@
   bash 3.2（macOS）と zsh はこれを読み違えることがある。
 - `env_locale_test.sh` は `env` を付けない一時的なロケールの指定（`LC_ALL=C sort`）を探す。対象は bash のファイルと `Makefile` である。
   この書き方は macOS の bash 5.3 を落とすことがある。
+- 共通のテスト（`etc/test/*_test.sh`）を実行する。OS 固有のテストがあれば、それも実行する（今は `osx/` だけ）。
+  実行権限の有無によらず `bash` で実行する。
+  1 つでも失敗するか、テストのファイルが 1 つも無ければ `etc/test/test.sh` の終了コードは 1 になる。
 - テストのファイルごとにかかった時間を表示し、最後に時間のかかった上位 5 つを一覧で示す。
+  実行したファイルの数と失敗したファイルの数も示す。
 - PowerShell の構文の検査は `pwsh` か `powershell.exe` があるときに実行する。
   Linux の CI では PowerShell が必須である。
 - 前提が足りない検査は成功ではなくスキップとして数えて一覧で示す。

@@ -73,7 +73,7 @@ make init
   - 統合テストが時計のずれで止まったとき
 - [docs/migration-claude-dir.md](docs/migration-claude-dir.md)：`~/.claude` がリポジトリの中へのリンクになっている古い状態の機械で 1 度だけ行う移行の手順
 - [WORKSPACE.md](WORKSPACE.md)：作業ディレクトリをまとめて管理するワークスペース（ws）の説明
-- [STRUCTURE.md](STRUCTURE.md)：リポジトリの構造、ファイルとディレクトリの役割
+- [STRUCTURE.md](STRUCTURE.md)：リポジトリの構造、ディレクトリの役割、何かを足すときに触る場所
 - [docs/design/](docs/design/)：設計と決定の記録
 - [AGENTS.md](AGENTS.md)：このリポジトリで作業する AI への指示
 
