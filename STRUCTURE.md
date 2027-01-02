@@ -25,6 +25,8 @@
 ├── .zshrc             # zsh設定（インタラクティブシェル用）
 ├── bin/               # 個人用スクリプト
 ├── docs/              # 文書
+│   ├── setup.md      # 導入と更新、初期化とアップグレード、配置と取り外しの詳しい説明
+│   ├── checks.md     # テスト、診断、zsh の起動時間の計測の詳しい説明
 │   ├── claude-settings.md # Claude Code の権限規則、sandbox、hook の説明
 │   ├── troubleshooting.md # 困ったときの手順（取得元の検証、fzf-tmux、zinit の固定、統合テストの時計のずれ）
 │   ├── migration-claude-dir.md # ~/.claude がリポジトリの中へのリンクになっている機械の、1 度きりの移行の手順
