@@ -921,7 +921,7 @@ PR #73 で削除し、導入を `make init` に一本化した。`.config/sketch
 - Homebrew が `/usr/local` にある Intel Mac では、`00_base.zsh` の条件に入らない。`~/.zprofile` で `brew shellenv` を実行している場合は、対話シェルでも同じ対応が要る。
 - 古い `FPATH` を引き継いだ場合、エラーは出なくなるが、`colors` などの関数は使えないままである。
 
-利用者向けの手順は、README の「Homebrew and ~/.zprofile」に書いた。
+利用者向けの手順は、`docs/setup.md` の「Homebrew と ~/.zprofile」に書いた。
 `.zprofile` や `.zlogin` は、管理の対象に加えない。
 
 更新の前から開いているシェルは、この修正のあとも、開き直すまで古い `FPATH` を持ち続ける。

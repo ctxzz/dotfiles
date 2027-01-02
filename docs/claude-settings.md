@@ -15,6 +15,40 @@
 > これらの説明は、2026-12-26 と 12-27 に確認した公式ドキュメントの記述による。
 > ドキュメントは最新の版についての説明なので、使っている版では動作が違うことがある。
 
+## claude/ の配置と hook
+
+`make deploy` also symlinks `claude/` into `~/.claude` directly from the Makefile,
+using the same `ln -sfnv` convention as the rest. Config files (`CLAUDE.md`,
+`settings.json`, `ai.env`), each skill under `skills/` and each script under `hooks/`
+are linked individually, so Claude Code's runtime state (`projects/`, `history/`, `settings.local.json`,
+global skills, …) is left untouched. When you add a skill, also add its name to
+`CLAUDE_SKILLS` in the `Makefile`; `make test` reports any mismatch. The source directory is deliberately
+dot-less so Claude Code does not pick it up as project config while you are
+editing the dotfiles repo itself.
+
+After Claude writes or edits a shell script, the `PostToolUse` hook in `settings.json`
+runs `~/.claude/hooks/check-shell.sh`. It checks `.sh` and `.bash` files with `bash -n`
+and ShellCheck (warnings and above), and `.zsh` files with `zsh -n`. If a check fails, the
+output is passed back to Claude, which can then fix the file. Without `jq` the hook does
+nothing; a missing `shellcheck` or `zsh` skips only that check.
+
+The hook runs that script only if `~/.claude/hooks` is not a symlink and the script is the
+one in the repo that `~/.claude/settings.json` is linked from (by an absolute path, as
+`make deploy` does). Otherwise it runs nothing and
+reports a non-blocking error. Run `make deploy` after updating the repo to create the link.
+
+The `gen-image` / `review-image` skills resolve their API keys at run time from
+1Password references in `claude/ai.env` (no secrets in the repo):
+
+```bash
+op signin                       # once per session
+# you run (Claude shows the full command): ! op run --env-file="$HOME/.claude/ai.env" -- python3 -I ...
+```
+
+Run the command yourself, with `!` in front in the Claude Code prompt or without it in a
+regular terminal. With the sandbox enabled, `op` could not read its own config when Claude
+ran it, so it failed.
+
 ## 3 つの仕組みの分担
 
 | 仕組み | すること | 効かない範囲 |

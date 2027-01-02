@@ -512,11 +512,14 @@ flowchart TD
 ### Phase 6 文書
 
 - テストの時間を減らした（PR #95、`03b-test-runner.md` 3.9 節）。CI のジョブ全体の時間は、macOS が 18 分 25 秒から約 10 分に、Ubuntu が 8 分 37 秒から約 5 分になった。応急の対応として 30 分に延ばした制限（PR #93）は、時間が安定して縮んだことを確かめて、20 分に戻した。
-- README は導入と日常操作、`STRUCTURE.md` は構成、`docs/` は設計と手順に役割を分ける。
+- README は導入と日常操作の要点、`STRUCTURE.md` は構成、`docs/` は詳しい説明、設計、手順に役割を分ける。
 - 困ったときにだけ読む手順と、1 度きりの移行の手順を、README から移した。手順の中身は変えていない。
   - 「取得元の検証に失敗したとき」「fzf-tmux が無いとき」「zinit の固定」は `docs/troubleshooting.md` に、「`~/.claude` の移行」は `docs/migration-claude-dir.md` にある
   - スクリプトと Makefile の案内の文は、「文書の名前 の「見出し」」の形で、移した先を指す。指した文書と見出しが実際にあることを、`etc/test/doc_guide_test.sh` が検査する（対象は `etc/`、`Makefile`、`.zsh/`）
-  - README の言語の統一と、`STRUCTURE.md` の整理は、次の PR で行う
+- README を、要点だけの日本語の文書（100 行以内）にした。各コマンドの細かい約束、終了コード、例外は、本文を変えずに `docs/` に移した。
+  - 導入、更新、初期化、アップグレード、配置と取り外しは `docs/setup.md` に、テスト、診断、zsh の起動時間は `docs/checks.md` に、`claude/` の配置と hook は `docs/claude-settings.md` にある
+  - 移した説明のうち、英語の部分は、次の PR で日本語に訳す
+  - `STRUCTURE.md` の整理は、別の PR で行う
 - `AGENTS.md` を正とし、リポジトリ直下の `CLAUDE.md` からはそれを参照する。この形で追加した（X-2）。
 - 次の小さな課題は、扱うかどうかを決めた。
   - 【解消済み】`.zcompdump` の更新から約 24 時間（実際には、25 時間を過ぎてから）たつと、補完の関数の数が変わるまで、起動のたびに `compinit` の全体が走っていた。全体の確認のあとで、更新の時刻を新しくするようにした（`04-startup.md` 2.5 節）

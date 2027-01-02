@@ -1,6 +1,6 @@
 # このリポジトリで作業する AI への指示
 
-Claude Code と Codex が読む。人が読む説明は README.md、困ったときの手順は docs/troubleshooting.md、構成は STRUCTURE.md、設計と決定は docs/design/ にある。
+Claude Code と Codex が読む。人が読む説明の要点は README.md、導入と更新の詳しい説明は docs/setup.md、テストと診断の詳しい説明は docs/checks.md、困ったときの手順は docs/troubleshooting.md、構成は STRUCTURE.md、設計と決定は docs/design/ にある。
 作業の前に、docs/design/00-roadmap.md の該当する章を読むこと。
 
 ## 確認の方法
@@ -37,7 +37,7 @@ Claude Code と Codex が読む。人が読む説明は README.md、困ったと
 
 ## 書き方
 
-- 文書、コメント、コミットのメッセージ、報告は、日本語で書く。README.md と `claude/` の中には、英語の部分もある
+- 文書、コメント、コミットのメッセージ、報告は、日本語で書く。docs/setup.md、docs/checks.md、docs/claude-settings.md と `claude/` の中には、英語の部分もある
 - コミットのメッセージは「種類: 内容」の形にする（`fix: …`、`feat: …`、`test: …`、`docs: …`）
 
 ## レビューをする場合
