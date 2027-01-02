@@ -39,7 +39,8 @@ unset "${!GIT_@}" "${!XDG_@}"
 export HOME="$TEST_HOME/home"
 mkdir "$HOME"
 # run_entry のスタブを変える変数も、外から引き継がない。STORE は、スタブが中のファイルを消す
-unset INFO_RC BUILD_RC RUN_RC KILL RUN_OUT BUILD_OUT IMAGES LS_RC IN_USE STORE RUN_SLEEP RM_SLEEP
+unset INFO_RC BUILD_RC RUN_RC KILL RUN_OUT BUILD_OUT IMAGES LS_RC IN_USE STORE RUN_SLEEP RM_SLEEP \
+    CLOCK_OFFSET CLOCK_TOOK CLOCK_OUT CLOCK_RC
 # 環境に残ると、大きな出力を代入したあとに、ほかのコマンドを起動できなくなる
 unset OUT
 export GIT_CONFIG_GLOBAL="$HOME/gitconfig" GIT_CONFIG_SYSTEM=/dev/null GIT_CONFIG_NOSYSTEM=1
@@ -91,7 +92,11 @@ new_repo() {
 # その終了コード、IN_USE は使われていて消せないイメージの名前。
 # STORE があれば、イメージの一覧をそのディレクトリに持ち、build で足し、image rm で消す。
 # そのとき、build と image rm の順序を STORE.log に書く。RUN_SLEEP は podman run に、RM_SLEEP は
-# podman image rm にかける秒数
+# podman image rm にかける秒数。
+# 時計を読む podman run（最後の引数が +%s）は、本体の podman run と分けて、clock として記録する。
+# ホストの date もスタブにして、実行にかかる時間で結果が変わらないようにする。CLOCK_OFFSET は、
+# 呼び出しの前のホストの時刻から見た、コンテナの時刻のずれ（秒）、CLOCK_TOOK は、呼び出しの前と後の
+# ホストの時刻の差、CLOCK_RC と CLOCK_OUT は、時計を読む podman run の終了コードと、時刻の代わりの出力
 export PODMAN_LOG="" PID_FILE="" RUN_FILE=""
 HOLD=""  # 入口と podman run の番号を書くファイルの、名前の初めの部分
 BG=""    # 裏の実行の結果と、STORE を置くディレクトリ（IN-09）
@@ -115,8 +120,18 @@ run_entry() {
     mkdir "$stub"
     cat > "$stub/podman" <<'END'
 #!/bin/bash
-printf '%s\n' "== $1" "$@" >> "$PODMAN_LOG"
-case "$1" in
+name="$1"
+if [ "$1" = run ] && [ "${!#}" = +%s ]; then name=clock; fi
+printf '%s\n' "== $name" "$@" >> "$PODMAN_LOG"
+case "$name" in
+    clock)
+        # 開いていない 9 番を試したときのエラーは、外側で捨てる
+        if { : >&9; } 2> /dev/null; then echo '== clock has lock' >> "$PODMAN_LOG"; fi
+        : > "$PODMAN_LOG.clock" # date のスタブに、呼び出しのあとであることを伝える
+        echo "podman clock warning" >&2
+        if [ -n "${CLOCK_OUT+x}" ]; then printf '%s\n' "$CLOCK_OUT"; else echo "$((1800000000 + ${CLOCK_OFFSET:-0}))"; fi
+        exit "${CLOCK_RC:-0}"
+        ;;
     info) exit "${INFO_RC:-0}" ;;
     build)
         for dir in "$@"; do :; done
@@ -168,12 +183,17 @@ case "$1" in
         ;;
 esac
 END
-    chmod 0755 "$stub/podman"
+    cat > "$stub/date" <<'END'
+#!/bin/bash
+[ "$*" = "-u +%s" ] || { echo "unexpected: date $*" >&2; exit 99; }
+if [ -e "$PODMAN_LOG.clock" ]; then echo "$((1800000000 + ${CLOCK_TOOK:-0}))"; else echo 1800000000; fi
+END
+    chmod 0755 "$stub/podman" "$stub/date"
     RC=0
     OUT="$(PATH="$stub:$PATH" TMPDIR="$ENTRY_TMP" RUN_OUT="${RUN_OUT-$PASSED_LINE}" BUILD_OUT="${BUILD_OUT:-}" \
         INFO_RC="${INFO_RC:-}" BUILD_RC="${BUILD_RC:-}" RUN_RC="${RUN_RC:-}" KILL="${KILL:-}" \
         IMAGES="${IMAGES:-}" LS_RC="${LS_RC:-}" IN_USE="${IN_USE:-}" STORE="${STORE:-}" RUN_SLEEP="${RUN_SLEEP:-}" \
-        RM_SLEEP="${RM_SLEEP:-}" \
+        RM_SLEEP="${RM_SLEEP:-}" CLOCK_OFFSET="${CLOCK_OFFSET:-}" CLOCK_TOOK="${CLOCK_TOOK:-}" CLOCK_RC="${CLOCK_RC:-}" \
         bash -c 'echo "$$" > "$PID_FILE"; exec bash "$@"' _ "$REPO/etc/test/run_integration.sh" ${1+"$@"} 2>&1)" || RC=$?
 }
 # args_of NAME: podman NAME に渡された引数。called NAME: podman NAME が呼ばれた
@@ -391,7 +411,7 @@ $old"
     check "この名前の、今回でないタグだけを消す" [ "$(removed)" = "$want" ]
     check "名前とタグの形で一覧を取る" [ "$(args_of image | awk '$0 == "--format" { getline; print }')" = "{{.Repository}}:{{.Tag}}" ]
     check "消したことを伝える" contains "$OUT" "$old"
-    check "確かめが済んでから片付ける" [ "$(awk '/^== / { print $2 }' "$PODMAN_LOG" | uniq | tr '\n' ' ')" = "info build run image " ]
+    check "確かめが済んでから片付ける" [ "$(awk '/^== / { print $2 }' "$PODMAN_LOG" | uniq | tr '\n' ' ')" = "info build clock run image " ]
     check "強制しない" not grep -qE '^(--force.*|-[a-z]*f[a-z]*|--all|-a)$' <(args_of image)
     check "まとめて消すコマンドを使わない" not grep -qxE 'prune|system' "$PODMAN_LOG"
     check "podman の出力をそのまま出さない" not contains "$OUT" "podman rm output"
@@ -519,6 +539,7 @@ in10() {
     check "隣にも、ファイルを作らない" [ "$(ls -A "$NEW_DIR")" = outer ]
     RC=0
     OUT="$(INFO_RC=9 BUILD_RC=9 RUN_RC=9 KILL=1 RUN_OUT=x BUILD_OUT=x IMAGES=x LS_RC=9 IN_USE=x RUN_SLEEP=9 RM_SLEEP=9 \
+        CLOCK_OFFSET=999 CLOCK_TOOK=999 CLOCK_OUT=x CLOCK_RC=9 \
         bash "$DOTPATH/etc/test/run_integration_test.sh" in02 2>&1)" || RC=$?
     check "スタブを変えるほかの変数が渡されても、成功する" [ "$RC" -eq 0 ]
     # 環境にあった変数は、代入しても環境に残る。RS-05 の大きな出力が残ると、次のコマンドを起動できない
@@ -532,6 +553,100 @@ in10() {
     check "テストが作っていないディレクトリを STORE にしたら、止まる" [ "$RC" -eq 1 ]
     check "理由が出る" contains "$OUT" "STORE"
     check "止まったときも、目印が変わらない" [ "$(ls -A "$outer"):$(cat "$outer/test-marker")" = "test-marker:placeholder" ]
+}
+
+# stops_for_clock NAME DIRECTION SIZE...: 直前の実行が、時計のずれで正しく止まった。
+# SIZE は、表示されるずれの大きさ（秒と、読みやすい形）
+stops_for_clock() {
+    local name="$1" text log
+    shift
+    log="$(saved_log)"
+    check "${name}: 終了コード 1 で終わる" [ "$RC" -eq 1 ]
+    check "${name}: 統合テストを実行しない" not called run
+    for text in "時計がずれている" "$@" "podman machine stop" "podman machine start" \
+        "docs/troubleshooting.md の「統合テストが時計のずれで止まったとき」"; do
+        check "${name}: 画面に出る: $text" contains "$OUT" "$text"
+        [ "$text" = "時計がずれている" ] || check "${name}: ファイルに残る: $text" contains "$log" "$text"
+    done
+    check "${name}: 出力のファイルの場所を最後に出す" contains "$(printf '%s\n' "$OUT" | tail -n 1)" "/integration.log"
+    check "${name}: ビルドのための一時ディレクトリが残らない" no_context
+    check "${name}: Podman machine を操作しない" not called machine
+}
+# runs_after_clock NAME TEXT: 直前の実行が、時計の表示を 1 行だけ足して、統合テストを最後まで実行した
+runs_after_clock() {
+    check "$1: 成功する" [ "$RC" -eq 0 ]
+    check "$1: 統合テストを実行する" called run
+    check "$1: 時計のことを、1 行だけ出す" [ "$(printf '%s\n' "$OUT" | grep -cE '時計|podman clock|^[0-9]+$')" -eq 1 ]
+    check "$1: 内容: $2" contains "$OUT" "$2"
+}
+in11() {
+    e_header "IN-11: 時計がずれていなければ、いままでどおり実行する"
+    local arg bad="" image value
+    new_repo
+    image="localhost/dotfiles-integration:$(g rev-parse HEAD)"
+    run_entry
+    runs_after_clock "ずれが無い" "ずれ: 0 秒"
+    check "成功したと伝える" contains "$OUT" "統合テストは成功しました"
+    check "ビルドのあと、統合テストの前に、1 回だけ時計を読む" \
+        [ "$(awk '/^== / { print $2 }' "$PODMAN_LOG" | tr '\n' ' ')" = "info build clock run image " ]
+    for arg in --rm --pull=never --http-proxy=false; do
+        check "時計を読む podman run に、$arg を渡す" has_arg clock "$arg"
+    done
+    while IFS= read -r arg; do
+        if forbidden_arg "$arg"; then bad="$bad $arg"; fi
+    done < <(args_of clock | sed '/^localhost\//,$d')
+    check "時計を読む podman run に、禁止した引数が無い:$bad" [ -z "$bad" ]
+    check "作ったイメージで、date だけを実行する" \
+        [ "$(args_of clock | sed -n '/^localhost\//,$p' | tr '\n' ' ')" = "$image date -u +%s " ]
+    check "時計を読む podman に、排他を渡さない" not called 'clock has lock'
+    check "読んだ時刻と podman の警告が、ファイルに残る" \
+        contains "$(saved_log | tr '\n' ' ')" "podman clock warning コンテナの時計: 1800000000"
+
+    e_header "IN-11: 時計がずれていれば、統合テストを実行せずに止まる"
+    CLOCK_OFFSET=-12120 run_entry
+    stops_for_clock "3 時間 22 分遅れ" "12120 秒" "約 3 時間 22 分" "遅れています"
+    check "進んでいるとは言わない" not contains "$OUT" "進んでいます"
+    run_entry
+    check "止めたあと、次の実行が成功する" [ "$RC" -eq 0 ]
+    check "待たずに始まる（排他が解放されている）" not contains "$OUT" "待ちます"
+    CLOCK_OFFSET=600 run_entry
+    stops_for_clock "10 分進み" "600 秒" "約 10 分" "進んでいます"
+    check "遅れているとは言わない" not contains "$OUT" "遅れています"
+    CLOCK_OFFSET=-93600 run_entry
+    stops_for_clock "1 日を超える遅れ" "93600 秒" "約 1 日 2 時間）" "遅れています"
+
+    e_header "IN-11: 境目は、60 秒"
+    for value in -60 60; do
+        CLOCK_OFFSET="$value" run_entry
+        runs_after_clock "$value 秒" "ずれ: 60 秒"
+    done
+    CLOCK_OFFSET=-61 run_entry
+    stops_for_clock "-61 秒" "61 秒" "約 1 分" "遅れています"
+    CLOCK_OFFSET=61 run_entry
+    stops_for_clock "61 秒" "61 秒" "約 1 分" "進んでいます"
+
+    e_header "IN-11: 時計を読むのに時間がかかっても、ずれと取り違えない"
+    for value in 0 300; do
+        CLOCK_TOOK=300 CLOCK_OFFSET="$value" run_entry
+        runs_after_clock "300 秒かかり、時刻が $value 秒後" "ずれ: 0 秒"
+    done
+    CLOCK_TOOK=300 CLOCK_OFFSET=360 run_entry
+    runs_after_clock "300 秒かかり、終わりより 60 秒進み" "ずれ: 60 秒"
+    CLOCK_TOOK=300 CLOCK_OFFSET=361 run_entry
+    stops_for_clock "300 秒かかり、終わりより 61 秒進み" "61 秒" "進んでいます"
+    CLOCK_TOOK=300 CLOCK_OFFSET=-61 run_entry
+    stops_for_clock "300 秒かかり、始まりより 61 秒遅れ" "61 秒" "遅れています"
+
+    e_header "IN-11: 時計を読めなければ、警告して続ける"
+    CLOCK_RC=125 run_entry
+    runs_after_clock "podman の失敗" "警告: コンテナの時計を読めませんでした"
+    for value in "" "not a number" "-5" "08" "1800000000 x" "99999999999999999999" "1800000000
+1800000000"; do
+        CLOCK_OUT="$value" run_entry
+        runs_after_clock "数字でない出力「$(printf '%s' "$value" | tr '\n' ' ')」" "警告: コンテナの時計を読めませんでした"
+    done
+    CLOCK_RC=125 RUN_RC=7 run_entry
+    check "統合テストの終了コードを変えない" [ "$RC" -eq 7 ]
 }
 
 # --- 統合テストの本体（run.sh）の部品 ------------------------------------------------
@@ -1488,7 +1603,7 @@ main() {
     done
     # 引数があれば、その名前の検査だけを実行する。途中で止めたときの動き、プロセスが残らないこと、
     # 時間切れを確かめる in05、in09、rs04、pt01 は、run_integration_time_test.sh が単独で実行する
-    [ "$#" -gt 0 ] || set -- in01 in02 in03 in04 in06 in07 in08 in10 \
+    [ "$#" -gt 0 ] || set -- in01 in02 in03 in04 in06 in07 in08 in10 in11 \
         rs01 rs02 rs03 rs05 rs06 rs07 rs08 rs09 rs10 rs11 rs13 rs15 rs16 rs17 zs01 nv01
     for name in "$@"; do
         "$name"
