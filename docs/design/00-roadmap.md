@@ -523,6 +523,7 @@ flowchart TD
   - 移した説明のうち英語の部分は次の PR で日本語に訳した。`.zsh/README.md` も訳した
   - 訳した PR で、説明と実際の動きの違いを 4 件直した（`make upgrade` の片付け、skill の配置、CI で必須の道具、インストーラの取得の方法）
   - `STRUCTURE.md` はディレクトリごとの役割と「何かを足すときにどこを触るか」の文書にした。ファイルを 1 つずつ並べた一覧と、ほかの文書と重なる節は消した
+  - 前からある文書（`docs/troubleshooting.md`、`docs/migration-claude-dir.md`、`docs/claude-settings.md`、`AGENTS.md`）の読点を `AGENTS.md` の決まりに合わせた
 - `AGENTS.md` を正とし、リポジトリ直下の `CLAUDE.md` からはそれを参照する。この形で追加した（X-2）。
 - 次の小さな課題は、扱うかどうかを決めた。
   - 【解消済み】`.zcompdump` の更新から約 24 時間（実際には、25 時間を過ぎてから）たつと、補完の関数の数が変わるまで、起動のたびに `compinit` の全体が走っていた。全体の確認のあとで、更新の時刻を新しくするようにした（`04-startup.md` 2.5 節）
