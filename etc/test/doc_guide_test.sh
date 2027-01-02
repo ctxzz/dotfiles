@@ -26,10 +26,17 @@ export ERR
 # 次の書き方は、案内を拾えないか、文書が分からないので、失敗にする。
 #   - README のように、.md を省いた名前
 #   - 名前のあとで改行したもの
+#   - 見出しを囲む閉じかぎ括弧が、同じ行に無いもの
 #   - docs/ の直下の文書の見出しをかぎ括弧で囲み、文書の名前を前に付けていないもの（名前があとにあるものを含む）。
 #     README.md や docs/design/ などの見出しとは比べない。「概要」のようなありふれた語が多く、案内と区別できないため
 # SKILL.md のように、ディレクトリを省いた名前で、同じ名前の文書がいくつもあるものは、1 つの文書を指していないので、
 # 案内として扱わない。同じ名前の文書が 1 つなら、ディレクトリの書き忘れとして、失敗にする
+#
+# 限界：docs/ の直下の文書の見出しと同じ語をかぎ括弧で囲むと、案内でなくても失敗になる。
+# たとえば、その見出しと同じ語を画面に表示する、と書いたコメントである。案内の書き忘れと区別できないため、そのままにしている。
+# 失敗したときは、次のように直す。
+#   - 案内なら、見出しの前に文書の名前を付ける
+#   - 案内でなければ、かぎ括弧を使わないか、別の語に言い換える
 
 TMP="$(mktemp -d "${TMPDIR:-/tmp}/doc_guide_test.XXXXXX")"
 trap 'rm -rf "${TMP:?}"' EXIT
@@ -89,6 +96,9 @@ for my $file (grep { m{\A(?:etc/|\.zsh/|Makefile\z)} } @files) {
                 print "ok\t$at\t$doc\t$name\n";
             }
         }
+        while ($line =~ /[A-Za-z0-9_.\/-]+\.md\\?`? *の *「/g) {
+            print "ng\t$at\t見出しを囲む閉じかぎ括弧（」）がありません\n";
+        }
         if ($line =~ /README\\?`? *の *「/) {
             print "ng\t$at\t文書の名前を .md まで書いてください\n";
             next;
@@ -124,7 +134,7 @@ count() { awk -F '\t' -v kind="$1" '$1 == kind { n++ } END { print n + 0 }' "$TM
 errors() { awk -F '\t' '$1 == "ng" { print $2 ": " $3 }' "$TMP/out"; }
 
 repo_checks() {
-    local file total uses
+    local file total uses broken title="zinit の固定"
     e_header "案内の文が指す文書と見出しが、実際にある"
     if ! write_repo_files "$TMP"; then
         e_failure "ファイルの一覧を作れない"
@@ -155,6 +165,16 @@ repo_checks() {
     scan "$TMP/copy" "$TMP/copy.list"
     check "見出しの名前を変えると、それを指す案内だけが、すべて失敗する" is_equal \
         "$(errors | grep -c "$file に見出しがありません: zinit の固定\$") $(count ng)" "$uses $uses"
+
+    e_header "対照: 本物のスクリプトの写しで、案内の閉じかぎ括弧を消す"
+    cp "$DOTPATH/$file" "$TMP/copy/$file"
+    file=etc/doctor/checks/40_zsh.sh
+    broken="$(grep -n "の「${title}」を見てください" "$DOTPATH/$file" | cut -d : -f 1)"
+    check "閉じかぎ括弧を消す案内が、1 件ある" is_equal "$(printf '%s\n' "$broken" | grep -c .)" 1
+    sed "s/の「${title}」を見てください/の「${title}を見てください/" "$DOTPATH/$file" > "$TMP/copy/$file"
+    scan "$TMP/copy" "$TMP/copy.list"
+    check "閉じかぎ括弧を消すと、その案内だけが失敗する" is_equal "$(count ok) $(errors)" \
+        "$((total - 1)) $file:$broken: 見出しを囲む閉じかぎ括弧（」）がありません"
 }
 
 # expect_scan DESCRIPTION LINE WANT: etc/sample.sh の内容が LINE のときの結果（誤りの理由か、ok と見出し）を確かめる
@@ -168,6 +188,7 @@ expect_scan() {
 form_checks() {
     local doc=docs/a.md none=docs/b.md name="直し方" bare=README word
     local root="$bare.md" design=docs/design/b.md short=a.md many=GUIDE.md
+    local unclosed="見出しを囲む閉じかぎ括弧（」）がありません"
     e_header "案内の書き方ごとの結果"
     mkdir -p "$TMP/fixture/etc" "$TMP/fixture/docs/design" "$TMP/fixture/claude/x" "$TMP/fixture/claude/y"
     # shellcheck disable=SC2016
@@ -185,6 +206,12 @@ form_checks() {
     expect_scan "文書が無い" "# $none の「${name}」" "文書がありません: $none"
     expect_scan "文書の名前に .md が無い" "# $bare の「無い見出し」" "文書の名前を .md まで書いてください"
     expect_scan "文書の名前があとにある" "# see 「${name}」 in $doc" "見出しの前に、文書の名前がありません: ${name}（${doc}）"
+    expect_scan "閉じかぎ括弧が無い" "# $doc の「${name}を見てください" "$unclosed"
+    expect_scan "閉じかぎ括弧が無く、文書の名前がバッククォートの中にある" "# \`$doc\` の「${name}" "$unclosed"
+    expect_scan "かぎ括弧を含む見出しの、外側の閉じかぎ括弧が無い" "# $doc の「「警告」と出たとき" "$unclosed"
+    expect_scan "閉じかぎ括弧が無い案内のあとに、正しい案内がある" "# $doc の「${name}と、$doc の「題名」" \
+        "ok $doc 題名"$'\n'"$unclosed"
+    expect_scan "閉じかぎ括弧が次の行にある" "# $doc の「${name}"$'\n'"# 」を見てください" "$unclosed"
     expect_scan "文書の名前のあとで改行している" "# $doc の"$'\n'"# 「無い見出し」" "文書の名前と見出しを、1 行に書いてください"
     expect_scan "ディレクトリを省いた名前で、文書が 1 つ" "# $short の「${name}」" "文書がありません: $short"
     expect_scan "ディレクトリを省いた名前で、文書がいくつもある" "# $many の「手引」で始まる行" ""
