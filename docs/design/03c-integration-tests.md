@@ -1085,7 +1085,7 @@ zinit の指定を、`fzf-tmux` のための 1 つだけにした。
 | いまのディレクトリ | 設定を変えたあと | 手作業 |
 |---|---|---|
 | リポジトリの写し | `fzf-tmux` が使え、fzf は mise か Homebrew のものになる | 要らない |
-| バイナリだけ | `fzf-tmux` が無く、fzf は zinit のものが優先されたまま。`zinit update` もリリースを取得しようとするので、直らない | 要る（README の「fzf-tmux が無いとき」） |
+| バイナリだけ | `fzf-tmux` が無く、fzf は zinit のものが優先されたまま。`zinit update` もリリースを取得しようとするので、直らない | 要る（`docs/troubleshooting.md` の「fzf-tmux が無いとき」） |
 
 設定の読み込みの中では、ディレクトリを消さない。`make doctor` の ZSH-08 が警告し、対処を示す。
 

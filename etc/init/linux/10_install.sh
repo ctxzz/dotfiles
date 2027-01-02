@@ -199,7 +199,7 @@ add_gh_apt_repo() {
     # いまの鍵を含み、ほかの主鍵も許可した一覧にあること。一覧と出どころは etc/lib/verify_source.sh にある
     if ! verify_key_set "$gh_key" "$gh_tmp" "$GH_APT_KEY_CURRENT" "$GH_APT_KEY_OLD"; then
         e_failure "GitHub CLI の署名鍵を確認できないため、配置しません: $VERIFY_MESSAGE"
-        e_warning "対処: README.md の「取得元の検証に失敗したとき」"
+        e_warning "対処: docs/troubleshooting.md の「取得元の検証に失敗したとき」"
         return 1
     fi
     # 一時ファイルは所有者しか読めないため、apt が読める権限を付けて置く

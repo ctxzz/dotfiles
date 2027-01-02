@@ -199,7 +199,7 @@ deploy:
 	echo ''; \
 	( if claude_unsafe; then \
 		echo '         Claude Code の設定と skill のリンクは更新しません。' >&2; \
-		echo '         README の「~/.claude の移行」を参照してください。' >&2; \
+		echo '         docs/migration-claude-dir.md の「~/.claude の移行」を参照してください。' >&2; \
 	else \
 		mkdir -p "$(HOME)/.claude/skills" || exit 1; \
 		failed=0; \

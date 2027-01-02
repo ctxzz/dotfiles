@@ -11,7 +11,7 @@ dotfiles_claude_home() {
         absent) doc_skip "~/.claude" "Claude Code が未使用" ;;
         inside)
             doc_warn "~/.claude がリポジトリ内を指しています" "$phys" \
-                "Claude Code の状態がリポジトリの中にあります。README の「~/.claude の移行」を参照してください"
+                "Claude Code の状態がリポジトリの中にあります。docs/migration-claude-dir.md の「~/.claude の移行」を参照してください"
             ;;
         outside)
             doc_pass "~/.claude" "リポジトリ外へのリンク"

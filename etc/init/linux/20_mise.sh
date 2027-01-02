@@ -71,7 +71,7 @@ install_mise() {
             no_gpg) e_warning "gnupg（dnf では gnupg2）を導入してから、make init を再実行してください" ;;
             key_expired|key_revoked|key_mismatch|wrong_signer)
                 e_warning "鍵が更新された可能性があります。確認と更新の手順: $MISE_KEY_DOC" ;;
-            *) e_warning "対処: README.md の「取得元の検証に失敗したとき」" ;;
+            *) e_warning "対処: docs/troubleshooting.md の「取得元の検証に失敗したとき」" ;;
         esac
         return 1
     fi

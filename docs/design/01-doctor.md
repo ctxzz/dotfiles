@@ -503,7 +503,7 @@ macOS で不足が 3 件以上ある場合は、最後の WARN の対処方法�
 | DOT-02 | `make list-links` が成功する | FAIL。以降の DOT-03 は SKIP | 「make が必要です」 |
 | DOT-03 | `list-links` の各行について `link_state SRC DST` を判定する（下表） | 下表 | 下表 |
 | DOT-04 | `~/.claude/skills` がリンクではなく実ディレクトリである | WARN | 「`~/.claude/skills` は実ディレクトリである必要があります（`make deploy` は個別の skill だけをリンクします）」 |
-| DOT-07 | `claude_home_state "$HOME/.claude" "$DOTPATH"`（下記） | `inside` と `broken`：WARN。`absent`：SKIP | `inside`：「Claude Code の状態がリポジトリの中にあります。README の「~/.claude の移行」を参照してください」。`broken`：「~/.claude のリンク先を確認してください」 |
+| DOT-07 | `claude_home_state "$HOME/.claude" "$DOTPATH"`（下記） | `inside` と `broken`：WARN。`absent`：SKIP | `inside`：「Claude Code の状態がリポジトリの中にあります。docs/migration-claude-dir.md の「~/.claude の移行」を参照してください」。`broken`：「~/.claude のリンク先を確認してください」 |
 | DOT-08 | `claude_hooks_state "$HOME/.claude/hooks"`（下記） | `link` と `other`：WARN | 「この状態では hook のスクリプトが配置されず、Claude Code の hook は何も実行しません。実ディレクトリに変えてから `make deploy` を実行してください」 |
 | DOT-05 | `git -C $DOTPATH submodule status` の各行が空白で始まる（初期化済みで、記録されたコミットと一致） | 先頭が `-`：WARN、先頭が `+`：WARN | `-`：`git -C <DOTPATH> submodule update --init`。`+`：「記録されたコミットと異なります。`git -C <DOTPATH> submodule update` で戻せます」 |
 | DOT-06 | リポジトリのブランチ、短縮ハッシュ、未コミットの変更の有無 | V | なし |
@@ -582,8 +582,8 @@ zsh が存在しない場合は、1 件の SKIP だけを発行する（不足�
 | ZSH-05 | fzf が存在する場合、バージョンが 0.48 以上である（`.zshrc` が `fzf --zsh` を使うため） | WARN | 「fzf を 0.48 以上に更新してください」 |
 | ZSH-06 | `~/.zshrc.local` の有無。あれば PASS、なければ SKIP（理由「任意」） | なし | なし |
 | ZSH-07 | 環境変数 `FPATH` に、存在しない `…/Cellar/zsh/…` のディレクトリが含まれない。`FPATH` が無ければ何も出さない。DETAIL は存在しないもの | WARN | 「zsh の更新前の環境を引き継いでいる可能性があります。ターミナルを開き直してください（tmux を使っている場合は、サーバーの環境も確認してください）。解消しない場合は、~/.zprofile などの FPATH の設定を確認してください」 |
-| ZSH-08 | `.zsh/10_functions.zsh` の関数が使う `fzf-tmux` がある。zinit の `junegunn/fzf` のディレクトリがあれば、その `bin/fzf-tmux` が実行可能な通常のファイルであることを調べる。ディレクトリが無ければ、`PATH` に `fzf-tmux` があれば PASS、無ければ SKIP（理由「zinit のプラグインが未導入のため」）。DETAIL はディレクトリ | WARN | 「README の「fzf-tmux が無いとき」の手順でこのディレクトリを退避して、対話シェルを開き直してください」 |
-| ZSH-09 | 固定の記録（`.zsh/zinit.lock`）を読める。形式の違う行と重なる行が無く、本体と `60_zinit.zsh` のすべてのプラグインに行がある。導入済みの本体とプラグインの HEAD が、記録と同じである。すべて満たせば 1 件の PASS。zinit が未導入なら、HEAD の確認は SKIP（理由「zinit が未導入のため」） | 記録の誤り：FAIL。HEAD が違うか、git のリポジトリではない：WARN | 記録の誤り：直し方。HEAD が違う：「make init を実行してください。切り替わらなければ、README の「zinit の固定」を見てください」 |
+| ZSH-08 | `.zsh/10_functions.zsh` の関数が使う `fzf-tmux` がある。zinit の `junegunn/fzf` のディレクトリがあれば、その `bin/fzf-tmux` が実行可能な通常のファイルであることを調べる。ディレクトリが無ければ、`PATH` に `fzf-tmux` があれば PASS、無ければ SKIP（理由「zinit のプラグインが未導入のため」）。DETAIL はディレクトリ | WARN | 「docs/troubleshooting.md の「fzf-tmux が無いとき」の手順でこのディレクトリを退避して、対話シェルを開き直してください」 |
+| ZSH-09 | 固定の記録（`.zsh/zinit.lock`）を読める。形式の違う行と重なる行が無く、本体と `60_zinit.zsh` のすべてのプラグインに行がある。導入済みの本体とプラグインの HEAD が、記録と同じである。すべて満たせば 1 件の PASS。zinit が未導入なら、HEAD の確認は SKIP（理由「zinit が未導入のため」） | 記録の誤り：FAIL。HEAD が違うか、git のリポジトリではない：WARN | 記録の誤り：直し方。HEAD が違う：「make init を実行してください。切り替わらなければ、docs/troubleshooting.md の「zinit の固定」を見てください」 |
 
 - ZSH-03 が WARN の場合、ZSH-04 は SKIP とする。
 - ZSH-09 は読み取るだけで、`git fetch` を実行しない。設計は `05b-sources.md` 9 章にある。
@@ -705,7 +705,7 @@ OSX-05 と OSX-06 で内容の不一致を WARN にする点は、`00-roadmap.md
 | LNX-01 | `apt-get` `dnf` `pacman` のいずれかが存在する。DETAIL に検出したものを表示 | WARN | 「`make init` は apt、dnf、pacman のいずれかを必要とします」 |
 | LNX-02 | WSL である（`/proc/version` に `microsoft` を含む） | V | なし |
 | LNX-03 | `~/.local/bin` が存在する場合、`PATH` に含まれる | WARN | 「新しいシェルを開くか、`.zshenv` のリンクを確認してください」 |
-| LNX-04 | `/usr/share/keyrings/githubcli-archive-keyring.gpg` が存在する場合、いまの署名鍵の指紋を含む。gpg は鍵束の置き場所に書き込むため使わず、`grep` で指紋の 20 バイトを探す。ファイルがバイナリの形式であることを前提にした目安なので、見つからなくても、鍵が古いとは断定しない（`05b-sources.md` 5.1 節） | WARN | README の「GitHub CLI の apt の署名鍵を置き直す」 |
+| LNX-04 | `/usr/share/keyrings/githubcli-archive-keyring.gpg` が存在する場合、いまの署名鍵の指紋を含む。gpg は鍵束の置き場所に書き込むため使わず、`grep` で指紋の 20 バイトを探す。ファイルがバイナリの形式であることを前提にした目安なので、見つからなくても、鍵が古いとは断定しない（`05b-sources.md` 5.1 節） | WARN | `docs/troubleshooting.md` の「GitHub CLI の apt の署名鍵を置き直す」 |
 
 **Windows（Git Bash）**
 
@@ -827,7 +827,7 @@ Intel Mac と Apple Silicon の違いは OSX-02 だけで扱う。
 | T-40 | 使い捨てのリポジトリで T-04、T-15、T-34 を実行し、リンクの削除だけを失敗させる（`rm` が失敗する、`rm` は成功を返すがリンクが残る） | 失敗として記録し、リンク先であるリポジトリのファイルに書き込まない |
 | T-41 | 使い捨てのリポジトリで T-06 を実行し、`git status` を実行前か実行後に失敗させる | 失敗として記録し、「変化しない」という成功を表示しない |
 | T-42 | zinit の `junegunn/fzf` のディレクトリが無い、`PATH` に別の `fzf-tmux` がある、リポジトリの写しがある、`bin/fzf-tmux` に実行権限が無い、`bin/fzf-tmux` がディレクトリである、バイナリだけがある、バイナリだけがあり `PATH` に別の `fzf-tmux` がある（ZSH-08） | 順に SKIP、PASS、PASS、WARN、WARN、WARN、WARN。WARN は場所と対処を示し、終了コードは 0。ディレクトリを消さない |
-| T-43 | GitHub CLI の apt の署名鍵のファイルが無い、以前の鍵だけ、いまの鍵もある（LNX-04） | 診断の関数に鍵のファイルを渡して確かめる。順に、表示なし、WARN と README の手順の案内、PASS。鍵のファイルと `~/.gnupg` に書かない。本体は、環境変数で鍵のファイルの場所を変えられない |
+| T-43 | GitHub CLI の apt の署名鍵のファイルが無い、以前の鍵だけ、いまの鍵もある（LNX-04） | 診断の関数に鍵のファイルを渡して確かめる。順に、表示なし、WARN と `docs/troubleshooting.md` の手順の案内、PASS。鍵のファイルと `~/.gnupg` に書かない。本体は、環境変数で鍵のファイルの場所を変えられない |
 | T-44 | zinit が未導入、すべて記録と同じ、本体とプラグインの HEAD が違う、git のリポジトリではない、記録に行が無いか 40 桁でない、記録のファイルが無い（ZSH-09） | 順に、SKIP、PASS（呼び出しは許可リストの範囲）、WARN（名前を示す）、WARN、FAIL、FAIL。WARN だけなら終了コード 0 |
 
 T-09、T-10、T-23、T-27、T-28、T-37 以外のテストは、実行環境の OS で結果が変わらないよう、スタブの `uname` で OS を Linux に固定する。

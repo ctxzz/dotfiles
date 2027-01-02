@@ -256,7 +256,7 @@ uninstall_guard() {
             {
                 echo "error: ~/.claude がリポジトリ内（${repo}）を指しています。"
                 echo "       削除すると Claude Code の状態が失われます。"
-                echo "       README の「~/.claude の移行」を参照してください。"
+                echo "       docs/migration-claude-dir.md の「~/.claude の移行」を参照してください。"
             } >&2
             return 1
             ;;

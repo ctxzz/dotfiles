@@ -931,7 +931,7 @@ refuse_case() {
         check "${kind}（${name}）: 終了コードが 0 で、外もプラグインも変わらない" \
             is_equal "$RC $(state_of "$out"; state_of "$dir")" "0 $before"
         check "${kind}（${name}）: 理由と、対処の場所を示す" \
-            has_out "$p: 自分で管理している可能性があるため（${reason}）、切り替えません。README の「zinit の固定」を見てください"
+            has_out "$p: 自分で管理している可能性があるため（${reason}）、切り替えません。docs/troubleshooting.md の「zinit の固定」を見てください"
         check "${kind}（${name}）: 補完のリンクが残る" is_equal "$(ls "$links")" _none
         check "${kind}（${name}）: そのプラグインに git を実行しない" is_equal "$(grep -cF "${dir##*/}" "$TMP/git.log")" 0
     done

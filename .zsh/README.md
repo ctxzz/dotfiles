@@ -33,7 +33,7 @@ This directory contains the Zsh configuration files for the dotfiles setup.
 
 zinit and the plugins are pinned to the commits in `zinit.lock` (one `<owner>/<repo> <commit>` per line).
 When adding a plugin, add a line there, and pass the commit with `ver` in the single `zinit ice` line right before `zinit light`.
-To move the pins, run `make zinit-lock`; see 「zinit の固定」 in the top-level `README.md`.
+To move the pins, run `make zinit-lock`; see `docs/troubleshooting.md` の「zinit の固定」.
 
 ### Key Bindings
 - `^P`/`^N`: History navigation
@@ -98,4 +98,4 @@ If you encounter any issues:
 2. Verify plugin dependencies
 3. Ensure all required tools are installed
 4. Check for conflicting key bindings
-5. If `fzf-tmux` is not found, see 「fzf-tmux が無いとき」 in the top-level `README.md` 
+5. If `fzf-tmux` is not found, see `docs/troubleshooting.md` の「fzf-tmux が無いとき」 

@@ -26,6 +26,8 @@
 ├── bin/               # 個人用スクリプト
 ├── docs/              # 文書
 │   ├── claude-settings.md # Claude Code の権限規則、sandbox、hook の説明
+│   ├── troubleshooting.md # 困ったときの手順（取得元の検証、fzf-tmux、zinit の固定）
+│   ├── migration-claude-dir.md # ~/.claude がリポジトリの中へのリンクになっている機械の、1 度きりの移行の手順
 │   └── design/       # 設計書
 ├── etc/               # 初期化・テストスクリプト
 ├── AGENTS.md          # このリポジトリで作業する AI への指示（$HOME には配置しない）
@@ -79,11 +81,12 @@ etc/test/
 ├── test_lib.sh             # スキップの記録（test_skip、test_require）
 ├── parallel_lib.sh         # テストを並行に実行する共通関数（test.sh と deploy_test.sh が使う）
 ├── bash32_test.sh          # 変数の直後に全角の文字を置いていないことの検査（bash、sh、zsh のファイルと、文書のコードブロック）
+├── doc_guide_test.sh       # 案内の文（「文書の名前 の「見出し」」）が指す文書と見出しが、実際にあることの検査（etc/、Makefile、.zsh/）
 ├── env_locale_test.sh      # ロケールの指定を、env を使わずにコマンドの前に付けていないことの検査（bash のファイルと Makefile）
 ├── env_locale.awk          # 上記が使う、bash のコードの読み取り
 ├── claude_hook_test.sh     # Claude Code の hook（claude/hooks/、settings.json の hooks）のテスト
 ├── claude_settings_test.sh # claude/settings.json の権限規則と sandbox の静的な検査
-├── claude_migration_test.sh # README の ~/.claude 移行スクリプトのテスト（一時 HOME と fixture を使用）
+├── claude_migration_test.sh # docs/migration-claude-dir.md の移行スクリプトのテスト（一時 HOME と fixture を使用）
 ├── container_context.sh    # コンテナのイメージに写すファイルを、コミット済みの内容から用意して照合する（source して使う）
 ├── container_context_test.sh # 上記と run_container.sh のテスト（使い捨てのリポジトリと podman のスタブを使用）
 ├── run_container.sh        # Podman のコンテナで make test を実行（make test-container）
@@ -245,7 +248,7 @@ ln -sfn $(pwd)/nvim ~/.config/nvim
 `make clean` でこれらのリンク（と他の dotfile のリンク）が除去される。リポジトリ本体の削除は `make uninstall`。
 
 `~/.claude` がリポジトリ内を指すリンクか、壊れたリンクの場合、`make deploy` と `make clean` は
-警告を表示してこれらのリンクに触れない。実ディレクトリに戻す手順は README の「`~/.claude` の移行」、
+警告を表示してこれらのリンクに触れない。実ディレクトリに戻す手順は `docs/migration-claude-dir.md` の「`~/.claude` の移行」、
 設計は [docs/design/03a-deploy-targets.md](docs/design/03a-deploy-targets.md) を参照。
 
 権限規則、sandbox、hook の分担と、確認が出る操作は

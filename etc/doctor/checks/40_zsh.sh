@@ -82,11 +82,11 @@ zsh_zinit_lock() {
     done < <(printf '%s\n' "$rows")
     if [ -n "$differ" ]; then
         doc_warn "zinit の固定と違う版が入っています" "${differ#、}" \
-            "make init を実行してください。切り替わらなければ、README の「zinit の固定」を見てください"
+            "make init を実行してください。切り替わらなければ、docs/troubleshooting.md の「zinit の固定」を見てください"
     fi
     if [ -n "$broken" ]; then
         doc_warn "zinit が取得したものの版を確かめられません" "${broken#、}" \
-            "git のリポジトリではありません。README の「zinit の固定」の手順で退避してください"
+            "git のリポジトリではありません。docs/troubleshooting.md の「zinit の固定」の手順で退避してください"
     fi
     if [ -z "$errors$missing$differ$broken" ]; then
         doc_pass "zinit の固定" "$total 件が記録と同じ"
@@ -102,7 +102,7 @@ zsh_fzf_tmux() {
     # -x はディレクトリでも真になるので、通常のファイルであることも調べる
     if [ -d "$dir" ] && { [ ! -f "$dir/bin/fzf-tmux" ] || [ ! -x "$dir/bin/fzf-tmux" ]; }; then
         doc_warn "zinit の fzf のプラグインに fzf-tmux がありません" "$(doc_tilde "$dir")" \
-            "README の「fzf-tmux が無いとき」の手順でこのディレクトリを退避して、対話シェルを開き直してください"
+            "docs/troubleshooting.md の「fzf-tmux が無いとき」の手順でこのディレクトリを退避して、対話シェルを開き直してください"
     elif [ -d "$dir" ] || has fzf-tmux; then
         doc_pass "fzf-tmux"
     else
