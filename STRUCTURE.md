@@ -19,7 +19,7 @@
 │   ├── mise/         # mise の設定と説明
 │   ├── raycast/      # Raycast の設定（macOS）
 │   └── sketchybar/   # SketchyBar の設定（macOS）
-├── .dockerignore      # コンテナのイメージに入れないものの一覧
+├── .dockerignore      # 直下で直接ビルドするときにイメージから除くもの（make test-container と make test-integration では効かない）
 ├── .gitconfig         # Git の設定
 ├── .github/           # GitHub Actions のワークフローと Dependabot の設定
 ├── .gitignore         # Git の除外の設定
@@ -172,7 +172,9 @@ hook の動きと画像の skill の使い方は [docs/claude-settings.md](docs/
 
 1. `etc/doctor/checks/` に `NN_<name>.sh` を置き、その中で `check_<name>` を定義する。`NN` は 2 桁の番号である。
 2. `etc/doctor/doctor.sh` の `DOC_SECTIONS` に `"<name>:<見出し>"` を足す。足さなければ実行されない。
-3. `etc/test/doctor_test.sh` の T-12 が期待する `--list` の出力にも `<name>` を足す。
+3. `etc/test/doctor_test.sh` には、区分の一覧と数を前提にした検査がある。
+   区分を足したあとに実行し、失敗した検査を新しい一覧と数に合わせる。
+   テストが作る仮の診断ファイルの番号も 2 桁に収める。3 桁のファイルは読み込まれない。
 4. 外部コマンドを使うときは [docs/design/01-doctor.md](docs/design/01-doctor.md) の 11 章に合わせる。
 
 ## 関連する文書
