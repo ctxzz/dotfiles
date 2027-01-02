@@ -17,37 +17,31 @@
 
 ## claude/ の配置と hook
 
-`make deploy` also symlinks `claude/` into `~/.claude` directly from the Makefile,
-using the same `ln -sfnv` convention as the rest. Config files (`CLAUDE.md`,
-`settings.json`, `ai.env`), each skill under `skills/` and each script under `hooks/`
-are linked individually, so Claude Code's runtime state (`projects/`, `history/`, `settings.local.json`,
-global skills, …) is left untouched. When you add a skill, also add its name to
-`CLAUDE_SKILLS` in the `Makefile`; `make test` reports any mismatch. The source directory is deliberately
-dot-less so Claude Code does not pick it up as project config while you are
-editing the dotfiles repo itself.
+`make deploy` は `claude/` のシンボリックリンクも `~/.claude` に作る。Makefile から直接、ほかと同じ `ln -sfnv` の決まりで行う。
+設定ファイル（`CLAUDE.md`、`settings.json`、`ai.env`）は 1 つずつリンクする。`skills/` の下の skill と `hooks/` の下のスクリプトも 1 つずつリンクする。
+そのため、Claude Code の実行時の状態（グローバルの skill や `projects/`、`history/`、`settings.local.json` など）には触れない。
+skill を足すときは `Makefile` の `CLAUDE_SKILLS` にもその名前を足す。食い違いがあれば `make test` が知らせる。
+元のディレクトリの名前にはわざとドットを付けていない。dotfiles のリポジトリ自体を編集している間に Claude Code がプロジェクトの設定として読み込まないようにするためである。
 
-After Claude writes or edits a shell script, the `PostToolUse` hook in `settings.json`
-runs `~/.claude/hooks/check-shell.sh`. It checks `.sh` and `.bash` files with `bash -n`
-and ShellCheck (warnings and above), and `.zsh` files with `zsh -n`. If a check fails, the
-output is passed back to Claude, which can then fix the file. Without `jq` the hook does
-nothing; a missing `shellcheck` or `zsh` skips only that check.
+Claude がシェルスクリプトを書くか編集すると `settings.json` の `PostToolUse` の hook が `~/.claude/hooks/check-shell.sh` を実行する。
+`.sh` と `.bash` のファイルは `bash -n` と ShellCheck（警告以上）で検査し、`.zsh` のファイルは `zsh -n` で検査する。
+検査に失敗すると出力が Claude に戻るので Claude はファイルを直せる。
+`jq` が無ければ hook は何もしない。`shellcheck` か `zsh` が無い場合はその検査だけをスキップする。
 
-The hook runs that script only if `~/.claude/hooks` is not a symlink and the script is the
-one in the repo that `~/.claude/settings.json` is linked from (by an absolute path, as
-`make deploy` does). Otherwise it runs nothing and
-reports a non-blocking error. Run `make deploy` after updating the repo to create the link.
+hook がこのスクリプトを実行するのは次の両方を満たす場合だけである。
+`~/.claude/hooks` がリンクでないこと。スクリプトが `~/.claude/settings.json` のリンク元のリポジトリにあるものであること（`make deploy` が作るような絶対パスのリンクに限る）。
+そうでなければ何も実行せず、処理を止めないエラーを知らせる。
+リポジトリを更新したあとは `make deploy` を実行してリンクを作る。
 
-The `gen-image` / `review-image` skills resolve their API keys at run time from
-1Password references in `claude/ai.env` (no secrets in the repo):
+`gen-image` / `review-image` の skill は実行時に `claude/ai.env` の 1Password の参照から API キーを得る（リポジトリに秘密の値は無い）。
 
 ```bash
-op signin                       # once per session
-# you run (Claude shows the full command): ! op run --env-file="$HOME/.claude/ai.env" -- python3 -I ...
+op signin                       # セッションごとに 1 回
+# 利用者が実行する（Claude が完全なコマンドを表示する）: ! op run --env-file="$HOME/.claude/ai.env" -- python3 -I ...
 ```
 
-Run the command yourself, with `!` in front in the Claude Code prompt or without it in a
-regular terminal. With the sandbox enabled, `op` could not read its own config when Claude
-ran it, so it failed.
+このコマンドは自分で実行する。Claude Code の入力欄では先頭に `!` を付け、通常のターミナルでは付けない。
+sandbox を有効にした状態で Claude が実行したときは `op` が自分の設定を読めずに失敗した。
 
 ## 3 つの仕組みの分担
 

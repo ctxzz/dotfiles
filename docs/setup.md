@@ -1,17 +1,17 @@
 # 導入と更新
 
 導入と更新、初期化とアップグレード、配置と取り外しのコマンドについて細かい約束と例外をまとめる。要点は [README.md](../README.md) にある。
-本文は英語である。次の PR で日本語に訳す。
 
 ## すぐに導入する
 
-To quickly install:
+すぐに導入するには次を実行する。
 ```console
 curl -sL dot.omata.me | bash
 ```
 
-The installer is a bash script ([`etc/install`](../etc/install)); piping it to `sh`
-(dash on Debian/Ubuntu) does not work. To review it before running:
+インストーラは bash のスクリプトである（[`etc/install`](../etc/install)）。
+`sh`（Debian と Ubuntu では dash）にパイプで渡しても動かない。
+実行の前に中身を確かめるには次のようにする。
 
 ```console
 curl -sL dot.omata.me -o /tmp/dotfiles-install
@@ -19,125 +19,122 @@ less /tmp/dotfiles-install
 bash /tmp/dotfiles-install
 ```
 
-It clones this repo to `~/.dotfiles` and runs `make deploy`. Append `-s init`
-(`curl -sL dot.omata.me | bash -s init`) to also run `make init`.
+インストーラはこのリポジトリを `~/.dotfiles` にクローンして `make deploy` を実行する。
+`-s init` を付けると `make init` も実行する（`curl -sL dot.omata.me | bash -s init`）。
 
 ## 手動で導入する
 
 ```bash
-# Clone the repository
+# リポジトリをクローンする
 git clone https://github.com/ctxzz/dotfiles.git ~/.dotfiles
 cd ~/.dotfiles
 
-# Deploy dotfiles (create symlinks)
+# dotfiles を配置する（シンボリックリンクを作る）
 make deploy
 
-# Run initialization scripts
+# 初期化のスクリプトを実行する
 make init
 
-# Or do everything at once
+# または、すべてを一度に行う
 make install
 ```
 
-`make install` runs `update` → `deploy` → `init`, one at a time and in this order.
-`init` only installs what is missing; see [Initialization](#初期化make-init).
+`make install` は `update` → `deploy` → `init` をこの順に 1 つずつ実行する。
+`init` は足りないものだけを導入する。[初期化](#初期化make-init)を参照。
 
 ## 更新（make update）
 
-`make update` brings this repo up to date:
+`make update` はこのリポジトリを最新にする。
 
-- It pulls only the upstream of the current branch, and only as a fast-forward
-  (`git pull --ff-only`). It never pulls `master` into another branch.
-- It checks out submodules at the commits this repo records. It does not move them
-  to their latest versions; Dependabot proposes those updates.
-- It fails if the current branch has no upstream, or if the branch and its upstream
-  have diverged. `HEAD` and the working tree are left unchanged. If only your branch
-  is ahead, it pulls nothing and succeeds.
-- If the submodule step fails, the pull that already succeeded is not undone. Fix the
-  cause and run `make update` again.
+- 取り込むのは現在のブランチの追跡先だけである。早送りでだけ取り込む（`git pull --ff-only`）。
+  `master` を別のブランチに取り込むことはない。
+- submodule はこのリポジトリが記録しているコミットに合わせる。
+  submodule を最新の版には進めない。その更新は Dependabot が提案する。
+- 現在のブランチに追跡先が無いか、ブランチと追跡先が分かれている場合は失敗する。
+  `HEAD` と作業ツリーは変わらない。
+  手元のブランチだけが進んでいる場合は何も取り込まずに成功する。
+- submodule の段階で失敗しても、すでに成功した取り込みは元に戻さない。
+  原因を取り除いてから `make update` をもう一度実行する。
 
-`make install` stops if `make update` fails.
+`make update` が失敗すると `make install` は止まる。
 
 ## 初期化（make init）
 
-| Command | What it does |
+| コマンド | すること |
 |---|---|
-| `make init` | Installs what is missing and places config files. Safe to run again at any time. |
-| `make upgrade` | Upgrades installed Homebrew packages and mise tools; see [Upgrade](#アップグレードmake-upgrade). |
-| `make macos-defaults` | Writes macOS system settings, then restarts Finder, Dock and the menu bar (macOS only). |
-| `make login-shell` | Changes the login shell to zsh with `chsh`; uses `sudo` only to add zsh to `/etc/shells`. |
-| `make zinit-lock` | Moves the pinned commits of zinit and its plugins (`.zsh/zinit.lock`) to upstream HEAD, without committing; see [zinit の固定](troubleshooting.md#zinit-の固定). |
+| `make init` | 足りないものを導入し、設定ファイルを置く。いつ再実行しても安全である。 |
+| `make upgrade` | 導入済みの Homebrew のパッケージと mise のツールを更新する。[アップグレード](#アップグレードmake-upgrade)を参照。 |
+| `make macos-defaults` | macOS のシステム設定を書き込んでから Finder、Dock、メニューバーを再起動する（macOS だけ）。 |
+| `make login-shell` | `chsh` でログインシェルを zsh に変える。`sudo` を使うのは `/etc/shells` に zsh を足すためだけである。 |
+| `make zinit-lock` | zinit とプラグインを固定するコミット（`.zsh/zinit.lock`）を取得元の先頭に上げる。コミットはしない。[zinit の固定](troubleshooting.md#zinit-の固定)を参照。 |
 
-On macOS and Linux, whatever the state of the machine, the scripts run by `make init`:
+macOS と Linux で `make init` が実行するスクリプトは、機械がどのような状態でも次のことを守る。
 
-- do not ask for input, and do not update packages or tools that are already installed;
-- do not quit apps, and do not change the login shell or macOS system settings;
-- do not create or change files in this repo;
-- do not overwrite existing config files, even if their contents differ.
+- 入力を求めない。導入済みのパッケージとツールを更新しない。
+- アプリを終了しない。ログインシェルと macOS のシステム設定を変えない。
+- このリポジトリの中にファイルを作らず、中のファイルを変えない。
+- 既存の設定ファイルを上書きしない。内容が違っていても同じである。
 
-If nothing is missing, `make init` also does not ask for administrator rights, does not
-download anything, and does not reload AeroSpace or SketchyBar. If a script other than
-`10_brew.sh` (macOS) or `10_install.sh` (Linux) fails, the rest still run; the failed ones are listed at the end and the
-exit status is non-zero.
+足りないものが無ければ `make init` は管理者権限も求めず何もダウンロードしない。その場合は AeroSpace と SketchyBar の再読み込みもしない。
+`10_brew.sh`（macOS）と `10_install.sh`（Linux）以外のスクリプトが失敗しても残りは実行する。
+失敗したスクリプトは最後に一覧で示し、終了コードは 0 以外になる。
 
-`make init FORCE=1` overwrites AeroSpace and SketchyBar files that differ from the repo,
-after copying each one to `<file>.bak.<timestamp>`. Symlinks are never followed or
-replaced, even with `FORCE=1`.
+`make init FORCE=1` はリポジトリと違う AeroSpace と SketchyBar のファイルを上書きする。
+上書きの前にそれぞれを `<file>.bak.<timestamp>` にコピーする。
+シンボリックリンクは `FORCE=1` でも、たどることも置き換えることもない。
 
-Not covered by these guarantees:
+次のことはこの保証に含まれない。
 
-- zinit and its plugins, if already installed, are switched to the commits in `.zsh/zinit.lock`.
-  This uses the network only when a pinned commit is not available locally.
-- Homebrew, Cask installers and the Mac App Store may ask for a password or sign-in
-  while installing something that is missing, and may update its dependencies.
-- `node = "lts"` in the mise config installs a new major version once a new LTS is out.
-- Homebrew, mise and npm may use the network to check what is installed, and maintain
-  their own caches.
-- On Linux, `make init` still writes GNOME settings each time, if `gsettings` is available.
+- 導入済みの zinit とプラグインは `.zsh/zinit.lock` のコミットに切り替える。
+  このときにネットワークを使うのは固定したコミットが手元に無い場合だけである。
+- Homebrew、Cask のインストーラ、Mac App Store は足りないものを導入する間にパスワードやサインインを求めることがある。
+  その依存先を更新することもある。
+- mise の設定の `node = "lts"` は新しい LTS が出ると新しいメジャーバージョンを導入する。
+- Homebrew、mise、npm は導入済みのものを調べるためにネットワークを使うことがある。
+  それぞれのキャッシュの手入れをすることもある。
+- Linux では `gsettings` があれば `make init` は今も毎回 GNOME の設定を書き込む。
 
-On Linux:
+Linux では次のとおりである。
 
-- `sudo` is used only when a package is missing. Only the missing packages are installed.
-- mosh, git-lfs and shellcheck are optional: if the distribution does not provide one, it
-  is skipped with a warning and without `sudo`.
-- If the package database cannot be read, `make init` stops before using `sudo`.
-- The mise installer is run only after its GPG signature is verified, and the GitHub CLI apt
-  key is installed only after its fingerprints are checked. `gnupg` (`gnupg2` on Fedora) is
-  installed for this if it is missing. If a check fails, see
-  [取得元の検証に失敗したとき](troubleshooting.md#取得元の検証に失敗したとき).
-- On Arch, the package lists are not refreshed (`pacman -Sy` would lead to a partial
-  upgrade). If an install fails, run `sudo pacman -Syu` yourself and try again.
-- On Fedora, `gcc`, `gcc-c++` and `make` are installed instead of the whole
-  "Development Tools" group.
-- The login shell is not changed. To use zsh, run `make login-shell` once.
+- `sudo` を使うのはパッケージが足りないときだけである。足りないパッケージだけを導入する。
+- mosh、git-lfs、shellcheck は必須ではない。
+  ディストリビューションが提供していないものは警告を出して `sudo` を使わずに飛ばす。
+- パッケージのデータベースを読めなければ、`make init` は `sudo` を使う前に止まる。
+- mise のインストーラは GPG の署名を検証したあとにだけ実行する。
+  GitHub CLI の apt の鍵は指紋を確かめたあとにだけ導入する。
+  このための `gnupg`（Fedora では `gnupg2`）が無ければ導入する。
+  検証に失敗したときは[取得元の検証に失敗したとき](troubleshooting.md#取得元の検証に失敗したとき)を参照。
+- Arch ではパッケージの一覧を更新しない（`pacman -Sy` は部分的な更新につながるため）。
+  導入に失敗したら、自分で `sudo pacman -Syu` を実行してからやり直す。
+- Fedora では "Development Tools" のグループ全体の代わりに `gcc`、`gcc-c++`、`make` を導入する。
+- ログインシェルは変えない。zsh を使うには `make login-shell` を 1 度実行する。
 
-`zsh-completions` is no longer in the Brewfile, because zinit loads its own pinned copy; an already
-installed one is not removed, and you can run `brew uninstall zsh-completions` yourself if you do not need it.
+`zsh-completions` はもう Brewfile に無い。zinit が自分の固定した写しを読み込むためである。
+導入済みのものは取り除かない。要らなければ自分で `brew uninstall zsh-completions` を実行してよい。
 
-Older versions of `make init` left two things behind. Neither is cleaned up automatically.
+古い版の `make init` は 2 つのものを残した。どちらも自動では片付けない。
 
-- Brewfile backups in the repo. To list and delete them:
+- リポジトリの中の Brewfile のバックアップ。一覧を見て削除するには次を実行する。
 
   ```bash
   ls ~/.dotfiles/etc/init/osx/Brewfile.backup.*
   rm ~/.dotfiles/etc/init/osx/Brewfile.backup.*
   ```
 
-- `LSQuarantine` set to `false`, which was meant to turn off the confirmation shown when
-  a downloaded file is first opened. To go back to the default (optional):
+- `false` に設定された `LSQuarantine`。ダウンロードしたファイルを初めて開くときの確認を出さないようにするための設定だった。
+  既定に戻すには次を実行する（任意）。
 
   ```bash
   defaults delete com.apple.LaunchServices LSQuarantine
   ```
 
-  How far this setting still takes effect on current macOS has not been verified. It is
-  not the switch that turns Gatekeeper as a whole on or off.
+  この設定が今の macOS でどこまで効くかは確かめていない。
+  Gatekeeper の全体を有効や無効にするスイッチではない。
 
 ## アップグレード（make upgrade）
 
-`make upgrade` upgrades what is already installed. `make init` and `make install` never
-do this. Run `make doctor` before and after it, so that you can tell what the upgrade
-changed:
+`make upgrade` は導入済みのものを更新する。`make init` と `make install` がこれを行うことはない。
+更新で何が変わったかが分かるように前後に `make doctor` を実行する。
 
 ```bash
 make doctor
@@ -145,40 +142,39 @@ make upgrade
 make doctor
 ```
 
-- On macOS it runs `brew update`, `brew cleanup`, `brew upgrade`, `brew cleanup` again, then
-  `mise upgrade`. The cleanups remove old versions and stale cache: the first makes room for
-  the upgrade, and the second runs even if `brew upgrade` fails.
-- If `brew upgrade` fails because the disk is full, run `brew cleanup --prune=all` yourself to
-  remove the whole Homebrew cache, then run `make upgrade` again.
-- On Linux it runs only `mise upgrade`. It does not upgrade OS packages; it prints the
-  command to run (such as `sudo apt-get update && sudo apt-get upgrade`).
-- Apart from the cleanups around `brew upgrade`, it stops at the first step that fails. If mise
-  is not installed, that step is skipped.
-- If Homebrew's zsh was upgraded, it ends by asking you to reopen your terminals (and to
-  restart the tmux server). Shells opened before the upgrade may otherwise report
-  `function definition file not found`. If you call `brew shellenv` in your own
-  `~/.zprofile`, see [Homebrew and `~/.zprofile`](#homebrew-と-zprofile).
-- The script itself never uses `sudo` and never asks for input, but Homebrew may ask for
-  a password while upgrading some casks.
+- macOS では `brew update`、`brew cleanup`、`brew upgrade` を実行する。もう一度 `brew cleanup` を実行し、そのあと `mise upgrade` を実行する。
+  片付けは古い版と古いキャッシュを消す。
+  1 回目は更新に使う空き容量を作る。2 回目は `brew upgrade` が失敗しても実行する。
+- ディスクがいっぱいで `brew upgrade` が失敗したら、自分で `brew cleanup --prune=all` を実行して Homebrew のキャッシュをすべて消す。
+  そのあと `make upgrade` をもう一度実行する。
+- Linux では `mise upgrade` だけを実行する。
+  OS のパッケージは更新せず、実行するコマンドを表示する（`sudo apt-get update && sudo apt-get upgrade` など）。
+- `brew upgrade` の前後の片付けを除き、最初に失敗した段階で止まる。
+  mise が導入されていなければ、その段階は飛ばす。
+- Homebrew の zsh が更新された場合は最後にターミナルを開き直すよう求める（tmux のサーバーの再起動も求める）。
+  そうしないと更新の前に開いたシェルが `function definition file not found` を出すことがある。
+  自分の `~/.zprofile` で `brew shellenv` を呼んでいる場合は [Homebrew と `~/.zprofile`](#homebrew-と-zprofile) を参照。
+- スクリプト自体は `sudo` を使わず、入力も求めない。
+  ただし Homebrew は一部の Cask を更新する間にパスワードを求めることがある。
 
 ### Homebrew と ~/.zprofile
 
-`brew shellenv` exports `FPATH`, so programs started from that shell keep looking for zsh
-functions in the version that was current then, even after an upgrade removes it.
-`.zsh/00_base.zsh` undoes the export for interactive shells when Homebrew is in
-`/opt/homebrew`. Non-interactive login shells (`zsh -lc`) read `~/.zprofile` but not
-`~/.zshrc`, so they are not covered. This repo does not manage `~/.zprofile`; if yours calls
-`brew shellenv`, keep a single call and add the second line yourself:
+`brew shellenv` は `FPATH` を export する。
+そのため、そのシェルから起動したプログラムは当時の版の中で zsh の関数を探し続ける。更新でその版が消えたあとも同じである。
+Homebrew が `/opt/homebrew` にあるとき、`.zsh/00_base.zsh` は対話シェルでこの export を取り消す。
+対話でないログインシェル（`zsh -lc`）は `~/.zprofile` を読むが `~/.zshrc` を読まないので対象にならない。
+このリポジトリは `~/.zprofile` を管理しない。
+その中で `brew shellenv` を呼んでいる場合は呼び出しを 1 つだけにして 2 行目を自分で足す。
 
 ```zsh
 eval "$(/opt/homebrew/bin/brew shellenv)"
 typeset +x FPATH
 ```
 
-On an Intel Mac, where Homebrew is in `/usr/local`, `.zsh/00_base.zsh` does not run
-`brew shellenv`, so interactive shells need the second line in `~/.zprofile` too.
+Homebrew が `/usr/local` にある Intel Mac では `.zsh/00_base.zsh` は `brew shellenv` を実行しない。
+そのため、対話シェルでも `~/.zprofile` の 2 行目が要る。
 
-To check, open a new terminal and run the following. It should print nothing:
+確かめるには新しいターミナルを開いて次を実行する。何も表示されないはずである。
 
 ```bash
 zsh -lc 'env | grep "^FPATH="'
@@ -186,56 +182,43 @@ zsh -lc 'env | grep "^FPATH="'
 
 ## 配置と取り外し
 
-- `make deploy` symlinks the files listed in `DOTFILES` (see the `Makefile`), plus
-  the Claude Code and Neovim config, into `$HOME`. Anything else in the repo root,
-  such as an untracked `.env`, is never linked. If a real (non-symlink) file or
-  directory already exists at a target path, it is moved to
-  `<path>.bak.<timestamp>` before linking — nothing is overwritten. If a file to
-  link is missing from the repo, its target path is left alone, the rest are still
-  linked, and `make deploy` fails at the end.
-- If `make deploy` fails with `リンク元が、配置先かその中を指しています`, a file in the repo is
-  a symlink to its own target path (or into it), for example `.tmux.conf` -> `~/.tmux.conf`.
-  Linking would break it, so neither was changed, whether the target is a real file, a
-  directory or a symlink. Put the repo's file back, then deploy again:
+- `make deploy` は `DOTFILES`（`Makefile` を参照）に挙げたファイルと、Claude Code と Neovim の設定のシンボリックリンクを `$HOME` に作る。
+  リポジトリの直下にあるほかのもの（追跡していない `.env` など）をリンクすることはない。
+  配置先に実体（シンボリックリンクでないもの）のファイルかディレクトリがすでにあれば、リンクする前に `<path>.bak.<timestamp>` に退避する。何も上書きしない。
+  リンクするファイルがリポジトリに無ければ、その配置先には触れない。残りはリンクし、`make deploy` は最後に失敗する。
+- `make deploy` が `リンク元が、配置先かその中を指しています` と表示して失敗した場合は、リポジトリの中のファイルが自分の配置先（またはその中）へのリンクになっている。
+  たとえば `.tmux.conf` -> `~/.tmux.conf` である。
+  リンクすると壊れるため、どちらも変えていない。配置先が実体のファイルでもディレクトリでもリンクでも同じである。
+  リポジトリのファイルを元に戻してから、もう一度配置する。
 
   ```bash
   git checkout -- .tmux.conf
   make deploy
   ```
 
-  Your own file is then moved to `~/.tmux.conf.bak.<timestamp>` (a symlink is replaced, and
-  the file it points to is left alone). To keep its content in the repo instead, run
-  `cp ~/.tmux.conf .tmux.conf` between the two commands. If the repo itself sits inside a
-  target path (such as `~/.zsh/`), `git checkout` does not help: move the repo out of it.
-- Older versions did not check this and left two symlinks pointing at each other: reading
-  `~/.tmux.conf` gives `Too many levels of symbolic links`, and `make deploy` now fails with
-  `リンク元がありません`. The two commands above fix that too. The original content is in
-  `~/.tmux.conf.bak.<timestamp>`; to use it, copy it over `.tmux.conf` in the repo.
-  If the target was a symlink, there is no `.bak`, but the file it pointed to is unchanged.
-  If you staged or committed the symlink, `git checkout --` brings the symlink back; use
-  `git checkout <commit> -- .tmux.conf` with a commit from before the change.
-- `make clean` removes only symlinks that point into this repo; real files,
-  backups and links owned by anything else are left alone. If a directory on the way
-  to a link cannot be searched (no `x` permission), or a symlink on the way cannot be
-  followed (such as a loop), it reports the link, removes the rest and fails, so
-  `make uninstall` stops before deleting the repo.
-- `make uninstall` runs `make clean` and then deletes the repo itself. It refuses
-  to start, changing nothing, if `~/.claude` points into the repo or is broken, if
-  `$HOME` cannot be searched, or if the repo's `.claude/` is not empty. Exception: with `make -i` (ignore errors)
-  the `make clean` step still runs, so links such as `~/.zshrc` are removed; the
-  repo, the Claude Code state and the `~/.claude` link are kept, and `make deploy`
-  restores the links.
-- Every target refuses to run, changing nothing, unless the repo path and `$HOME` are
-  absolute paths without single or double quotes, backquotes, `$`, backslashes, tabs
-  or newlines. Spaces and non-ASCII characters are fine. The check sees the values
-  `make` hands to the `Makefile`; it cannot undo changes `make` already made while
-  parsing `MAKEFLAGS` or command-line `:=` assignments.
-- If a link cannot be created or removed, `deploy` and `clean` still process the rest
-  and then fail (non-zero exit status).
-- If `~/.claude` points into the repo or is broken, `deploy` and `clean` print a
-  warning and leave the Claude Code links alone. See
-  [`~/.claude` の移行](migration-claude-dir.md).
-- Claude Code hook scripts (`CLAUDE_HOOKS` in the `Makefile`) are linked one by one into
-  `~/.claude/hooks/`, so your own files there are kept. If `~/.claude/hooks` is
-  itself a symlink (or not a directory), `deploy` and `clean` print a warning and
-  skip only the hook scripts; everything else is still handled.
+  すると自分のファイルは `~/.tmux.conf.bak.<timestamp>` に退避される（リンクなら置き換わり、リンクの先のファイルには触れない）。
+  その内容をリポジトリに残したい場合は 2 つのコマンドの間に `cp ~/.tmux.conf .tmux.conf` を実行する。
+  リポジトリ自体が配置先の中（`~/.zsh/` など）にある場合は `git checkout` では直らない。リポジトリをその外に移す。
+- 古い版はこれを確かめず、互いを指し合う 2 つのリンクを残した。
+  `~/.tmux.conf` を読むと `Too many levels of symbolic links` になり、今の `make deploy` は `リンク元がありません` と表示して失敗する。
+  これも上の 2 つのコマンドで直る。
+  元の内容は `~/.tmux.conf.bak.<timestamp>` にある。使うにはリポジトリの `.tmux.conf` に上書きでコピーする。
+  配置先がリンクだった場合は `.bak` が無いが、リンクが指していたファイルは変わっていない。
+  リンクをステージかコミットしていた場合は `git checkout --` ではリンクが戻る。変更より前のコミットを指定して `git checkout <commit> -- .tmux.conf` を使う。
+- `make clean` はこのリポジトリの中を指すリンクだけを消す。
+  実体のファイル、バックアップ、ほかのものが所有するリンクには触れない。
+  リンクまでの途中に検索できないディレクトリ（`x` の権限が無い）か、たどれないリンク（循環など）がある場合は、そのリンクを知らせる。残りのリンクを消して失敗する。
+  そのため `make uninstall` はリポジトリを削除する前に止まる。
+- `make uninstall` は `make clean` を実行してから、リポジトリ自体を削除する。
+  次のどれかに当たれば、何も変えずに開始を拒否する。`~/.claude` がリポジトリの中を指しているか壊れている場合、`$HOME` を検索できない場合、リポジトリの `.claude/` が空でない場合である。
+  例外として、`make -i`（エラーを無視する）では `make clean` の段階は実行されるので `~/.zshrc` などのリンクは消える。
+  リポジトリ、Claude Code の状態、`~/.claude` のリンクは残る。消えたリンクは `make deploy` で元に戻る。
+- リポジトリのパスと `$HOME` がどちらも絶対パスであり、使えない文字を含まない場合に限りターゲットを実行する。そうでなければ、どのターゲットも何も変えずに実行を拒否する。
+  引用符（単一と二重）とバッククォートは使えない。`$` とバックスラッシュ、タブ、改行も使えない。
+  空白と ASCII 以外の文字は使ってよい。
+  この検査が見るのは `make` が `Makefile` に渡す値である。`MAKEFLAGS` やコマンドラインの `:=` の代入を解釈する間に `make` がすでに行った変更は元に戻せない。
+- 作れないリンクか消せないリンクがあっても `deploy` と `clean` は残りを処理する。そのあとで失敗する（終了コードは 0 以外）。
+- `~/.claude` がリポジトリの中を指しているか壊れている場合、`deploy` と `clean` は警告を出し、Claude Code のリンクには触れない。
+  [`~/.claude` の移行](migration-claude-dir.md)を参照。
+- Claude Code の hook のスクリプト（`Makefile` の `CLAUDE_HOOKS`）は `~/.claude/hooks/` に 1 つずつリンクするので、そこにある自分のファイルは残る。
+  `~/.claude/hooks` 自体がリンクである（またはディレクトリでない）場合、`deploy` と `clean` は警告を出し、hook のスクリプトだけを飛ばす。ほかはすべて処理する。
