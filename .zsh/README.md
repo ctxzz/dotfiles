@@ -1,101 +1,101 @@
-# Zsh Configuration Files
+# Zsh の設定ファイル
 
-This directory contains the Zsh configuration files for the dotfiles setup.
+このディレクトリには dotfiles の Zsh の設定ファイルがある。
 
-## File Structure
+## ファイルの構成
 
 ```
 .zsh/
-├── .zshenv                # Environment variables and basic settings
-├── 00_base.zsh           # Basic shell settings
-├── 10_functions.zsh      # Custom shell functions
-├── 20_completion.zsh     # Completion settings
-├── 30_keybind.zsh        # Key bindings
-├── 40_alias.zsh          # Shell aliases
-├── 50_setopt.zsh         # Shell options
-├── 60_zinit.zsh          # Plugin manager (zinit) configuration
-├── 70_misc.zsh           # Miscellaneous settings
-├── zinit.lock            # Pinned commits of zinit and its plugins
-└── README.md             # This documentation
+├── .zshenv                # 環境変数と基本の設定
+├── 00_base.zsh           # シェルの基本の設定
+├── 10_functions.zsh      # 自作のシェル関数
+├── 20_completion.zsh     # 補完の設定
+├── 30_keybind.zsh        # キーバインド
+├── 40_alias.zsh          # シェルのエイリアス
+├── 50_setopt.zsh         # シェルのオプション
+├── 60_zinit.zsh          # プラグインマネージャー（zinit）の設定
+├── 70_misc.zsh           # そのほかの設定
+├── zinit.lock            # zinit とプラグインを固定するコミット
+└── README.md             # この文書
 ```
 
-## Key Features
+## 主な機能
 
-### Plugin Management (zinit)
-- zsh-completions: Enhanced completion system
-- zsh-syntax-highlighting: Command syntax highlighting
-- zsh-history-substring-search: Enhanced history search
-- zsh-autosuggestions: Command suggestions based on history
-- fzf-tmux: Opens fzf in a tmux pane; used by the functions below. zinit clones the `junegunn/fzf` repository only for this script.
-  fzf itself comes from Homebrew (macOS) or mise (Linux), and its key bindings and completion are loaded in `.zshrc` when a terminal is available
-- zoxide: Smarter `cd` (`z` / `zi`), initialised in `.zshrc` (installed via Homebrew / mise)
-- pure: Minimal and fast prompt theme
+### プラグインの管理（zinit）
+- zsh-completions: 補完の強化
+- zsh-syntax-highlighting: コマンドの構文の強調表示
+- zsh-history-substring-search: 履歴の検索の強化
+- zsh-autosuggestions: 履歴にもとづくコマンドの提案
+- fzf-tmux: fzf を tmux のペインで開く。下の関数が使う。zinit が `junegunn/fzf` のリポジトリをクローンするのはこのスクリプトのためだけである。
+  fzf の本体は Homebrew（macOS）か mise（Linux）が入れる。そのキーバインドと補完は端末があるときに `.zshrc` で読み込む
+- zoxide: より賢い `cd`（`z` / `zi`）。`.zshrc` で初期化する（Homebrew / mise で導入）
+- pure: 最小限で速いプロンプトのテーマ
 
-zinit and the plugins are pinned to the commits in `zinit.lock` (one `<owner>/<repo> <commit>` per line).
-When adding a plugin, add a line there, and pass the commit with `ver` in the single `zinit ice` line right before `zinit light`.
-To move the pins, run `make zinit-lock`; see `docs/troubleshooting.md` の「zinit の固定」.
+zinit とプラグインは `zinit.lock` のコミットに固定している（1 行に 1 件の `<owner>/<repo> <commit>`）。
+プラグインを足すときはそこに 1 行足す。そして `zinit light` の直前にある 1 行だけの `zinit ice` にそのコミットを `ver` で渡す。
+固定を上げるには `make zinit-lock` を実行する。`docs/troubleshooting.md` の「zinit の固定」を参照。
 
-### Key Bindings
-- `^P`/`^N`: History navigation
-- `^F`/`^B`: Word movement
-- `^A`/`^E`: Line movement
-- `^R`/`^S`: Incremental search
-- `^_`/`^X^U`: Undo/Redo
-- `^X^E`: Edit command line
+### キーバインド
+- `^P`/`^N`: 履歴の移動
+- `^F`/`^B`: 単語の移動
+- `^A`/`^E`: 行の中の移動
+- `^R`/`^S`: インクリメンタルサーチ
+- `^_`/`^X^U`: 元に戻す/やり直す
+- `^X^E`: コマンドラインの編集
 
-### Functions
-- `cdf`: Fuzzy directory navigation (renamed from `fd`, which shadowed the fd command)
-- `fda`: Fuzzy directory navigation (including hidden)
-- `fe`: Fuzzy file search and edit
-- `devpath`: Development directory navigation
-- `gcd`: Git repository navigation
-- `fh`: Recent file search
-- `fgb`: Git branch navigation
-- `fkill`: Process management
-- `dex`: Docker Compose execution
-- `dlogs`: Docker container logs
-- `fbr`: Git branch navigation
-- `fcd`: Directory stack navigation
+### 関数
+- `cdf`: ディレクトリのあいまい検索と移動（`fd` から改名した。fd コマンドを隠していたため）
+- `fda`: ディレクトリのあいまい検索と移動（隠しディレクトリを含む）
+- `fe`: ファイルのあいまい検索と編集
+- `devpath`: 開発用のディレクトリへの移動
+- `gcd`: Git のリポジトリへの移動
+- `fh`: 最近のファイルの検索
+- `fgb`: Git のブランチの移動
+- `fkill`: プロセスの管理
+- `dex`: Docker Compose の実行
+- `dlogs`: Docker のコンテナのログ
+- `fbr`: Git のブランチの移動
+- `fcd`: ディレクトリスタックの移動
 
-## Recent Changes
+## 最近の変更
 
 ### 2024-04-27
-- Simplified key bindings configuration
-- Removed duplicate and unused key bindings
-- Streamlined plugin configuration
-- Removed redundant syntax highlighting plugin
-- Removed unused 256-color support plugin
-- Optimized plugin loading order
+- キーバインドの設定を簡単にした
+- 重複したキーバインドと使っていないキーバインドを取り除いた
+- プラグインの設定を整理した
+- 余分な構文の強調表示のプラグインを取り除いた
+- 使っていない 256 色対応のプラグインを取り除いた
+- プラグインの読み込みの順を最適化した
 
-## Requirements
+## 必要なもの
 
-- Zsh 5.9 or later
-- zinit plugin manager
-- fzf 0.48 or later (installed via Homebrew / mise)
-- ghq (for repository management)
-- Docker (for container-related functions)
+- Zsh 5.9 以降
+- プラグインマネージャーの zinit
+- fzf 0.48 以降（Homebrew / mise で導入）
+- ghq（リポジトリの管理用）
+- Docker（コンテナ関連の関数用）
 
-## Installation
+## 導入
 
-1. Clone this repository
-2. Run the installation script
-3. Restart your terminal
+1. このリポジトリをクローンする
+2. 導入のスクリプトを実行する
+3. ターミナルを再起動する
 
-## Customization
+## カスタマイズ
 
-To customize the configuration:
+設定をカスタマイズするには次のようにする。
 
-1. Edit the respective configuration files
-2. Add your own functions to `10_functions.zsh`
-3. Add your own aliases to `40_alias.zsh`
-4. Modify key bindings in `30_keybind.zsh`
+1. それぞれの設定ファイルを編集する
+2. 自分の関数を `10_functions.zsh` に足す
+3. 自分のエイリアスを `40_alias.zsh` に足す
+4. `30_keybind.zsh` のキーバインドを変える
 
-## Troubleshooting
+## 困ったとき
 
-If you encounter any issues:
+問題が起きたときは次のようにする。
 
-1. Check the loading order of configuration files
-2. Verify plugin dependencies
-3. Ensure all required tools are installed
-4. Check for conflicting key bindings
-5. If `fzf-tmux` is not found, see `docs/troubleshooting.md` の「fzf-tmux が無いとき」 
+1. 設定ファイルの読み込みの順を確かめる
+2. プラグインの依存関係を確かめる
+3. 必要なツールがすべて導入されていることを確かめる
+4. キーバインドの衝突が無いか確かめる
+5. `fzf-tmux` が見つからない場合は `docs/troubleshooting.md` の「fzf-tmux が無いとき」を参照

@@ -37,7 +37,7 @@ Claude Code と Codex が読む。人が読む説明の要点は README.md に�
 
 ## 書き方
 
-- 文書とコメント、コミットのメッセージ、報告は日本語で書く。docs/setup.md、docs/checks.md、docs/claude-settings.md には英語の部分もある。README.md の Credits と `claude/` の中も同じである
+- 文書とコメント、コミットのメッセージ、報告は日本語で書く。README.md の Credits と `claude/` の中には英語の部分もある
 - 読点（、）は読み誤りを防ぐ所と語を並べる所にだけ打つ
 - 助詞（は、を、に、で、が、と、も）の直後には原則として読点を打たない
 - 短い文には読点を打たない。接続詞の直後にも機械的には打たない

@@ -1,85 +1,77 @@
 # テストと診断
 
 リポジトリのテスト、この機械の診断、zsh の起動時間の計測について書く。対象、使い方、終了コードをまとめる。要点は [README.md](../README.md) にある。
-本文は英語である。次の PR で日本語に訳す。
 
 ## テスト（make test）
 
-- `make test` is read-only: ShellCheck (bash/sh scripts incl. `etc/install`,
-  `etc/lib`, `bin/`), `zsh -n` (`.zshrc`, `.zshenv`, `.zsh/`), and deploy tests,
-  which run against a temporary `$HOME`.
-- Tests focus on repository files and temporary environments. Init scripts for
-  every OS are checked statically on any OS. Use `make doctor` to diagnose the
-  machine configuration.
-- `bash32_test.sh` checks shell files and the shell code blocks in the docs for a variable
-  directly followed by a full-width character, which bash 3.2 (macOS) and zsh can misread.
-- `env_locale_test.sh` checks bash files and the `Makefile` for a temporary locale setting without `env`
-  (`LC_ALL=C sort`), which can crash bash 5.3 on macOS.
-- Each test file's duration is shown, and the five slowest are listed at the end.
-- PowerShell syntax checks run when `pwsh` or `powershell.exe` is available.
-  PowerShell is required on Linux CI.
-- Checks whose prerequisites are missing are counted and listed as skipped, not
-  as passed. With `CI=true`, a missing ShellCheck, zsh, python3
-  or Neovim is a failure.
-- `make lint-fix` applies ShellCheck's auto-fixes (modifies files).
-- `make test-container` runs `make deploy` and `make test` in a Podman container
-  (`OS=ubuntu`, `fedora`, `arch`, `macos` or `windows`; default `ubuntu`).
-  `make test-container-full` (same `OS` values) also runs `make init` while building the image.
-  Both use the network (base image and packages).
-  - They test the **committed** contents of `HEAD`. Uncommitted changes and untracked
-    files are not included; commit first to test them. The commit is printed, with a
-    warning and a count if the working tree has such changes.
-  - They need a Git checkout. The build stops if the exported files differ from the
-    commit, for example because of `export-ignore` or a filter in `.git/info/attributes`.
-- `make test-integration` checks a real setup in a throwaway Ubuntu 24.04 container
-  (Podman), as a regular user: it runs `make deploy && make init` twice and compares
-  the resulting state, then starts zsh and Neovim and checks that they load this
-  configuration without errors.
-  - It tests the **committed** contents of `HEAD`, like `make test-container`.
-  - It needs Podman (on macOS, a running Podman machine) and the network. It takes no
-    arguments, and is not part of `make test`.
-  - It does not pass host environment variables to the container, including
-    `GITHUB_TOKEN` and proxy settings, so it does not work where a proxy is required.
-    Without a token, GitHub's rate limit can make it fail; it reports that and does not retry.
-  - The first run took about 2.5 minutes after the image build (Apple Silicon Mac). Each step
-    has a time limit (57 minutes in total, plus the image build).
-  - It never prints the contents of files in the container's home directory. If a tracked file of
-    this repository changes during the run, it prints only the path and what changed. For
-    `nvim/lazy-lock.json` it also prints the names and commits of the changed plugins.
-  - Each tested commit gets its own image, `localhost/dotfiles-integration:<commit>`, and
-    the images of earlier runs are removed after the test, so one image normally remains.
-    An image that is in use or cannot be removed stays; this is reported but does not change
-    the test result. Runs of the same user do not overlap: a later one waits for the earlier
-    one to finish. To remove the last image too, list it with
-    `podman images localhost/dotfiles-integration` and run `podman rmi` on its name.
-  - The full output is saved to a file on the host. On failure, a short summary to paste
-    into a report is printed at the end.
-  - CI runs it weekly and on demand (`.github/workflows/integration.yml`), not on pull requests.
+- `make test` は読み取り専用である。
+  ShellCheck で bash と sh のスクリプトを検査する（`etc/install`、`etc/lib`、`bin/` を含む）。
+  `zsh -n` で `.zshrc`、`.zshenv`、`.zsh/` を検査する。
+  配置のテストも実行する。これは一時的な `$HOME` に対して実行する。
+- テストの対象は主にリポジトリのファイルと一時的な環境である。
+  すべての OS の初期化のスクリプトをどの OS でも静的に検査する。
+  機械の設定を診断するには `make doctor` を使う。
+- `bash32_test.sh` は変数の直後に全角の文字がある所を探す。対象はシェルのファイルと文書の中のシェルのコードブロックである。
+  bash 3.2（macOS）と zsh はこれを読み違えることがある。
+- `env_locale_test.sh` は `env` を付けない一時的なロケールの指定（`LC_ALL=C sort`）を探す。対象は bash のファイルと `Makefile` である。
+  この書き方は macOS の bash 5.3 を落とすことがある。
+- テストのファイルごとにかかった時間を表示し、最後に時間のかかった上位 5 つを一覧で示す。
+- PowerShell の構文の検査は `pwsh` か `powershell.exe` があるときに実行する。
+  Linux の CI では PowerShell が必須である。
+- 前提が足りない検査は成功ではなくスキップとして数えて一覧で示す。
+  `CI=true` では、テストが `test_require`（`etc/test/test_lib.sh`）で調べる道具のどれかが無いと失敗になる。
+- `make lint-fix` は ShellCheck の自動修正を適用する（ファイルを書き換える）。
+- `make test-container` は Podman のコンテナの中で `make deploy` と `make test` を実行する（`OS=ubuntu` / `fedora` / `arch` / `macos` / `windows` のどれか。既定は `ubuntu`）。
+  `make test-container-full`（`OS` の値は同じ）はイメージを作る間に `make init` も実行する。
+  どちらもネットワークを使う（ベースのイメージとパッケージ）。
+  - テストするのは `HEAD` の**コミット済み**の内容である。
+    コミットしていない変更と追跡していないファイルは含まれない。それらをテストするには先にコミットする。
+    対象のコミットを表示する。作業ツリーにそのような変更があれば、警告と件数も表示する。
+  - Git のチェックアウトが要る。
+    書き出したファイルがコミットと違うとイメージの作成は止まる。たとえば `export-ignore` や `.git/info/attributes` のフィルターが原因になる。
+- `make test-integration` は使い捨ての Ubuntu 24.04 のコンテナ（Podman）の中で一般の利用者として実際の導入を確かめる。
+  `make deploy && make init` を 2 回実行して結果の状態を比べる。そのあと zsh と Neovim を起動し、この設定をエラーなく読み込むことを確かめる。
+  - `make test-container` と同じく、テストするのは `HEAD` の**コミット済み**の内容である。
+  - Podman（macOS では起動している Podman machine）とネットワークが要る。
+    引数は取らず、`make test` には含まれない。
+  - ホストの環境変数はコンテナに渡さない。`GITHUB_TOKEN` とプロキシの設定も渡さないのでプロキシが必須の環境では動かない。
+    トークンが無いと GitHub の回数の制限で失敗することがある。その場合はそのことを知らせ、再試行はしない。
+  - 初回の実行にはイメージを作ったあと約 2.5 分かかった（Apple Silicon の Mac）。
+    段階ごとに制限時間がある（合計 57 分。イメージの作成は別）。
+  - コンテナのホームディレクトリにあるファイルの内容を表示することはない。
+    このリポジトリの追跡しているファイルが実行中に変わった場合はパスと何が変わったかだけを表示する。
+    `nvim/lazy-lock.json` については変わったプラグインの名前とコミットも表示する。
+  - テストしたコミットごとに専用のイメージ `localhost/dotfiles-integration:<commit>` を作る。
+    以前の実行のイメージはテストのあとで消すので通常は 1 つのイメージが残る。
+    使用中のイメージと消せないイメージは残る。そのことは知らせるがテストの結果は変えない。
+    同じ利用者の実行は重ならない。あとの実行は前の実行が終わるのを待つ。
+    最後のイメージも消すには `podman images localhost/dotfiles-integration` で一覧を見て、その名前に `podman rmi` を実行する。
+  - 出力の全体をホストのファイルに保存する。
+    失敗したときは報告に貼り付けるための短い要約を最後に表示する。
+  - CI は週 1 回と手動で実行する（`.github/workflows/integration.yml`）。PR では実行しない。
 
 ## 診断（make doctor）
 
-`make doctor` checks whether *this machine* is set up as the dotfiles expect:
-symlinks, required commands, Git / zsh / tmux / mise / Neovim / Claude Code
-config, and OS-specific pieces. It never changes anything, and it stays offline
-unless you pass `--deep`; each warning or failure comes with a one-line hint.
+`make doctor` は*この機械*が dotfiles の想定どおりに設定されているかを調べる。
+対象はシンボリックリンクと必要なコマンド、Git / zsh / tmux / mise / Neovim / Claude Code の設定、OS に固有の部分である。
+何も変更しない。`--deep` を渡さない限りオフラインのままである。
+警告と失敗のそれぞれに 1 行のヒントが付く。
 
-- `make doctor` diagnoses the real `$HOME` and the installed tools.
-- `make test` verifies the code in this repo.
+- `make doctor` は本物の `$HOME` と導入済みのツールを診断する。
+- `make test` はこのリポジトリのコードを検証する。
 
 ```bash
-make doctor                                  # all sections
-make doctor-verbose                          # versions, paths, each link
-make doctor DOCTOR_ARGS="--only mise,nvim"   # selected sections (--list shows names)
-make doctor DOCTOR_ARGS="--deep"             # also run slow checks (brew bundle check)
-bash etc/doctor/doctor.sh --quiet            # warnings and failures only
+make doctor                                  # すべての区分
+make doctor-verbose                          # 版、パス、それぞれのリンク
+make doctor DOCTOR_ARGS="--only mise,nvim"   # 選んだ区分（--list で名前を表示）
+make doctor DOCTOR_ARGS="--deep"             # 時間のかかる検査も実行（brew bundle check）
+bash etc/doctor/doctor.sh --quiet            # 警告と失敗だけ
 ```
 
-`--deep` は Homebrew を実行し、ネットワークに接続する場合があります
-(`--deep` runs Homebrew, which may access the network).
+`--deep` は Homebrew を実行し、ネットワークに接続する場合がある。
 
-Exit codes of `etc/doctor/doctor.sh`: `0` no failures (warnings are allowed),
-`1` at least one failure, `2` usage error or invalid `DOTPATH`. Through `make`,
-any non-zero code becomes `2`.
+`etc/doctor/doctor.sh` の終了コードのうち `0` は失敗なしである（警告はあってもよい）。`1` は 1 件以上の失敗、`2` は使い方の誤りか無効な `DOTPATH` である。
+`make` を通すと 0 以外のコードはすべて `2` になる。
 
 ## zsh の起動時間（make bench-zsh）
 

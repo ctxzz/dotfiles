@@ -520,7 +520,8 @@ flowchart TD
   - 導入と更新、初期化とアップグレード、配置と取り外しは `docs/setup.md` にある
   - テスト、診断、zsh の起動時間は `docs/checks.md` にある
   - `claude/` の配置と hook は `docs/claude-settings.md` にある
-  - 移した説明のうち英語の部分は次の PR で日本語に訳す
+  - 移した説明のうち英語の部分は次の PR で日本語に訳した。`.zsh/README.md` も訳した
+  - 訳した PR で、説明と実際の動きの違いを 4 件直した（`make upgrade` の片付け、skill の配置、CI で必須の道具、インストーラの取得の方法）
   - `STRUCTURE.md` の整理は別の PR で行う
 - `AGENTS.md` を正とし、リポジトリ直下の `CLAUDE.md` からはそれを参照する。この形で追加した（X-2）。
 - 次の小さな課題は、扱うかどうかを決めた。
