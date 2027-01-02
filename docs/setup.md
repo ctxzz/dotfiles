@@ -95,6 +95,8 @@ macOS と Linux で `make init` が実行するスクリプトは、機械がど
 上書きの前にそれぞれを `<file>.bak.<timestamp>` にコピーする。
 シンボリックリンクは `FORCE=1` でも、たどることも置き換えることもない。
 
+自分で `mise use -g` を実行するとこのリポジトリの設定が書き換わることがある。[機械ごとに mise のツールの版を変える](#機械ごとに-mise-のツールの版を変える)を参照。
+
 次のことはこの保証に含まれない。
 
 - 導入済みの zinit とプラグインは `.zsh/zinit.lock` のコミットに切り替える。
@@ -142,6 +144,32 @@ Linux では次のとおりである。
 
   この設定が今の macOS でどこまで効くかは確かめていない。
   Gatekeeper の全体を有効や無効にするスイッチではない。
+
+### 機械ごとに mise のツールの版を変える
+
+共通のツール（`.config/mise/config.toml` と、Linux では `etc/init/linux/mise-tools.toml` にあるもの）に `mise use -g` を実行しない。このリポジトリの `mig` と `mise-quick-install` も同じコマンドを呼ぶ。
+`~/.config/mise/conf.d/` のリンクをたどって、このリポジトリのファイルの版が書き換わる。
+共通の設定に無いツールなら `~/.config/mise/config.toml` に書かれるので問題ない。
+
+書き換わったかどうかは `git status` で分かる。
+`.config/mise/config.toml` か `etc/init/linux/mise-tools.toml` が変更ありと出る。
+
+その機械だけ版を変えるには、`--path` で自分の設定ファイルを指定する。
+
+```bash
+mise use --path ~/.config/mise/config.toml bun@1.4.0
+```
+
+`~/.config/mise/config.toml` の `[tools]` に `bun = "1.4.0"` と手で書いて `mise install` を実行しても同じである。
+どちらの場合も共通の設定より優先される。
+共通の版に戻すには次を実行する。`latest` は入っている版でも満たされるので `mise upgrade` も要る。
+
+```bash
+mise unuse --path ~/.config/mise/config.toml bun
+mise upgrade bun
+```
+
+自分の設定に書いたあとで同じツールに `mise use -g` を実行すると、`declared in multiple global config files` というエラーで止まり、どちらのファイルも変わらない。
 
 ## アップグレード（make upgrade）
 

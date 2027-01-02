@@ -234,8 +234,9 @@ ASCII Armor の形式で置かれていると、いまの鍵があっても見�
 
 設定を `config.<環境>.toml` に分け、`MISE_ENV` で選ぶと、ロックファイルも設定ごとに分かれた。
 この配置では、`mise install` と `mise use -g` で、リポジトリに差は出なかった。
+`mise use -g` で差が出ないのは、共通の設定に無いツールの場合に限る。共通の設定にあるツールでは、設定とロックファイルが書き換わる（`05c-mise-evaluation.md` 3.4 節）。
 ただし、`MISE_ENV` をシェルと `make init` の両方で設定することと、doctor とテストの変更が要る。
-採用するかどうかは、設定の配置を見直す Phase 5b-2（mise bootstrap と mise dot の評価）で決める。
+Phase 5b-2 の評価を読んで、この形のロックファイルも採用しないと決めた（2027-01-02。`05c-mise-evaluation.md` 7 章）。
 
 残るリスク：ツールの開発元が悪意のある版を公開した場合、`make init` と `make upgrade` で入る。
 

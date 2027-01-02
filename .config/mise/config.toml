@@ -3,8 +3,11 @@
 #
 # このファイルは ~/.config/mise/conf.d/dotfiles.toml にシンボリックリンクされる
 # （etc/init/{osx,linux}/*_mise.sh）。全マシン共通のツールはここに書いて
-# `mise install` する。マシン固有の指定は `mise use -g <tool>` で
-# ~/.config/mise/config.toml に書く（そちらが優先される）。
+# `mise install` する。マシン固有の指定は ~/.config/mise/config.toml に書く
+# （そちらが優先される）。コマンドで書くときは
+# `mise use --path ~/.config/mise/config.toml <tool>@<version>` を使う。
+# ここにあるツールに `mise use -g` を実行すると、リンクをたどってこのファイルが
+# 書き換わる（docs/setup.md の「機械ごとに mise のツールの版を変える」）。
 
 # Global tool versions
 # These can be overridden per-project with mise.toml or .tool-versions
