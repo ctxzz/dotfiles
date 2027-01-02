@@ -510,6 +510,19 @@ _ob_recent() {
   fi
 }
 
+# mise が読む、この機械だけの設定ファイルの場所を出力する（mig と mise-quick-install で使う）。
+# mise と同じ順で決める。空の値は設定が無いものとし、先頭の ~ は HOME に直す（どちらも mise と同じ）。
+# `mise use --global` は使わない。共通の設定にあるツールでは、conf.d のリンクをたどって
+# このリポジトリのファイルを書き換えるためである（docs/setup.md）
+_mise_user_config() {
+    local dir="${MISE_CONFIG_DIR:-${XDG_CONFIG_HOME:-$HOME/.config}/mise}"
+    local file="${MISE_GLOBAL_CONFIG_FILE:-$dir/config.toml}"
+    if [[ "$file" == '~/'* ]]; then
+        file="$HOME/${file#\~/}"
+    fi
+    print -r -- "$file"
+}
+
 # miseで特定のツールバージョンを素早くインストール
 mise-quick-install() {
     if ! command -v mise &> /dev/null; then
@@ -518,7 +531,7 @@ mise-quick-install() {
     fi
 
     local tool="${1:?Please specify a tool (e.g., node@20, python@3.11)}"
-    mise install "$tool" && mise use --global "$tool"
+    mise install "$tool" && mise use --path "$(_mise_user_config)" "$tool"
 }
 
 # 与えられたコマンド名が mosh セッション(mosh-server)を示すか判定する。

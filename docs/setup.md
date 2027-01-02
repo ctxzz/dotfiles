@@ -164,7 +164,7 @@ mise upgrade --minimum-release-age 0s delta
 
 ### 機械ごとに mise のツールの版を変える
 
-共通のツール（`.config/mise/config.toml` と、Linux では `etc/init/linux/mise-tools.toml` にあるもの）に `mise use -g` を実行しない。このリポジトリの `mig` と `mise-quick-install` も同じコマンドを呼ぶ。
+共通のツール（`.config/mise/config.toml` と、Linux では `etc/init/linux/mise-tools.toml` にあるもの）に `mise use -g` を実行しない。
 `~/.config/mise/conf.d/` のリンクをたどって、このリポジトリのファイルの版が書き換わる。
 共通の設定に無いツールなら `~/.config/mise/config.toml` に書かれるので問題ない。
 
@@ -179,6 +179,7 @@ mise use --path ~/.config/mise/config.toml bun@1.4.0
 
 `~/.config/mise/config.toml` の `[tools]` に `bun = "1.4.0"` と手で書いて `mise install` を実行しても同じである。
 どちらの場合も共通の設定より優先される。
+このリポジトリの `mig` と `mise-quick-install` は、いつも自分の設定に書く。`mig bun@1.4.0` は上のコマンドと同じ動きになる。
 共通の版に戻すには次を実行する。`latest` は入っている版でも満たされるので `mise upgrade` も要る。
 
 ```bash
