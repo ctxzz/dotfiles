@@ -132,7 +132,7 @@ Actions は SHA 固定、権限は `contents: read`、Dependabot が Actions と
 | I-2 | 高 | 【解消済み：`05a-init-upgrade.md`】`make update`（`make install` に含まれる）が `git submodule foreach git pull origin master` を実行し、固定された TPM のコミットを動かす。Dependabot による submodule 固定と矛盾し、作業ツリーが汚れる | `Makefile` 92 行目、`.github/dependabot.yml` |
 | I-3 | 中 | 【解消済み：`05a-init-upgrade.md`】`make init` のたびに `Brewfile.backup.<timestamp>` がリポジトリ内に増える | `etc/init/osx/20_bundle.sh` 33–41 行目 |
 | I-4 | 中 | 【解消済み：`05a-init-upgrade.md`】`make update` が `git pull origin master` 固定で、別ブランチでの作業中に master を取り込む | `Makefile` 89 行目 |
-| I-5 | 中 | 設定の配置方式が 3 種類ある（リンク、`conf.d` リンク、コピー）。コピー方式の AeroSpace と SketchyBar はリポジトリとの差分に気付けない。Windows の mise 設定は unix 側が廃止した「`config.toml` へのコピー」のままである | `etc/init/osx/50_aerospace.sh`、`60_sketchybar.sh`、`etc/init/win/20_mise.ps1` 51–62 行目 |
+| I-5 | 中 | 【一部解消】設定の配置方式が 3 種類ある（リンク、`conf.d` リンク、コピー）。コピー方式の AeroSpace と SketchyBar は、リポジトリとの違いを `make doctor` が警告するようになった。Windows の mise 設定は unix 側が廃止した「`config.toml` へのコピー」のままで、違いに気付けない | `etc/doctor/checks/90_platform.sh` の `platform_aerospace` と `platform_sketchybar`、`etc/init/win/20_mise.ps1` 51–62 行目 |
 | I-6 | 低 | 【解消済み：`05a-init-upgrade.md`】`npm install -g @antfu/ni` を毎回実行する | `etc/init/osx/40_mise.sh` 60 行目、`etc/init/linux/20_mise.sh` 72 行目 |
 | I-7 | 低 | 【解消済み：`05a-init-upgrade.md`】`ws_setup.sh` は、`HOME` に空白が含まれると Google Drive を検出できず、関連するリンクを作らない。影響は `HOME` に空白がある環境だけである。既存のテストは警告にとどめるため、失敗にならない。Phase 5a で修正し、テストを警告から失敗に変える | `etc/init/ws_setup.sh` 104 行目。パターンを引用符なしの変数から展開するため、空白で分割される。PR #68 で、空白を含む `TMPDIR` での `init_workspace_test.sh` の成功項目が 21 件から 18 件に減ったことで発見 |
 | I-8 | 高 | 【解消済み：`05a-init-upgrade.md`】`macos_defaults.sh` が `make init` のたびに実行され、手で変えた設定を戻し、Finder、Dock、メニューバーを再起動する | `etc/init/osx/macos_defaults.sh` |
@@ -147,7 +147,7 @@ Actions は SHA 固定、権限は `contents: read`、Dependabot が Actions と
 |---|---|---|---|
 | D-1 | 中 | 【解消済み：`03a-deploy-targets.md`】`.dockerignore` `.github` `.gitignore` が `$HOME` にリンクされる。`EXCLUSIONS` には存在しない `.travis.yml` `.cursor` が残っている | `Makefile` 2–4 行目。一時 `HOME` での `make deploy` で確認 |
 | D-2 | 低 | `make uninstall` が確認なしで `rm -rf $(DOTPATH)` を実行する | `Makefile` 104–105 行目 |
-| D-3 | 低 | リンク一覧の定義が Makefile とテストに重複している | `Makefile` 10–11 行目、`etc/test/deploy_test.sh` 121 行目 |
+| D-3 | 低 | 【解消済み】リンク一覧の定義が Makefile とテストに重複していた。いまのテストは `make list-links` の出力を使う | `Makefile` の `list-links`、`etc/test/deploy_helpers.sh` |
 | D-4 | 中 | 【一部解消：`deploy` `clean` `uninstall` については PR #66 で解消（`03a-deploy-targets.md` 3.9 節）。リポジトリの場所に空白を含む場合の、ほかのレシピは D-7 で解消。引用符など、対応できない文字を含むパスは、`Makefile` の読み込みの段階で拒否する（D-8）。`make init` などが呼ぶスクリプトの中は、すべての経路を確かめてはいない】`$HOME` に空白を含むと `make deploy` が失敗し、リンクが作業ディレクトリ側に作られる | `Makefile` の `LINK` と `deploy` のレシピで `$(HOME)` が引用符なしで展開される。一時ディレクトリで確認 |
 | D-5 | 中 | 【解消済み：`03a-deploy-targets.md` 10 章】`CLAUDE_SKILLS` をワイルドカードで決めているため、追跡していない `claude/skills/` のディレクトリの名前がレシピに展開される。空白で分割されたり、シェルの構文として実行されたりする（PR #75 のレビューで、同じ作りだった `CLAUDE_HOOKS` について判明） | `Makefile` の `CLAUDE_SKILLS` |
 | D-6 | 中 | 【解消済み：`03a-deploy-targets.md` 10 章】`make deploy` と `make clean` で、`DOTFILES` の途中のリンクの作成や削除に失敗しても、最後のものが成功すれば `make` が続く。Claude 関連のリンクは PR #75 で解消した | `Makefile` の `deploy`、`clean` |
@@ -489,6 +489,8 @@ flowchart TD
 
 **5b-2 mise bootstrap と mise dot の評価**
 
+状態：評価した。結果と、利用者が決めることは `05c-mise-evaluation.md` にある。置き換えるかどうかはまだ決めていない。以下は評価の前に決めた対象である。
+
 - mise bootstrap と mise dot（どちらも 2026 年 7 月に experimental を外れた）で、make deploy と make clean のリンク処理、Linux の apt、macOS の Brewfile と defaults、ログインシェルの変更を置き換えられるかを評価する。置き換えるかどうかは、評価のあとに決める。評価では、~/.claude の状態の保護、グローバルの skill との共存、設定から行を消したときの動作、mise が無い時点での初回の手順を確かめる。track と自動同期は、公開のリポジトリなので使わない
 - 設定とロックファイルを `MISE_ENV` で分ける案も、あわせて評価する。いまの配置（`conf.d` へのリンク）では、普段の操作でロックファイルが書き換わることを、5b-1 の実験で確かめた。結果は `05b-sources.md` 6.2 節にある
 - R-2（mise の shims と `mise activate` の両方を使うこと）も、ここで扱う。計測の結果は `04-startup.md` 4 章にある。実装担当の環境では、shims と `activate` の片方だけを外しても速くならなかったので、両方の使い方を合わせて見直す
@@ -545,4 +547,4 @@ flowchart TD
 - `make help` を、ターゲット横のコメントから自動生成する形にする。現在は手書きで、ターゲットの追加時に更新漏れが起きる。
 - `etc/install` の関数群を、インストーラに必要な最小限だけに削る。`etc/lib/vital.sh` との共通化はしない（R-4）。
 - `make uninstall` に確認を入れる。
-- macOS の `zsh.sh` と `macos_defaults.sh` が番号なしで自動実行される点を見直す。`macos_defaults.sh` は `killall` を含むため、明示的なターゲットに分ける。
+- 【済み】macOS の `zsh.sh` と `macos_defaults.sh` が番号なしで自動実行される点を見直す。`zsh.sh` は `70_zsh.sh` になり、`macos_defaults.sh` は `make macos-defaults` を実行したときだけ動く。
