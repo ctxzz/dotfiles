@@ -104,6 +104,7 @@ macOS と Linux で `make init` が実行するスクリプトは、機械がど
 - Homebrew、Cask のインストーラ、Mac App Store は足りないものを導入する間にパスワードやサインインを求めることがある。
   その依存先を更新することもある。
 - mise の設定の `node = "lts"` は新しい LTS が出ると新しいメジャーバージョンを導入する。
+  mise が選ぶのは公開から 7 日たった版である。[mise が選ぶ版](#mise-が選ぶ版)を参照。
 - Homebrew、mise、npm は導入済みのものを調べるためにネットワークを使うことがある。
   それぞれのキャッシュの手入れをすることもある。
 - Linux では `gsettings` があれば `make init` は今も毎回 GNOME の設定を書き込む。
@@ -144,6 +145,22 @@ Linux では次のとおりである。
 
   この設定が今の macOS でどこまで効くかは確かめていない。
   Gatekeeper の全体を有効や無効にするスイッチではない。
+
+### mise が選ぶ版
+
+mise が `latest` や `lts` から選ぶのは、公開から 7 日たった版である（`.config/mise/config.toml` の `minimum_release_age`）。
+悪意のある版が公開されても、気づかれて取り下げられるまでの時間を置くためである（供給網への攻撃への備え）。
+
+- すでに入っている版は 7 日より新しくても使い続ける。古い版には戻さない。
+- `bun@1.4.0` のように版を厳密に指定したときは待たない。
+- 公開の時刻が分からない版は待たずに入る。そのとき mise は `has no release date` と警告する。
+- この設定は自分のプロジェクトで mise を使うときにも効く。`mise self-update` にも効く。Homebrew には効かない。
+
+急ぎの修正などで 1 つだけ早く上げるには次を実行する。
+
+```bash
+mise upgrade --minimum-release-age 0s delta
+```
 
 ### 機械ごとに mise のツールの版を変える
 
@@ -187,6 +204,7 @@ make doctor
   1 回目は更新に使う空き容量を作る。2 回目は `brew upgrade` が失敗しても実行する。
 - ディスクがいっぱいで `brew upgrade` が失敗したら、自分で `brew cleanup --prune=all` を実行して Homebrew のキャッシュをすべて消す。
   そのあと `make upgrade` をもう一度実行する。
+- `mise upgrade` は公開から 7 日たった版までしか上げない。[mise が選ぶ版](#mise-が選ぶ版)を参照。
 - Linux では `mise upgrade` だけを実行する。
   OS のパッケージは更新せず、実行するコマンドを表示する（`sudo apt-get update && sudo apt-get upgrade` など）。
 - 更新の前の `brew cleanup` を除き、最初に失敗した段階で止まる。

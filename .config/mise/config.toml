@@ -28,6 +28,10 @@ uv = "latest"  # Python のパッケージ / プロジェクト管理（pip / ve
 # （旧 legacy_version_file の後継。列挙したツールだけが対象になる）
 idiomatic_version_file_enable_tools = ["node", "python", "go", "ruby"]
 
+# 公開から 7 日たっていない版を選ばない（供給網への攻撃への備え。
+# 残るリスクは docs/design/05b-sources.md 6.2 節）
+minimum_release_age = "7d"
+
 # Jobs to run in parallel when installing tools
 jobs = 4
 
