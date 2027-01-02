@@ -6,7 +6,7 @@
 
 - `make test` は読み取り専用である。
   ShellCheck で bash と sh のスクリプトを検査する（`etc/install`、`etc/lib`、`bin/` を含む）。
-  `zsh -n` で `.zshrc`、`.zshenv`、`.zsh/` を検査する。
+  `zsh -n` で `.zshrc`、`.zshenv`、`.zsh/*.zsh` を検査する。`etc/bench/*.zsh` と `bin/` の zsh のスクリプトも検査する。
   配置のテストも実行する。これは一時的な `$HOME` に対して実行する。
 - テストの対象は主にリポジトリのファイルと一時的な環境である。
   すべての OS の初期化のスクリプトをどの OS でも静的に検査する。
