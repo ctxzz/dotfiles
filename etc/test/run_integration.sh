@@ -18,6 +18,7 @@ DEFINITION="etc/test/integration/Containerfile"
 # 同じ利用者の実行どうしで共有するので、TMPDIR には置かない
 LOCK_DIR="/tmp/dotfiles-integration-lock.$UID"
 LOCK_WAIT=""  # 排他を待っている perl の番号
+CLOCK_LIMIT=60  # 許す時計のずれ（秒）
 LOG=""
 
 fail() {
@@ -64,6 +65,58 @@ lock_images() {
     LOCK_WAIT=$!
     wait "$LOCK_WAIT" || fail "排他のロックを取れませんでした"
     LOCK_WAIT=""
+}
+
+# is_time VALUE: VALUE が、計算に使える UNIX の時刻（秒）である
+is_time() {
+    case "$1" in
+        "" | 0* | *[!0123456789]*) return 1 ;;
+    esac
+    [ "${#1}" -le 12 ]
+}
+
+# readable_time SECONDS: 60 秒以上の長さを、読みやすい形で出力する。分より下は四捨五入する
+readable_time() {
+    local minutes=$((($1 + 30) / 60)) text="約"
+    [ "$minutes" -lt 1440 ] || text="$text $((minutes / 1440)) 日"
+    [ "$((minutes % 1440 / 60))" -eq 0 ] || text="$text $((minutes % 1440 / 60)) 時間"
+    [ "$((minutes % 60))" -eq 0 ] || text="$text $((minutes % 60)) 分"
+    printf '%s\n' "$text"
+}
+
+# check_clock: コンテナの時計を、ホストの時計と比べる。CLOCK_LIMIT 秒を超えてずれていたら、ここで終わる。
+# Mac がスリープすると、Podman の仮想マシンの時計が遅れたままになることがある。そのまま実行すると、
+# 証明書の検証などが、時計とは分かりにくい形で失敗する。時計を直す処理は、ここでは行わない。
+# 読めなかったときは、警告だけにして続ける
+check_clock() {
+    local before now after rc=0 skew=0 direction="遅れています"
+    before="$(date -u +%s)"
+    # 読んだ値だけを使うよう、podman の警告などは LOG にだけ書く。9 番（排他）は渡さない
+    now="$(podman run --rm --pull=never --http-proxy=false --name "dotfiles-integration-clock-$$" \
+        "$IMAGE" date -u +%s 2>> "$LOG" 9>&-)" || rc=$?
+    after="$(date -u +%s)"
+    printf 'コンテナの時計: %s（ホスト: %s から %s、終了コード %s）\n' "$now" "$before" "$after" "$rc" >> "$LOG" || exit 1
+    if [ "$rc" -ne 0 ] || ! is_time "$now" || ! is_time "$before" || ! is_time "$after"; then
+        run_logged echo "警告: コンテナの時計を読めませんでした。時計を確かめずに続けます（統合テストの結果には影響しません）" || exit 1
+        return 0
+    fi
+    # podman の呼び出しにかかった時間をずれと取り違えないよう、呼び出しの前から後までの間なら、ずれは 0 とする
+    if [ "$now" -lt "$before" ]; then
+        skew=$((before - now))
+    elif [ "$now" -gt "$after" ]; then
+        skew=$((now - after)); direction="進んでいます"
+    fi
+    if [ "$skew" -le "$CLOCK_LIMIT" ]; then
+        run_logged echo "コンテナの時計を確かめました（ホストとのずれ: $skew 秒）" || exit 1
+        return 0
+    fi
+    run_logged cat <<END || exit 1
+
+コンテナの時計が、ホストの時計より $skew 秒（$(readable_time "$skew")）${direction}
+直し方（macOS）: podman machine stop のあとに podman machine start を実行してから、もう一度実行してください
+詳しくは、docs/troubleshooting.md の「統合テストが時計のずれで止まったとき」を見てください
+END
+    finish_failed "コンテナの時計がずれているので、統合テストを実行しませんでした" 1
 }
 
 # remove_old_images: 前の実行が残したイメージを消し、今回のものだけを残す。
@@ -119,6 +172,7 @@ run_logged printf 'コミットのハッシュ: %s\n\n==> イメージをビル�
 rc=0
 run_logged podman build --http-proxy=false -t "$IMAGE" -f "$CONTEXT_DIR/$DEFINITION" "$CONTEXT_DIR" || rc=$?
 [ "$rc" -eq 0 ] || finish_failed "イメージを作れませんでした" "$rc"
+check_clock
 
 run_logged printf '\n==> 統合テストを実行中...\n' || exit 1
 # ビルドの出力を結果と取り違えないよう、ここから後だけを判定に使う

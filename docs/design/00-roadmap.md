@@ -466,6 +466,8 @@ flowchart TD
 - Neovim は `nvim --headless` で起動し、エラーメッセージの有無を `v:errmsg` と終了コードで判定する。
 - zsh は `zsh -i -c exit` の標準エラーが空であることを確認する。
 
+完了のあと、枝 `test/integration-clock-check` で、統合テストの前に、コンテナの時計のずれを確かめるようにした（`03c-integration-tests.md` 11.10 節）。Mac のスリープのあと、Podman の仮想マシンの時計が遅れたままになり、証明書の検証などが分かりにくい形で失敗したためである。ずれが 60 秒を超えていたら、理由と直し方を出して、統合テストを実行せずに止まる。直し方は `docs/troubleshooting.md` にある。
+
 ### Phase 5b 取得元の固定と検証
 
 次の 2 つに分ける。

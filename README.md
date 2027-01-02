@@ -386,7 +386,7 @@ ran it, so it failed.
 
 ## 困ったとき
 
-- [docs/troubleshooting.md](docs/troubleshooting.md)：取得元の検証に失敗したとき、`fzf-tmux` が無いとき、zinit の固定に関する警告が出たときの手順
+- [docs/troubleshooting.md](docs/troubleshooting.md)：取得元の検証に失敗したとき、`fzf-tmux` が無いとき、zinit の固定に関する警告が出たとき、統合テストが時計のずれで止まったときの手順
 - [docs/migration-claude-dir.md](docs/migration-claude-dir.md)：`~/.claude` がリポジトリの中へのリンクになっている古い状態の機械で、1 度だけ行う移行の手順
 
 ## Credits
