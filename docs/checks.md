@@ -19,7 +19,7 @@
 - PowerShell の構文の検査は `pwsh` か `powershell.exe` があるときに実行する。
   Linux の CI では PowerShell が必須である。
 - 前提が足りない検査は成功ではなくスキップとして数えて一覧で示す。
-  `CI=true` では ShellCheck、zsh、python3、Neovim のどれかが無いと失敗になる。
+  `CI=true` では、テストが `test_require`（`etc/test/test_lib.sh`）で調べる道具のどれかが無いと失敗になる。
 - `make lint-fix` は ShellCheck の自動修正を適用する（ファイルを書き換える）。
 - `make test-container` は Podman のコンテナの中で `make deploy` と `make test` を実行する（`OS=ubuntu` / `fedora` / `arch` / `macos` / `windows` のどれか。既定は `ubuntu`）。
   `make test-container-full`（`OS` の値は同じ）はイメージを作る間に `make init` も実行する。

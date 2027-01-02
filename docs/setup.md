@@ -19,7 +19,9 @@ less /tmp/dotfiles-install
 bash /tmp/dotfiles-install
 ```
 
-インストーラはこのリポジトリを `~/.dotfiles` にクローンして `make deploy` を実行する。
+インストーラは git があればこのリポジトリを `~/.dotfiles` にクローンする。
+git が無ければ curl か wget で tarball を取得して `~/.dotfiles` に置く。
+そのあと `make deploy` を実行する。
 `-s init` を付けると `make init` も実行する（`curl -sL dot.omata.me | bash -s init`）。
 
 ## 手動で導入する
@@ -149,7 +151,10 @@ make doctor
   そのあと `make upgrade` をもう一度実行する。
 - Linux では `mise upgrade` だけを実行する。
   OS のパッケージは更新せず、実行するコマンドを表示する（`sudo apt-get update && sudo apt-get upgrade` など）。
-- `brew upgrade` の前後の片付けを除き、最初に失敗した段階で止まる。
+- 更新の前の `brew cleanup` を除き、最初に失敗した段階で止まる。
+  更新の前の `brew cleanup` が失敗したときは警告を出して続ける。
+  `brew upgrade` が失敗したときは `brew cleanup` をもう一度試し、その成否によらず失敗で終わる。
+  `brew upgrade` が成功したあとの `brew cleanup` が失敗したときは、そこで止まって失敗で終わる。
   mise が導入されていなければ、その段階は飛ばす。
 - Homebrew の zsh が更新された場合は最後にターミナルを開き直すよう求める（tmux のサーバーの再起動も求める）。
   そうしないと更新の前に開いたシェルが `function definition file not found` を出すことがある。
@@ -185,6 +190,7 @@ zsh -lc 'env | grep "^FPATH="'
 - `make deploy` は `DOTFILES`（`Makefile` を参照）に挙げたファイルと、Claude Code と Neovim の設定のシンボリックリンクを `$HOME` に作る。
   リポジトリの直下にあるほかのもの（追跡していない `.env` など）をリンクすることはない。
   配置先に実体（シンボリックリンクでないもの）のファイルかディレクトリがすでにあれば、リンクする前に `<path>.bak.<timestamp>` に退避する。何も上書きしない。
+  Claude Code の skill だけは例外である。`~/.claude/skills/` に同じ名前の実体があれば `skip (coexists with global skill)` と表示し、退避もリンクもしない。
   リンクするファイルがリポジトリに無ければ、その配置先には触れない。残りはリンクし、`make deploy` は最後に失敗する。
 - `make deploy` が `リンク元が、配置先かその中を指しています` と表示して失敗した場合は、リポジトリの中のファイルが自分の配置先（またはその中）へのリンクになっている。
   たとえば `.tmux.conf` -> `~/.tmux.conf` である。
