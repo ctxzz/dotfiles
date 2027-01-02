@@ -12,9 +12,16 @@
 │   ├── CLAUDE.md     # 全体の設定（~/.claude に配り、すべてのプロジェクトで効く。直下の CLAUDE.md とは別）
 │   ├── settings.json # 権限や hook などの設定
 │   ├── ai.env        # 画像の skill 用の 1Password の参照（op run で解決する）
+│   ├── hooks/        # hook のスクリプト
 │   └── skills/       # 自作の skill（commit、gen-image など）
 ├── .config/           # アプリケーションの設定（ディレクトリごとはリンクしない）
-│   └── mise/         # mise の設定と説明
+│   ├── aerospace/    # AeroSpace の設定（macOS）
+│   ├── mise/         # mise の設定と説明
+│   ├── raycast/      # Raycast の設定（macOS）
+│   └── sketchybar/   # SketchyBar の設定（macOS）
+├── .dockerignore      # コンテナのイメージに入れないものの一覧
+├── .gitconfig         # Git の設定
+├── .github/           # GitHub Actions のワークフローと Dependabot の設定
 ├── .gitignore         # Git の除外の設定
 ├── .gitmodules        # Git の submodule の設定
 ├── .tmux/             # tmux のプラグイン
@@ -34,8 +41,11 @@
 ├── etc/               # 初期化、テスト、診断などのスクリプト
 ├── AGENTS.md          # このリポジトリで作業する AI への指示（$HOME には配置しない）
 ├── CLAUDE.md          # AGENTS.md を読み込む 1 行だけ（Claude Code 用。$HOME には配置しない）
+├── Containerfile      # make test-container が使うイメージの定義
 ├── Makefile           # 配置とタスクの管理
-└── README.md          # 要点の説明
+├── README.md          # 要点の説明
+├── STRUCTURE.md       # この文書
+└── WORKSPACE.md       # ワークスペース（ws）の説明
 ```
 
 ## etc/ の中
@@ -68,6 +78,7 @@
 `make doctor` の入口と、区分ごとの検査を置く。
 
 - 検査は `checks/` に置く。`NN_<name>.sh` が `check_<name>` を定義する。
+- `doctor.sh` の `DOC_SECTIONS` に書いた区分だけを、書いた順に実行する。番号の順ではない。
 - 実行してよい外部コマンドは [docs/design/01-doctor.md](docs/design/01-doctor.md) の 11 章で定める。
 
 ### etc/bench/（計測）
@@ -159,8 +170,10 @@ hook の動きと画像の skill の使い方は [docs/claude-settings.md](docs/
 
 ### make doctor の検査
 
-1. `etc/doctor/checks/` に `NN_<name>.sh` を置き、その中で `check_<name>` を定義する。
-2. 外部コマンドを使うときは [docs/design/01-doctor.md](docs/design/01-doctor.md) の 11 章に合わせる。
+1. `etc/doctor/checks/` に `NN_<name>.sh` を置き、その中で `check_<name>` を定義する。`NN` は 2 桁の番号である。
+2. `etc/doctor/doctor.sh` の `DOC_SECTIONS` に `"<name>:<見出し>"` を足す。足さなければ実行されない。
+3. `etc/test/doctor_test.sh` の T-12 が期待する `--list` の出力にも `<name>` を足す。
+4. 外部コマンドを使うときは [docs/design/01-doctor.md](docs/design/01-doctor.md) の 11 章に合わせる。
 
 ## 関連する文書
 
