@@ -40,7 +40,7 @@ export HOME="$TEST_HOME/home"
 mkdir "$HOME"
 # run_entry のスタブを変える変数も、外から引き継がない。STORE は、スタブが中のファイルを消す
 unset INFO_RC BUILD_RC RUN_RC KILL RUN_OUT BUILD_OUT IMAGES LS_RC IN_USE STORE RUN_SLEEP RM_SLEEP \
-    CLOCK_OFFSET CLOCK_TOOK CLOCK_OUT CLOCK_RC
+    CLOCK_OFFSET CLOCK_TOOK CLOCK_OUT CLOCK_RC HOST_CLOCK_FAIL
 # 環境に残ると、大きな出力を代入したあとに、ほかのコマンドを起動できなくなる
 unset OUT
 export GIT_CONFIG_GLOBAL="$HOME/gitconfig" GIT_CONFIG_SYSTEM=/dev/null GIT_CONFIG_NOSYSTEM=1
@@ -96,7 +96,8 @@ new_repo() {
 # 時計を読む podman run（最後の引数が +%s）は、本体の podman run と分けて、clock として記録する。
 # ホストの date もスタブにして、実行にかかる時間で結果が変わらないようにする。CLOCK_OFFSET は、
 # 呼び出しの前のホストの時刻から見た、コンテナの時刻のずれ（秒）、CLOCK_TOOK は、呼び出しの前と後の
-# ホストの時刻の差、CLOCK_RC と CLOCK_OUT は、時計を読む podman run の終了コードと、時刻の代わりの出力
+# ホストの時刻の差、CLOCK_RC と CLOCK_OUT は、時計を読む podman run の終了コードと、時刻の代わりの出力。
+# HOST_CLOCK_FAIL が before なら呼び出しの前の、after なら後のホストの date が、時刻を出力してから終了コード 1 を返す
 export PODMAN_LOG="" PID_FILE="" RUN_FILE=""
 HOLD=""  # 入口と podman run の番号を書くファイルの、名前の初めの部分
 BG=""    # 裏の実行の結果と、STORE を置くディレクトリ（IN-09）
@@ -186,7 +187,8 @@ END
     cat > "$stub/date" <<'END'
 #!/bin/bash
 [ "$*" = "-u +%s" ] || { echo "unexpected: date $*" >&2; exit 99; }
-if [ -e "$PODMAN_LOG.clock" ]; then echo "$((1800000000 + ${CLOCK_TOOK:-0}))"; else echo 1800000000; fi
+if [ -e "$PODMAN_LOG.clock" ]; then when=after; echo "$((1800000000 + ${CLOCK_TOOK:-0}))"; else when=before; echo 1800000000; fi
+[ "$when" != "${HOST_CLOCK_FAIL:-}" ]
 END
     chmod 0755 "$stub/podman" "$stub/date"
     RC=0
@@ -194,6 +196,7 @@ END
         INFO_RC="${INFO_RC:-}" BUILD_RC="${BUILD_RC:-}" RUN_RC="${RUN_RC:-}" KILL="${KILL:-}" \
         IMAGES="${IMAGES:-}" LS_RC="${LS_RC:-}" IN_USE="${IN_USE:-}" STORE="${STORE:-}" RUN_SLEEP="${RUN_SLEEP:-}" \
         RM_SLEEP="${RM_SLEEP:-}" CLOCK_OFFSET="${CLOCK_OFFSET:-}" CLOCK_TOOK="${CLOCK_TOOK:-}" CLOCK_RC="${CLOCK_RC:-}" \
+        HOST_CLOCK_FAIL="${HOST_CLOCK_FAIL:-}" \
         bash -c 'echo "$$" > "$PID_FILE"; exec bash "$@"' _ "$REPO/etc/test/run_integration.sh" ${1+"$@"} 2>&1)" || RC=$?
 }
 # args_of NAME: podman NAME に渡された引数。called NAME: podman NAME が呼ばれた
@@ -539,7 +542,7 @@ in10() {
     check "隣にも、ファイルを作らない" [ "$(ls -A "$NEW_DIR")" = outer ]
     RC=0
     OUT="$(INFO_RC=9 BUILD_RC=9 RUN_RC=9 KILL=1 RUN_OUT=x BUILD_OUT=x IMAGES=x LS_RC=9 IN_USE=x RUN_SLEEP=9 RM_SLEEP=9 \
-        CLOCK_OFFSET=999 CLOCK_TOOK=999 CLOCK_OUT=x CLOCK_RC=9 \
+        CLOCK_OFFSET=999 CLOCK_TOOK=999 CLOCK_OUT=x CLOCK_RC=9 HOST_CLOCK_FAIL=before \
         bash "$DOTPATH/etc/test/run_integration_test.sh" in02 2>&1)" || RC=$?
     check "スタブを変えるほかの変数が渡されても、成功する" [ "$RC" -eq 0 ]
     # 環境にあった変数は、代入しても環境に残る。RS-05 の大きな出力が残ると、次のコマンドを起動できない
@@ -647,6 +650,13 @@ in11() {
     done
     CLOCK_RC=125 RUN_RC=7 run_entry
     check "統合テストの終了コードを変えない" [ "$RC" -eq 7 ]
+    # 出力した時刻を使うと、ずれていれば止まり、ずれていなければ「確かめた」と伝えてしまう
+    for value in before after; do
+        for arg in 0 -12120; do
+            HOST_CLOCK_FAIL="$value" CLOCK_OFFSET="$arg" run_entry
+            runs_after_clock "ホストの date の失敗（${value}、ずれ $arg 秒）" "警告: コンテナの時計を読めませんでした"
+        done
+    done
 }
 
 # --- 統合テストの本体（run.sh）の部品 ------------------------------------------------

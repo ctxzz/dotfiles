@@ -90,11 +90,12 @@ readable_time() {
 # 読めなかったときは、警告だけにして続ける
 check_clock() {
     local before now after rc=0 skew=0 direction="遅れています"
-    before="$(date -u +%s)"
+    # 時刻を出力してから失敗した場合も、その時刻は使わない（空にして、読めなかったものとして扱う）
+    before="$(date -u +%s)" || before=""
     # 読んだ値だけを使うよう、podman の警告などは LOG にだけ書く。9 番（排他）は渡さない
     now="$(podman run --rm --pull=never --http-proxy=false --name "dotfiles-integration-clock-$$" \
         "$IMAGE" date -u +%s 2>> "$LOG" 9>&-)" || rc=$?
-    after="$(date -u +%s)"
+    after="$(date -u +%s)" || after=""
     printf 'コンテナの時計: %s（ホスト: %s から %s、終了コード %s）\n' "$now" "$before" "$after" "$rc" >> "$LOG" || exit 1
     if [ "$rc" -ne 0 ] || ! is_time "$now" || ! is_time "$before" || ! is_time "$after"; then
         run_logged echo "警告: コンテナの時計を読めませんでした。時計を確かめずに続けます（統合テストの結果には影響しません）" || exit 1
